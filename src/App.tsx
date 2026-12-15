@@ -9611,6 +9611,7 @@ function OverviewAnalyticsBoard({
   trendChartType = "line",
   enableTrendDateFilters = false,
   pieTopControl,
+  pieHeaderControl,
   pieOverrideCounts,
   externalFromDate,
   externalToDate,
@@ -9639,6 +9640,7 @@ function OverviewAnalyticsBoard({
   trendChartType?: "line" | "bar";
   enableTrendDateFilters?: boolean;
   pieTopControl?: ReactNode;
+  pieHeaderControl?: ReactNode;
   pieOverrideCounts?: { primary: number; secondary: number; tertiary?: number };
   externalFromDate?: string;
   externalToDate?: string;
@@ -9669,6 +9671,7 @@ function OverviewAnalyticsBoard({
   const tertiaryCount = tertiary ? (pieOverrideCounts?.tertiary ?? tertiary.count) : 0;
   const totalRecords = primaryCount + secondaryCount + tertiaryCount;
 
+  const tertiaryToneClass = tertiary?.color === "#16a34a" ? "green" : "red";
   const pieSlices = [
     {
       key: "primary" as const,
@@ -9690,7 +9693,7 @@ function OverviewAnalyticsBoard({
       ? [
           {
             key: "tertiary" as const,
-            toneClass: "red" as const,
+            toneClass: tertiaryToneClass as "green" | "red",
             label: tertiary.label,
             count: tertiaryCount,
             color: tertiary.color,
@@ -9771,7 +9774,7 @@ function OverviewAnalyticsBoard({
       return series;
     }
 
-    if (enableTrendDateFilters && (trendFromDate || trendToDate)) {
+    if ((enableTrendDateFilters || externalFromDate !== undefined || externalToDate !== undefined) && (trendFromDate || trendToDate)) {
       let startIso = trendFromDate;
       let endIso = trendToDate;
       if (startIso && endIso && startIso > endIso) {
@@ -9888,14 +9891,8 @@ function OverviewAnalyticsBoard({
     if (r) setTooltipPos({ x: e.clientX - r.left, y: e.clientY - r.top });
   };
 
-  return (
-    <div className="page-content web-dashboard cso-overview-shell">
-      {topBar}
-      <div className="cso-overview-charts-grid">
-        {/* Left Card: Interactive Pie Chart */}
-        <div className="cso-donut-col">
-          {pieTopControl}
-          <section className="cso-overview-card cso-donut-card" aria-label={pieAriaLabel}>
+  const donutCard = (
+    <section className="cso-overview-card cso-donut-card" aria-label={pieAriaLabel}>
           <div className="cso-overview-card-head">
             <div className="cso-trend-title-row">
               <span className="cso-trend-icon">
@@ -9903,17 +9900,20 @@ function OverviewAnalyticsBoard({
               </span>
               <h3>{pieTitle}</h3>
             </div>
-            {selectedSector ? (
-              <button
-                type="button"
-                className="cso-clear-pill-btn"
-                onClick={() => setSelectedSector(null)}
-              >
-                Clear filter
-              </button>
-            ) : (
-              <span className="cso-hint-tag">Click slice to filter</span>
-            )}
+            <div className="cso-donut-head-actions">
+              {pieHeaderControl}
+              {selectedSector ? (
+                <button
+                  type="button"
+                  className="cso-clear-pill-btn"
+                  onClick={() => setSelectedSector(null)}
+                >
+                  Clear filter
+                </button>
+              ) : (
+                <span className="cso-hint-tag">Click slice to filter</span>
+              )}
+            </div>
           </div>
 
           <div className="cso-donut-body">
@@ -10011,8 +10011,22 @@ function OverviewAnalyticsBoard({
               </div>
             </div>
           </div>
-          </section>
-        </div>
+    </section>
+  );
+
+  return (
+    <div className="page-content web-dashboard cso-overview-shell">
+      {topBar}
+      <div className="cso-overview-charts-grid">
+        {/* Left Card: Interactive Pie Chart */}
+        {pieTopControl ? (
+          <div className="cso-donut-col">
+            {pieTopControl}
+            {donutCard}
+          </div>
+        ) : (
+          donutCard
+        )}
 
         {/* Right Card: Trend Graph */}
         <section className="cso-overview-card cso-trend-card" aria-label={trendAriaLabel}>
@@ -10070,9 +10084,11 @@ function OverviewAnalyticsBoard({
             {(() => {
               const activeDayIdx = hoveredDayIdx ?? selectedDayIdx;
               const n = Math.max(1, trendData.length);
+              const seriesCount = tertiary ? 3 : 2;
               const slotW = plotW / n;
               const barGap = Math.min(4, Math.max(1.5, slotW * 0.08));
-              const barW = Math.min(20, Math.max(4, (slotW * 0.68 - barGap) / 2));
+              const barW = Math.min(20, Math.max(3, (slotW * 0.72 - barGap * (seriesCount - 1)) / seriesCount));
+              const groupW = seriesCount * barW + (seriesCount - 1) * barGap;
 
               return (
                 <>
@@ -10126,13 +10142,21 @@ function OverviewAnalyticsBoard({
                         const showTick = i % labelStep === 0 || i === trendData.length - 1;
                         const cx = plotLeft + (i + 0.5) * slotW;
                         const active = activeDayIdx === i;
-                        const pH = yCeiling > 0 ? (d.primary / yCeiling) * plotH : 0;
-                        const sH = yCeiling > 0 ? (d.secondary / yCeiling) * plotH : 0;
-                        const pBarH = d.primary > 0 ? Math.max(3, pH) : 0;
-                        const sBarH = d.secondary > 0 ? Math.max(3, sH) : 0;
-                        const pX = cx - barGap / 2 - barW;
-                        const sX = cx + barGap / 2;
                         const dimmed = activeDayIdx !== null && !active;
+                        const startX = cx - groupW / 2;
+                        const barSeries = [
+                          { key: "primary", val: d.primary, color: primary.color, zeroFill: "#dbeafe", activeStroke: "#083d91" },
+                          { key: "secondary", val: d.secondary, color: secondary.color, zeroFill: "#fef3c7", activeStroke: "#b45309" },
+                          ...(tertiary
+                            ? [{
+                                key: "tertiary",
+                                val: d.tertiary,
+                                color: tertiary.color,
+                                zeroFill: tertiary.color === "#16a34a" ? "#dcfce7" : "#fee2e2",
+                                activeStroke: tertiary.color === "#16a34a" ? "#15803d" : "#991b1b",
+                              }]
+                            : []),
+                        ];
 
                         return (
                           <g
@@ -10157,50 +10181,34 @@ function OverviewAnalyticsBoard({
                                 fill="rgba(11, 94, 215, 0.06)"
                               />
                             )}
-                            {pBarH > 0 && (
-                              <rect
-                                x={pX}
-                                y={plotBottom - pBarH}
-                                width={barW}
-                                height={pBarH}
-                                rx="3"
-                                fill={primary.color}
-                                stroke={active ? "#083d91" : "none"}
-                                strokeWidth={active ? "1.2" : "0"}
-                              />
-                            )}
-                            {sBarH > 0 && (
-                              <rect
-                                x={sX}
-                                y={plotBottom - sBarH}
-                                width={barW}
-                                height={sBarH}
-                                rx="3"
-                                fill={secondary.color}
-                                stroke={active ? "#b45309" : "none"}
-                                strokeWidth={active ? "1.2" : "0"}
-                              />
-                            )}
-                            {d.primary === 0 && (
-                              <rect
-                                x={pX}
-                                y={plotBottom - 2}
-                                width={barW}
-                                height={2}
-                                rx="1"
-                                fill="#dbeafe"
-                              />
-                            )}
-                            {d.secondary === 0 && (
-                              <rect
-                                x={sX}
-                                y={plotBottom - 2}
-                                width={barW}
-                                height={2}
-                                rx="1"
-                                fill="#fef3c7"
-                              />
-                            )}
+                            {barSeries.map((series, sIdx) => {
+                              const barX = startX + sIdx * (barW + barGap);
+                              const rawH = yCeiling > 0 ? (series.val / yCeiling) * plotH : 0;
+                              const barH = series.val > 0 ? Math.max(3, rawH) : 0;
+                              return barH > 0 ? (
+                                <rect
+                                  key={series.key}
+                                  x={barX}
+                                  y={plotBottom - barH}
+                                  width={barW}
+                                  height={barH}
+                                  rx="3"
+                                  fill={series.color}
+                                  stroke={active ? series.activeStroke : "none"}
+                                  strokeWidth={active ? "1.2" : "0"}
+                                />
+                              ) : (
+                                <rect
+                                  key={series.key}
+                                  x={barX}
+                                  y={plotBottom - 2}
+                                  width={barW}
+                                  height={2}
+                                  rx="1"
+                                  fill={series.zeroFill}
+                                />
+                              );
+                            })}
                             {showTick && (
                               <text
                                 x={cx}
@@ -10318,7 +10326,7 @@ function OverviewAnalyticsBoard({
           <div className="cso-trend-legend">
             <span><i className="blue" />{primary.label}</span>
             <span><i className="amber" />{secondary.label}</span>
-            {tertiary && <span><i className="red" />{tertiary.label}</span>}
+            {tertiary && <span><i className={tertiaryToneClass} />{tertiary.label}</span>}
           </div>
         </section>
       </div>
@@ -10470,15 +10478,15 @@ function CsoOverviewDashboard({
 
   const trendUnauthRows = useMemo(
     () => unauthRows.filter(r => matchesDateRange(r.dateIso)),
-    [unauthRows, fromDate, toDate],
+    [unauthRows, fromDate, toDate, externalCumulative],
   );
   const trendMisbehaveRows = useMemo(
     () => misbehaveRows.filter(r => matchesDateRange(r.dateIso)),
-    [misbehaveRows, fromDate, toDate],
+    [misbehaveRows, fromDate, toDate, externalCumulative],
   );
   const trendAuthRows = useMemo(
     () => authRows.filter(r => matchesDateRange(r.dateIso)),
-    [authRows, fromDate, toDate],
+    [authRows, fromDate, toDate, externalCumulative],
   );
 
   const pieOverrideCounts = useMemo(
@@ -10489,27 +10497,74 @@ function CsoOverviewDashboard({
         ? { tertiary: authRows.filter(r => matchesDistributionFilter(r.dateIso)).length }
         : {}),
     }),
-    [unauthRows, misbehaveRows, authRows, authorizedLogs, distributionMode, fromDate, toDate, todayIso],
+    [unauthRows, misbehaveRows, authRows, authorizedLogs, distributionMode, fromDate, toDate, todayIso, externalCumulative],
   );
 
   const filteredUnauthRows = useMemo(
     () => unauthRows.filter(r => matchesDistributionFilter(r.dateIso)),
-    [unauthRows, distributionMode, fromDate, toDate, todayIso],
+    [unauthRows, distributionMode, fromDate, toDate, todayIso, externalCumulative],
   );
   const filteredMisbehaveRows = useMemo(
     () => misbehaveRows.filter(r => matchesDistributionFilter(r.dateIso)),
-    [misbehaveRows, distributionMode, fromDate, toDate, todayIso],
+    [misbehaveRows, distributionMode, fromDate, toDate, todayIso, externalCumulative],
   );
   const filteredAuthRows = useMemo(
     () => authRows.filter(r => matchesDistributionFilter(r.dateIso)),
-    [authRows, distributionMode, fromDate, toDate, todayIso],
+    [authRows, distributionMode, fromDate, toDate, todayIso, externalCumulative],
   );
   const filteredAllRows = useMemo(
     () =>
       (authorizedLogs ? [...allIncidentRows, ...authRows] : allIncidentRows)
         .filter(r => matchesDistributionFilter(r.dateIso))
         .sort((a, b) => b.sortDateTime.localeCompare(a.sortDateTime)),
-    [allIncidentRows, authRows, authorizedLogs, distributionMode, fromDate, toDate, todayIso],
+    [allIncidentRows, authRows, authorizedLogs, distributionMode, fromDate, toDate, todayIso, externalCumulative],
+  );
+
+  const renderDistFilterControl = (compact = false) => (
+    <div className={`cso-dist-filter-bar ${compact ? "compact" : ""}`} ref={distFilterRef}>
+      <div className="cso-dist-filter-wrap">
+        <button
+          type="button"
+          className={`cso-dist-filter-btn ${compact ? "compact" : ""} ${distributionMode === "today" ? "active" : ""}`}
+          onClick={() => setDistFilterOpen(prev => !prev)}
+          aria-haspopup="menu"
+          aria-expanded={distFilterOpen}
+        >
+          <Filter size={13} />
+          <span>Filter: {distributionMode === "cumulative" ? "Cumulative" : "Today"}</span>
+        </button>
+        {distFilterOpen && (
+          <div className="cso-dist-filter-menu" role="menu" aria-label="Incident Distribution Filter">
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={distributionMode === "cumulative"}
+              className={`cso-dist-filter-option ${distributionMode === "cumulative" ? "selected" : ""}`}
+              onClick={() => {
+                setDistributionMode("cumulative");
+                setDistFilterOpen(false);
+              }}
+            >
+              <span>Cumulative</span>
+              <small>Total Records</small>
+            </button>
+            <button
+              type="button"
+              role="menuitemradio"
+              aria-checked={distributionMode === "today"}
+              className={`cso-dist-filter-option ${distributionMode === "today" ? "selected" : ""}`}
+              onClick={() => {
+                setDistributionMode("today");
+                setDistFilterOpen(false);
+              }}
+            >
+              <span>Today</span>
+              <small>Only Today&apos;s Records</small>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
   );
 
   return (
@@ -10520,9 +10575,9 @@ function CsoOverviewDashboard({
         trendTitle="Incident Trend"
         trendAriaLabel="Daily Unauthorised and Misbehave trend"
         trendChartType="bar"
-        enableTrendDateFilters
+        enableTrendDateFilters={viewerRole !== "admin"}
         hideTrendRangeSelect
-        alwaysShowDrilldown
+        alwaysShowDrilldown={viewerRole !== "admin"}
         pieOverrideCounts={pieOverrideCounts}
         externalFromDate={fromDate}
         externalToDate={toDate}
@@ -10536,52 +10591,8 @@ function CsoOverviewDashboard({
         }}
         selectedDayIso={selectedDayIso}
         onSelectDayIso={setSelectedDayIso}
-        pieTopControl={
-          <div className="cso-dist-filter-bar" ref={distFilterRef}>
-            <div className="cso-dist-filter-wrap">
-              <button
-                type="button"
-                className={`cso-dist-filter-btn ${distributionMode === "today" ? "active" : ""}`}
-                onClick={() => setDistFilterOpen(prev => !prev)}
-                aria-haspopup="menu"
-                aria-expanded={distFilterOpen}
-              >
-                <Filter size={14} />
-                <span>Filter: {distributionMode === "cumulative" ? "Cumulative" : "Today"}</span>
-              </button>
-              {distFilterOpen && (
-                <div className="cso-dist-filter-menu" role="menu" aria-label="Incident Distribution Filter">
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={distributionMode === "cumulative"}
-                    className={`cso-dist-filter-option ${distributionMode === "cumulative" ? "selected" : ""}`}
-                    onClick={() => {
-                      setDistributionMode("cumulative");
-                      setDistFilterOpen(false);
-                    }}
-                  >
-                    <span>Cumulative</span>
-                    <small>Total Records</small>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={distributionMode === "today"}
-                    className={`cso-dist-filter-option ${distributionMode === "today" ? "selected" : ""}`}
-                    onClick={() => {
-                      setDistributionMode("today");
-                      setDistFilterOpen(false);
-                    }}
-                  >
-                    <span>Today</span>
-                    <small>Only Today&apos;s Records</small>
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        }
+        pieTopControl={viewerRole === "admin" ? undefined : renderDistFilterControl(false)}
+        pieHeaderControl={viewerRole === "admin" ? renderDistFilterControl(true) : undefined}
         primary={{
           label: "Unauthorised",
           count: trendUnauthRows.length,
@@ -10696,24 +10707,28 @@ function CsoOverviewDashboard({
                   )}
                 </div>
                 <div className="cso-drilldown-actions">
-                  <CalendarDateButton
-                    label="From"
-                    value={fromDate}
-                    onChange={val => {
-                      setFromDate(val);
-                      setSelectedDayIso(null);
-                    }}
-                    ariaLabel="Unauthorised records from date"
-                  />
-                  <CalendarDateButton
-                    label="To"
-                    value={toDate}
-                    onChange={val => {
-                      setToDate(val);
-                      setSelectedDayIso(null);
-                    }}
-                    ariaLabel="Unauthorised records to date"
-                  />
+                  {viewerRole !== "admin" && (
+                    <>
+                      <CalendarDateButton
+                        label="From"
+                        value={fromDate}
+                        onChange={val => {
+                          setFromDate(val);
+                          setSelectedDayIso(null);
+                        }}
+                        ariaLabel="Unauthorised records from date"
+                      />
+                      <CalendarDateButton
+                        label="To"
+                        value={toDate}
+                        onChange={val => {
+                          setToDate(val);
+                          setSelectedDayIso(null);
+                        }}
+                        ariaLabel="Unauthorised records to date"
+                      />
+                    </>
+                  )}
                   {(selectedSector || selectedDayIso || fromDate || toDate) && (
                     <button
                       type="button"
@@ -11157,7 +11172,6 @@ function AdminHome({
   const [selectedInstitution, setSelectedInstitution] = useState("All Institutions");
   const [selectedBlock, setSelectedBlock] = useState("All Blocks");
   const [selectedLocation, setSelectedLocation] = useState("All Locations");
-  const [cumulativeMode, setCumulativeMode] = useState<"ON" | "OFF">("ON");
   const [adminFromDate, setAdminFromDate] = useState("");
   const [adminToDate, setAdminToDate] = useState("");
 
@@ -11325,10 +11339,9 @@ function AdminHome({
     selectedInstitution !== "All Institutions" ||
     selectedBlock !== "All Blocks" ||
     selectedLocation !== "All Locations" ||
-    cumulativeMode !== "ON";
+    Boolean(adminFromDate || adminToDate);
 
   const matchesAdminDateRange = (dateIso: string) => {
-    if (cumulativeMode === "ON") return true;
     let from = adminFromDate;
     let to = adminToDate;
     if (from && to && from > to) [from, to] = [to, from];
@@ -11401,7 +11414,7 @@ function AdminHome({
       if (key) guards.add(key);
     });
     return guards.size;
-  }, [authorizedEntries, datedIncidentRows, cumulativeMode, adminFromDate, adminToDate]);
+  }, [authorizedEntries, datedIncidentRows, adminFromDate, adminToDate]);
 
   return (
     <CsoOverviewDashboard
@@ -11412,19 +11425,35 @@ function AdminHome({
       loading={loadingStats}
       viewerRole="admin"
       authorizedLogs={authorizedEntries}
-      externalCumulative={cumulativeMode}
       externalFromDateProp={adminFromDate}
       externalToDateProp={adminToDate}
-      onExternalFromDateChangeProp={val => {
-        setAdminFromDate(val);
-        if (val) setCumulativeMode("OFF");
-      }}
-      onExternalToDateChangeProp={val => {
-        setAdminToDate(val);
-        if (val) setCumulativeMode("OFF");
-      }}
+      onExternalFromDateChangeProp={setAdminFromDate}
+      onExternalToDateChangeProp={setAdminToDate}
       topBarContent={
         <div className="admin-dashboard-top-wrap">
+          <div className="cso-kpi-grid four admin-dashboard-kpis" aria-label="Super Admin Summary Cards">
+            <div className="cso-kpi-card blue">
+              <span className="cso-kpi-label">Campus Records</span>
+              <strong>{totalCampusRecordsCount}</strong>
+              <small>Authorised + Unauthorised + Misbehave</small>
+            </div>
+            <div className="cso-kpi-card">
+              <span className="cso-kpi-label">Active Securities</span>
+              <strong>{activeSecuritiesCount}</strong>
+              <small>Active personnel in scope</small>
+            </div>
+            <div className="cso-kpi-card amber">
+              <span className="cso-kpi-label">Total Incidents</span>
+              <strong>{totalIncidentCount}</strong>
+              <small>{unauthCount} Unauthorised · {misbehaveCount} Misbehave</small>
+            </div>
+            <div className="cso-kpi-card green">
+              <span className="cso-kpi-label">Authorised</span>
+              <strong>{datedAuthorizedCount}</strong>
+              <small>Verified campus entries</small>
+            </div>
+          </div>
+
           <div className="admin-dashboard-filter-bar" role="region" aria-label="Super Admin Scope Filters">
             <label className="admin-dashboard-filter-field">
               <span>Institution</span>
@@ -11481,17 +11510,20 @@ function AdminHome({
               </select>
             </label>
 
-            <label className="admin-dashboard-filter-field">
-              <span>Cumulative</span>
-              <select
-                value={cumulativeMode}
-                onChange={e => setCumulativeMode(e.target.value as "ON" | "OFF")}
-                aria-label="Toggle Cumulative mode"
-              >
-                <option value="ON">Cumulative ON</option>
-                <option value="OFF">Cumulative OFF</option>
-              </select>
-            </label>
+            <div className="admin-dashboard-filter-date-group">
+              <CalendarDateButton
+                label="From"
+                value={adminFromDate}
+                onChange={setAdminFromDate}
+                ariaLabel="Dashboard records from date"
+              />
+              <CalendarDateButton
+                label="To"
+                value={adminToDate}
+                onChange={setAdminToDate}
+                ariaLabel="Dashboard records to date"
+              />
+            </div>
 
             {hasActiveScopeFilter && (
               <button
@@ -11501,7 +11533,6 @@ function AdminHome({
                   setSelectedInstitution("All Institutions");
                   setSelectedBlock("All Blocks");
                   setSelectedLocation("All Locations");
-                  setCumulativeMode("ON");
                   setAdminFromDate("");
                   setAdminToDate("");
                 }}
@@ -11509,29 +11540,6 @@ function AdminHome({
                 Clear / Reset
               </button>
             )}
-          </div>
-
-          <div className="cso-kpi-grid four admin-dashboard-kpis" aria-label="Super Admin Summary Cards">
-            <div className="cso-kpi-card blue">
-              <span className="cso-kpi-label">Campus Records</span>
-              <strong>{totalCampusRecordsCount}</strong>
-              <small>Authorised + Unauthorised + Misbehave</small>
-            </div>
-            <div className="cso-kpi-card">
-              <span className="cso-kpi-label">Active Securities</span>
-              <strong>{activeSecuritiesCount}</strong>
-              <small>Active personnel in scope</small>
-            </div>
-            <div className="cso-kpi-card amber">
-              <span className="cso-kpi-label">Total Incidents</span>
-              <strong>{totalIncidentCount}</strong>
-              <small>{unauthCount} Unauthorised · {misbehaveCount} Misbehave</small>
-            </div>
-            <div className="cso-kpi-card green">
-              <span className="cso-kpi-label">Authorised</span>
-              <strong>{datedAuthorizedCount}</strong>
-              <small>Verified campus entries</small>
-            </div>
           </div>
         </div>
       }
