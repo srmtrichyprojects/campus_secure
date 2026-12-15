@@ -1334,7 +1334,7 @@ export function ActionReportModal({
   initialPersonName = "",
   initialRegisterNumber = "",
   initialMobileNumber = "",
-  defaultLocation = role === "cso" ? "Institution A" : "Institution B Campus",
+  defaultLocation = "Main Gate",
   capturedPhoto,
   onSubmitted,
 }: {

@@ -7,7 +7,7 @@ class GuardBase(BaseModel):
     guard_code: str
     name: str
     phone: str
-    institution: str = "Institution B"
+    institution: str = "SRM Institute of Science and Technology"
     current_gate: str = "Gate 1 Main Entrance"
     shift_name: str = "General Shift"
     shift_start: str = "08:00 AM"
@@ -48,7 +48,7 @@ class SupervisorBase(BaseModel):
     name: str
     department: str = "Campus Security & Safety"
     assigned_zone: str = "Main Campus Zone"
-    institution: str = "Institution B"
+    institution: str = "SRM Institute of Science and Technology"
     phone: Optional[str] = None
     is_active: bool = True
 

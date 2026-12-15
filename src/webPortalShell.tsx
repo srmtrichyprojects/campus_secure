@@ -53,13 +53,13 @@ const WEB_ROLE_META: Record<WebPortalRole, { label: string; name: string; initia
     label: "Chief Security Officer",
     name: "Rohan Mehta",
     initials: "RM",
-    scope: "Institution A",
+    scope: "All 3 Institutions",
   },
   manager: {
     label: "Institute Manager",
     name: "Priya Raman",
     initials: "PR",
-    scope: "Institution B · Assigned institution",
+    scope: "SRM Institute of Science and Technology",
   },
   admin: {
     label: "Super admin",
@@ -106,9 +106,9 @@ function getWebNavItems(role: WebPortalRole, alertCount: number): WebNavItem[] {
 function getWebScreenHeading(role: WebPortalRole, active: Screen): { title: string; scope: string } {
   const scope =
     role === "manager"
-      ? "Institution B · SRM Trichy"
+      ? "SRM Institute of Science and Technology"
       : role === "cso"
-      ? "Institution A"
+      ? "All 3 Institutions"
       : "All Institutions";
   const titles: Partial<Record<Screen, string>> = {
     home: role === "cso" ? "CSO Dashboard" : "Dashboard",
@@ -119,7 +119,7 @@ function getWebScreenHeading(role: WebPortalRole, active: Screen): { title: stri
     success: "Entry Confirmed",
     alerts: role === "admin" ? "Notifications" : "Security Alerts",
     "campus-entries": role === "manager" ? "Entry Logs" : role === "cso" ? "Entries & Incident Records" : "Campus Records",
-    "login-logs": role === "cso" ? "Worklog - Institution A" : "User Worklog",
+    "login-logs": role === "cso" ? "Worklog - All Institutions" : "User Worklog",
     "create-guard": "Securities & Supervisors",
     "create-supervisor": "Create Supervisor",
     assignments: "Assignments",
@@ -214,7 +214,7 @@ export default function WebPortalLayout({
       <aside className={`web-sidebar ${drawerOpen ? "open" : ""}`} aria-label={`${meta.label} navigation`}>
         <div className="web-sidebar-brand">
           <div className="web-brand-logo">
-            <img src="/srm-logo.png" alt="SRM GROUP OF INSTITUTIONS TRICHY" />
+            <img src="/srm-logo.png" alt="SRM Institute of Science and Technology" />
           </div>
           <div className="web-brand-copy">
             <strong>SRM INSTITUTIONS</strong>

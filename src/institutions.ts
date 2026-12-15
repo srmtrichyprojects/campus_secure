@@ -1,0 +1,88 @@
+export const CANONICAL_INSTITUTIONS = [
+  "SRM Institute of Science and Technology",
+  "SRM TRP Engineering College",
+  "TSRMMCHRC",
+] as const;
+
+export type CanonicalInstitution = (typeof CANONICAL_INSTITUTIONS)[number];
+
+export const DEFAULT_INSTITUTION: CanonicalInstitution = "SRM Institute of Science and Technology";
+
+export const INSTITUTION_BLOCKS: Record<CanonicalInstitution, string[]> = {
+  "SRM Institute of Science and Technology": [
+    "Main Gate",
+    "Gate 1 Main Entrance",
+    "Block A",
+    "Block B",
+    "Library Block",
+    "Bharathi Hostel",
+  ],
+  "SRM TRP Engineering College": [
+    "TRP Main Gate",
+    "Academic Block",
+    "Mechanical Block",
+    "Engineering Block",
+    "Cauvery Hostel",
+  ],
+  TSRMMCHRC: [
+    "Gate 2 Hospital Entrance",
+    "Medical College",
+    "Hospital",
+    "Library Block",
+    "Bharathi Hostel",
+  ],
+};
+
+export function normalizeInstitutionName(
+  raw?: string | null,
+  fallback: CanonicalInstitution = DEFAULT_INSTITUTION,
+): CanonicalInstitution {
+  const clean = (raw || "").trim();
+  if (!clean) return fallback;
+  const low = clean.toLowerCase();
+  if (
+    low === "srm institute of science and technology" ||
+    low.includes("science and technology") ||
+    low === "srmist" ||
+    low === "institution b" ||
+    low === "institution a" ||
+    low.includes("group of institutions trichy")
+  ) {
+    return "SRM Institute of Science and Technology";
+  }
+  if (
+    low === "srm trp engineering college" ||
+    low.includes("trp") ||
+    low.includes("easwari") ||
+    low === "institution c"
+  ) {
+    return "SRM TRP Engineering College";
+  }
+  if (
+    low === "tsrmmchrc" ||
+    low.includes("tsrmmchrc") ||
+    low.includes("mchrc") ||
+    low === "institution d" ||
+    low.includes("medical college")
+  ) {
+    return "TSRMMCHRC";
+  }
+  return fallback;
+}
+
+export function institutionIdFromName(raw?: string | null): number {
+  const canonical = normalizeInstitutionName(raw);
+  if (canonical === "SRM TRP Engineering College") return 2;
+  if (canonical === "TSRMMCHRC") return 3;
+  return 1;
+}
+
+export function institutionNameFromId(id?: number | null): CanonicalInstitution {
+  if (id === 2) return "SRM TRP Engineering College";
+  if (id === 3) return "TSRMMCHRC";
+  return "SRM Institute of Science and Technology";
+}
+
+export function isManagerInstitution(raw?: string | null): boolean {
+  return normalizeInstitutionName(raw) === DEFAULT_INSTITUTION;
+}

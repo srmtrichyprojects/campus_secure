@@ -6,6 +6,15 @@ import { getPhotoDeviationClass, getPhotoDeviationLabel, resolvePhotoDeviationCa
 import { saveOrShareBlob } from "./mobileDownloads";
 import { ensureCameraPermission } from "./cameraPermissions";
 import {
+  CANONICAL_INSTITUTIONS,
+  DEFAULT_INSTITUTION,
+  INSTITUTION_BLOCKS,
+  institutionIdFromName,
+  institutionNameFromId,
+  isManagerInstitution,
+  normalizeInstitutionName,
+} from "./institutions";
+import {
   backendTimestampToLocal,
   getLocalIsoDate,
   nowLocalAuditTimestamps,
@@ -270,6 +279,7 @@ function buildAuthoritativeStudentMatch(
     department: mp.department || base.department,
     year: mp.year_roman || base.year,
     batch: mp.batch || base.batch,
+    institute: mp.institution_name ? normalizeInstitutionName(mp.institution_name) : normalizeInstitutionName(base.institute),
     similarity: opts?.similarity ?? base.similarity,
     photo: opts?.photoOverride || mp.photo_url || base.photo,
     accommodationType: nextAccomm,
@@ -290,16 +300,16 @@ function buildAuthoritativeStudentMatch(
 }
 
 const roleMeta: Record<Role, { label: string; name: string; initials: string; scope: string; guardNumber?: string; supervisorNumber?: string; phoneNumber?: string }> = {
-  security: { label: "Security", name: "Arun Kumar", initials: "AK", scope: "Main Gate · Institution B", guardNumber: "GRD-B-0017", phoneNumber: "1234567890" },
-  warden: { label: "Warden", name: "Lakshmi Iyer", initials: "LI", scope: "Bharathi Hostel · Institution B", guardNumber: "WRD-B-0011", phoneNumber: "1234567895" },
-  staff: { label: "Staff", name: "Vijay Nair", initials: "VN", scope: "Block A · Institution B", phoneNumber: "1234567896" },
-  supervisor: { label: "Campus Supervisor", name: "Meera Nair", initials: "MN", scope: "Institution B Campus", supervisorNumber: "SUP-B-0004", phoneNumber: "1234567891" },
-  "access-supervisor": { label: "Access Supervisor", name: "Arun Sharma", initials: "AS", scope: "Main Gate · College Campus", supervisorNumber: "ACS-B-0012", phoneNumber: "1234567897" },
-  students: { label: "Student Affairs", name: "Daniel Thomas", initials: "DT", scope: "Institution B · Students", phoneNumber: "1234567898" },
-  welfare: { label: "Student Welfare", name: "Dr. Kavitha Rao", initials: "KR", scope: "Institution B · Blockwise student logs", phoneNumber: "1234567899" },
-  admin: { label: "Super admin", name: "Avery Williams", initials: "AW", scope: "All campus institutions", phoneNumber: "1234567894" },
-  cso: { label: "Chief Security Officer", name: "Rohan Mehta", initials: "RM", scope: "Institution A", supervisorNumber: "CSO-0001", phoneNumber: "1234567892" },
-  manager: { label: "Institute Manager", name: "Priya Raman", initials: "PR", scope: "Institution B · Assigned institution", phoneNumber: "1234567893" },
+  security: { label: "Security", name: "Arun Kumar", initials: "AK", scope: "Main Gate · SRM Institute of Science and Technology", guardNumber: "GRD-B-0017", phoneNumber: "1234567890" },
+  warden: { label: "Warden", name: "Lakshmi Iyer", initials: "LI", scope: "Bharathi Hostel · SRM Institute of Science and Technology", guardNumber: "WRD-B-0011", phoneNumber: "1234567895" },
+  staff: { label: "Staff", name: "Vijay Nair", initials: "VN", scope: "Block A · SRM Institute of Science and Technology", phoneNumber: "1234567896" },
+  supervisor: { label: "Campus Supervisor", name: "Meera Nair", initials: "MN", scope: "SRM Institute of Science and Technology", supervisorNumber: "SUP-B-0004", phoneNumber: "1234567891" },
+  "access-supervisor": { label: "Access Supervisor", name: "Arun Sharma", initials: "AS", scope: "Main Gate · SRM Institute of Science and Technology", supervisorNumber: "ACS-B-0012", phoneNumber: "1234567897" },
+  students: { label: "Student Affairs", name: "Daniel Thomas", initials: "DT", scope: "SRM Institute of Science and Technology · Students", phoneNumber: "1234567898" },
+  welfare: { label: "Student Welfare", name: "Dr. Kavitha Rao", initials: "KR", scope: "SRM Institute of Science and Technology · Blockwise student logs", phoneNumber: "1234567899" },
+  admin: { label: "Super admin", name: "Avery Williams", initials: "AW", scope: "All 3 Institutions", phoneNumber: "1234567894" },
+  cso: { label: "Chief Security Officer", name: "Rohan Mehta", initials: "RM", scope: "All 3 Institutions", supervisorNumber: "CSO-0001", phoneNumber: "1234567892" },
+  manager: { label: "Institute Manager", name: "Priya Raman", initials: "PR", scope: "SRM Institute of Science and Technology", phoneNumber: "1234567893" },
 };
 
 const roleIcons: Record<Role, ReactNode> = {
@@ -315,7 +325,7 @@ const roleIcons: Record<Role, ReactNode> = {
   manager: <Building2 size={21} />,
 };
 
-const institutions = ["Institution A", "Institution B", "Institution C", "Institution D"];
+const institutions: string[] = [...CANONICAL_INSTITUTIONS];
 const adminPortalDesignations = ["Security", "Campus Supervisor", "Supervisor", "CSO", "Student Welfare", "Hostel Warden", "Institute Manager"] as const;
 const usesMailIdForDesignation = (designation: string) => designation !== "Security" && designation !== "Campus Supervisor";
 
@@ -330,7 +340,7 @@ const studentMatches: StudentMatch[] = [
     section: "C",
     classCode: "MED-II-C",
     batch: "2023–2028",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "TSRMMCHRC",
     similarity: 98,
     accommodationType: "Hosteller",
     hostelName: "Bharathi Hostel",
@@ -350,7 +360,7 @@ const studentMatches: StudentMatch[] = [
     section: "C",
     classCode: "MLT-II-C",
     batch: "2023–2027",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "TSRMMCHRC",
     similarity: 96,
     accommodationType: "Day Scholar",
     transportationType: "College Bus",
@@ -372,7 +382,7 @@ const studentMatches: StudentMatch[] = [
     section: "C",
     classCode: "ECE-III-C",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 97,
     accommodationType: "Hosteller",
     hostelName: "Cauvery Hostel",
@@ -392,7 +402,7 @@ const studentMatches: StudentMatch[] = [
     section: "C",
     classCode: "CSE-III-C",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 98,
     accommodationType: "Day Scholar",
     transportationType: "Own Vehicle",
@@ -413,7 +423,7 @@ const studentMatches: StudentMatch[] = [
     section: "C",
     classCode: "IT-II-C",
     batch: "2023–2027",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "SRM Institute of Science and Technology",
     similarity: 97,
     accommodationType: "Day Scholar",
     transportationType: "Own Vehicle",
@@ -434,7 +444,7 @@ const studentMatches: StudentMatch[] = [
     section: "A",
     classCode: "IT-III-A",
     batch: "2022–2026",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "SRM Institute of Science and Technology",
     similarity: 96,
     accommodationType: "Hosteller",
     hostelName: "Bharathi Hostel",
@@ -454,7 +464,7 @@ const studentMatches: StudentMatch[] = [
     section: "B",
     classCode: "IT-IV-B",
     batch: "2021–2025",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "SRM Institute of Science and Technology",
     similarity: 95,
     accommodationType: "PG",
     pgName: "Sri Lakshmi PG, Trichy",
@@ -473,7 +483,7 @@ const studentMatches: StudentMatch[] = [
     section: "A",
     classCode: "IT-I-A",
     batch: "2024–2028",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "SRM Institute of Science and Technology",
     similarity: 95,
     accommodationType: "Day Scholar",
     transportationType: "College Bus",
@@ -495,7 +505,7 @@ const studentMatches: StudentMatch[] = [
     section: "A",
     classCode: "MBBS-III-A",
     batch: "2022–2027",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "SRM Institute of Science and Technology",
     similarity: 96,
     accommodationType: "Hosteller",
     hostelName: "Kaveri Hostel",
@@ -514,7 +524,7 @@ const studentMatches: StudentMatch[] = [
     section: "B",
     classCode: "ECE-II-B",
     batch: "2023–2027",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "SRM Institute of Science and Technology",
     similarity: 95,
     accommodationType: "Day Scholar",
     transportationType: "College Bus",
@@ -535,7 +545,7 @@ const studentMatches: StudentMatch[] = [
     section: "A",
     classCode: "CSE-III-A",
     batch: "2022–2026",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "SRM Institute of Science and Technology",
     similarity: 97,
     accommodationType: "Day Scholar",
     transportationType: "Own Vehicle",
@@ -555,7 +565,7 @@ const studentMatches: StudentMatch[] = [
     section: "A",
     classCode: "BPT-IV-A",
     batch: "2021–2025",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "SRM Institute of Science and Technology",
     similarity: 94,
     accommodationType: "Hosteller",
     hostelName: "Ponni Hostel",
@@ -574,7 +584,7 @@ const studentMatches: StudentMatch[] = [
     section: "B",
     classCode: "NUR-I-B",
     batch: "2024–2028",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "SRM Institute of Science and Technology",
     similarity: 95,
     accommodationType: "Hosteller",
     hostelName: "Kaveri Hostel",
@@ -591,7 +601,7 @@ const studentMatches: StudentMatch[] = [
     department: "Electronics & Communication",
     year: "III",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 95,
     accommodationType: "Hosteller",
     hostelName: "Cauvery Hostel",
@@ -606,7 +616,7 @@ const studentMatches: StudentMatch[] = [
     department: "Electronics & Communication",
     year: "III",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 93,
     accommodationType: "Hosteller",
     hostelName: "Ganga Hostel",
@@ -621,7 +631,7 @@ const studentMatches: StudentMatch[] = [
     department: "Electronics & Communication",
     year: "III",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 94,
     accommodationType: "Day Scholar",
     photo: "/faces/student_details/22ECE1003_crop.jpg",
@@ -634,7 +644,7 @@ const studentMatches: StudentMatch[] = [
     department: "Electronics & Communication",
     year: "III",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 96,
     accommodationType: "Hosteller",
     hostelName: "Ganga Hostel",
@@ -649,7 +659,7 @@ const studentMatches: StudentMatch[] = [
     department: "Electronics & Communication",
     year: "III",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 95,
     accommodationType: "Hosteller",
     hostelName: "Cauvery Hostel",
@@ -664,7 +674,7 @@ const studentMatches: StudentMatch[] = [
     department: "Electronics & Communication",
     year: "III",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 94,
     accommodationType: "Day Scholar",
     photo: "/faces/student_details/22ECE1006_crop.jpg",
@@ -677,7 +687,7 @@ const studentMatches: StudentMatch[] = [
     department: "Electronics & Communication",
     year: "III",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 95,
     accommodationType: "Hosteller",
     hostelName: "Cauvery Hostel",
@@ -692,7 +702,7 @@ const studentMatches: StudentMatch[] = [
     department: "Electronics & Communication",
     year: "III",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 93,
     accommodationType: "Hosteller",
     hostelName: "Ganga Hostel",
@@ -707,7 +717,7 @@ const studentMatches: StudentMatch[] = [
     department: "Electronics & Communication",
     year: "III",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 95,
     accommodationType: "Day Scholar",
     photo: "/faces/student_details/22ECE1009_crop.jpg",
@@ -720,7 +730,7 @@ const studentMatches: StudentMatch[] = [
     department: "Electronics & Communication",
     year: "III",
     batch: "2022–2026",
-    institute: "Easwari Engineering College",
+    institute: "SRM TRP Engineering College",
     similarity: 96,
     accommodationType: "Hosteller",
     hostelName: "Ganga Hostel",
@@ -783,7 +793,7 @@ function TopBar({ title, subtitle, back, action, collegeBrand = true }: { title:
     {back ? (
       <button className="icon-btn" onClick={back} aria-label={tr("Back", "பின்செல்")}><ArrowLeft size={20} /></button>
     ) : (
-      <div className={`college-logo ${isBranded ? "" : "mini"}`}><img src="/srm-logo.png" alt="SRM GROUP OF INSTITUTIONS TRICHY emblem" /></div>
+      <div className={`college-logo ${isBranded ? "" : "mini"}`}><img src="/srm-logo.png" alt="SRM Institute of Science and Technology emblem" /></div>
     )}
     <div className="top-copy">
       {isBranded ? (
@@ -1013,7 +1023,7 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
   return <main className="phone-page login-page">
     <section className="login-brand">
       <div className="login-college-emblem">
-        <img src="/srm-logo.png" alt="SRM GROUP OF INSTITUTIONS TRICHY Emblem" />
+        <img src="/srm-logo.png" alt="SRM Institute of Science and Technology Emblem" />
       </div>
       <div className="login-inst-text">
         <span className="inst-badge">OFFICIAL INSTITUTION PORTAL</span>
@@ -1177,8 +1187,8 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
   const matchesRoleScope = (row: LogRecord) => {
     if (role === "security" && row.block !== "Main Gate" && row.block !== "Main Entrance") return false;
     if (role === "security" && row.personType === "External") return false;
-    if (role === "warden" && (row.institution !== "Institution B" || row.hostel !== "Bharathi Hostel" || row.guard !== roleMeta.warden.name)) return false;
-    if (role === "staff" && (row.institution !== "Institution B" || row.block !== "Block A")) return false;
+    if (role === "warden" && (!isManagerInstitution(row.institution) || row.hostel !== "Bharathi Hostel" || row.guard !== roleMeta.warden.name)) return false;
+    if (role === "staff" && (!isManagerInstitution(row.institution) || row.block !== "Block A")) return false;
     if (role === "students" && row.accessCategory === "Visitors") return false;
     return true;
   };
@@ -1338,9 +1348,9 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                 initials: "EV",
                 name: item.name && !/unrecogni[sz]ed|unknown/i.test(item.name) ? item.name : "External Visitor",
                 id: item.identifier_value || "Not available",
-                institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+                institution: normalizeInstitutionName(item.institution_name || item.institution || DEFAULT_INSTITUTION),
                 department: item.department || "Not available",
-                block: item.location_block || (role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Institution A" : role === "supervisor" ? "Institution B Campus" : "Main Gate"),
+                block: item.location_block || (role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate"),
                 time: timePart,
                 dateTime: dt,
                 event: "Denied",
@@ -1375,14 +1385,14 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
   }, [role]);
 
   const location = role === "warden"
-    ? tr("Bharathi Hostel · SRM GROUP OF INSTITUTIONS TRICHY", "பாரதி விடுதி · எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி")
+    ? tr("Bharathi Hostel · SRM Institute of Science and Technology", "பாரதி விடுதி · SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம்")
     : role === "staff"
-    ? "Block A · SRM GROUP OF INSTITUTIONS TRICHY"
+    ? "Block A · SRM Institute of Science and Technology"
     : role === "cso"
-    ? tr("Institution A · Central Security Office", "நிறுவனம் A · தலைமை பாதுகாப்பு அலுவலகம்")
+    ? tr("All 3 Institutions · Central Security Office", "அனைத்து 3 நிறுவனங்கள் · தலைமை பாதுகாப்பு அலுவலகம்")
     : role === "supervisor"
-    ? tr("Institution B Campus · SRM GROUP OF INSTITUTIONS TRICHY", "நிறுவனம் B வளாகம் · எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி")
-    : tr("Main Gate · SRM GROUP OF INSTITUTIONS TRICHY", "முதன்மை வாயில் · எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி");
+    ? tr("Main Campus · SRM Institute of Science and Technology", "முதன்மை வளாகம் · SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம்")
+    : tr("Main Gate · SRM Institute of Science and Technology", "முதன்மை வாயில் · SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம்");
 
   useEffect(() => {
     let mounted = true;
@@ -1463,7 +1473,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                   image_base64: capturedDataUrl,
-                  location_block: role === "cso" ? "Institution A" : role === "supervisor" ? "Institution B Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
+                  location_block: role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
                   guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? (roleMeta.supervisor.name || "Meera Nair") : "G. Selvam",
                 }),
               });
@@ -1492,7 +1502,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                       department: mp.department,
                       year: mp.year_roman || "II Year",
                       batch: mp.batch || "2023–2028",
-                      institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+                  institute: normalizeInstitutionName(mp.institution_name || institutionNameFromId(mp.institution_id)),
                       similarity: Math.round(data.similarity_score * 100),
                       accommodationType: (mp.residence_type as any) || "Day Scholar",
                       photo: mp.photo_url || capturedDataUrl || "/faces/sur_crop.jpg",
@@ -1585,7 +1595,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 image_base64: dataUrl,
-                location_block: role === "cso" ? "Institution A" : role === "supervisor" ? "Institution B Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
+                location_block: role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
                 guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? (roleMeta.supervisor.name || "Meera Nair") : "G. Selvam",
               }),
             });
@@ -1612,7 +1622,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                     department: mp.department,
                     year: mp.year_roman || "II Year",
                     batch: mp.batch || "2023–2028",
-                    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+                institute: normalizeInstitutionName(mp.institution_name || institutionNameFromId(mp.institution_id)),
                     similarity: Math.round(data.similarity_score * 100),
                     accommodationType: (mp.residence_type === "PG" ? "PG" : mp.residence_type?.toLowerCase().includes("hostel") ? "Hosteller" : "Day Scholar") as any,
                     hostelName: mp.hostel_name,
@@ -1791,7 +1801,7 @@ function LevelOneScan({ go, completeScan, role, logs }: { go: (screen: Screen) =
                   <h4>{item.name}</h4>
                   <div className="scan-history-location">
                     <MapPin size={12} />
-                    <span>{item.block} — {item.institution || "SRM GROUP OF INSTITUTIONS TRICHY"}</span>
+                    <span>{item.block} — {normalizeInstitutionName(item.institution || DEFAULT_INSTITUTION)}</span>
                   </div>
                   <div className="scan-history-time">
                     <span>{formatScanDateTime(item.dateTime)}</span>
@@ -1820,8 +1830,8 @@ function buildActionReportAuditLog(report: SecurityReport, role: "cso" | "superv
     editedBy: editorName,
     editorRole: role === "cso" ? "CSO" : "Campus Supervisor",
     action: "Action Report Submitted",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
-    block: report.location_block || "Institution B Campus",
+    institution: DEFAULT_INSTITUTION,
+    block: report.location_block || "Main Campus",
     actionDetails: `${report.report_id} · ${report.person_name}${report.register_number ? ` (${report.register_number})` : ""}`,
     comments: actionText,
     changes: [
@@ -2026,7 +2036,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
   const [restrictAuthExpired, setRestrictAuthExpired] = useState(false);
   const [restrictSubmissionId] = useState(generateClientSubmissionId);
   const [confirmMisbehaveOpen, setConfirmMisbehaveOpen] = useState(false);
-  const [misbehaveLocation, setMisbehaveLocation] = useState(role === "warden" ? "Bharathi Hostel" : role === "cso" ? "Institution A" : role === "supervisor" ? "Institution B Campus" : "Main Gate");
+  const [misbehaveLocation, setMisbehaveLocation] = useState(role === "warden" ? "Bharathi Hostel" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate");
   const [misbehaveComment, setMisbehaveComment] = useState("");
   const [misbehaveVoiceNote, setMisbehaveVoiceNote] = useState<string | null>(null);
   const [misbehaveProofPhoto, setMisbehaveProofPhoto] = useState<string | null>(null);
@@ -2086,12 +2096,12 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
     employeeId: "EMP-B-1042",
     designation: "Professor",
     department: "Mechanical Engineering",
-    institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institute: "SRM Institute of Science and Technology",
   };
   const personName = staff ? staffMember.name : activeStudent.name;
   const institute = staff ? staffMember.institute : activeStudent.institute;
   const isTrichySRM = institute.toLowerCase().includes("trichy");
-  const location = role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Institution A" : role === "supervisor" ? "Institution B Campus" : "Main Gate";
+  const location = role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate";
 
   const { displayYear, displayBatch } = formatYearBatch(activeStudent.year, activeStudent.batch);
   const profileYear = formatRomanYearWithSuffix(activeStudent.year);
@@ -2218,7 +2228,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
           <div>
             <span>{role === "warden" ? tr("RESIDENT IDENTITY", "தங்கும் மாணவர் அடையாளம்") : tr("CAMPUS IDENTITY", "வளாக அடையாளம்")}</span>
             <strong>{tr("Internal person recognized", "நிறுவன நபர் அடையாளம் காணப்பட்டார்")}</strong>
-            <p>{tr(`Official student of SRM GROUP OF INSTITUTIONS TRICHY. Entry permitted at ${location}.`, `எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி மாணவர். ${location} வழியாக நுழைவு அனுமதிக்கப்பட்டது.`)}</p>
+            <p>{tr(`Official student of ${institute}. Entry permitted at ${location}.`, `${institute} மாணவர். ${location} வழியாக நுழைவு அனுமதிக்கப்பட்டது.`)}</p>
           </div>
         </section>
       ) : (
@@ -2531,7 +2541,7 @@ function UnrecognizedResult({
           ) : (
             <CircleUserRound size={46} />
           )}
-          <span>{tr("Captured at", "எடுக்கப்பட்ட இடம்")} {role === "warden" ? "Bharathi Hostel" : role === "supervisor" ? "Institution B Campus" : "Main Gate"}</span>
+          <span>{tr("Captured at", "எடுக்கப்பட்ட இடம்")} {role === "warden" ? "Bharathi Hostel" : role === "supervisor" ? "Main Campus" : "Main Gate"}</span>
         </div>
         <Status tone="red">{tr("UNAUTHORISED / UNRECOGNIZED", "அனுமதியற்றவர் / அடையாளம் தெரியாதவர்")}</Status>
         <h1>{tr("Face Not Recognized", "முகம் அடையாளம் காணப்படவில்லை")}</h1>
@@ -2870,7 +2880,7 @@ function UnauthorizedForm({
 
 function Success({ go, role }: { go: (screen: Screen) => void; role: "security" | "warden" | "staff" | "supervisor" | "cso" }) {
   const { tr } = useLanguage();
-  const location = role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "supervisor" ? "Institution B Campus" : "Main Gate";
+  const location = role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "supervisor" ? "Main Campus" : "Main Gate";
   return <div className="success-page">
     <div className="success-symbol"><Check size={39} /></div><Status tone="green">{tr("ENTRY RECORDED", "நுழைவு பதிவு செய்யப்பட்டது")}</Status>
     <h1>{tr(`Person entered ${location}`, `${location} வழியாக நபர் நுழைந்தார்`)}</h1><p>{tr("The identity, access decision, officer confirmation, and time have been added to the audit log.", "அடையாளம், அனுமதி முடிவு, அதிகாரி உறுதிப்படுத்தல் மற்றும் நேரம் தணிக்கைப் பதிவில் சேர்க்கப்பட்டன.")}</p>
@@ -2945,7 +2955,7 @@ function nextVisitorPassNumber(passes: VisitorPass[]) {
 function AccessSupervisorHome({ go, todayCount }: { go: (screen: Screen) => void; todayCount: number }) {
   const meta = roleMeta["access-supervisor"];
   return <>
-    <TopBar title="SRM GROUP OF INSTITUTIONS TRICHY" subtitle="Access Supervisor Portal" collegeBrand />
+    <TopBar title={DEFAULT_INSTITUTION} subtitle="Access Supervisor Portal" collegeBrand />
     <div className="page-content access-home">
       <section className="profile-head">
         <button className="profile-avatar" onClick={() => go("profile")} aria-label="Open profile">{meta.initials}</button>
@@ -3563,7 +3573,7 @@ function VisitorPassDetails({ pass, title = "Visitor Pass Details", subtitle = "
         <div><span>{pass.entryType === "student" ? "STUDENT ENTRY" : "VISITOR PASS"}</span><h1>{pass.visitorName}</h1><p>{pass.studentNo || pass.passNumber} · Issued by {pass.supervisor}</p></div>
         <Status tone={passTone(pass.status)}>{pass.status}</Status>
       </section>
-      <section className="info-card pass-information"><div className="card-kicker"><img src="/srm-logo.png" alt="" className="kicker-emblem" /><TicketCheck size={15} />SRM GROUP OF INSTITUTIONS TRICHY · PASS INFORMATION</div><dl>
+      <section className="info-card pass-information"><div className="card-kicker"><img src="/srm-logo.png" alt="" className="kicker-emblem" /><TicketCheck size={15} />SRM CAMPUS SECURE · PASS INFORMATION</div><dl>
         <div><dt>{pass.entryType === "student" ? "Student Name" : "Visitor Name"}</dt><dd>{pass.visitorName}</dd></div><div><dt>{pass.entryType === "student" ? "Entry Number" : "Pass Number"}</dt><dd>{pass.passNumber}</dd></div>
         <div><dt>{pass.entryType === "student" ? "Student No" : "Visitor Phone Number"}</dt><dd>{pass.studentNo || pass.phone}</dd></div>
         <div><dt>Purpose</dt><dd>{pass.purpose}</dd></div>
@@ -3664,7 +3674,7 @@ export const sampleMockUnauthorizedRecords: LogRecord[] = [
     initials: "AK",
     name: "Arun Kumar",
     id: "UNREC-4011",
-    institution: "Institution B",
+    institution: "SRM Institute of Science and Technology",
     department: "Not Available",
     block: "Main Entrance",
     time: "09:15",
@@ -3689,7 +3699,7 @@ export const sampleMockUnauthorizedRecords: LogRecord[] = [
     initials: "PD",
     name: "Praveen D",
     id: "UNREC-4012",
-    institution: "Institution B",
+    institution: "SRM Institute of Science and Technology",
     department: "Not Available",
     block: "Library Entrance",
     time: "10:30",
@@ -3714,7 +3724,7 @@ export const sampleMockUnauthorizedRecords: LogRecord[] = [
     initials: "RS",
     name: "Rahul S",
     id: "UNREC-4013",
-    institution: "Institution B",
+    institution: "SRM Institute of Science and Technology",
     department: "Not Available",
     block: "Parking Area",
     time: "11:45",
@@ -3739,7 +3749,7 @@ export const sampleMockUnauthorizedRecords: LogRecord[] = [
     initials: "SK",
     name: "Suresh Kumar",
     id: "UNREC-4014",
-    institution: "Institution B",
+    institution: "SRM Institute of Science and Technology",
     department: "Not Available",
     block: "Academic Block",
     time: "14:20",
@@ -3764,15 +3774,15 @@ export const sampleMockUnauthorizedRecords: LogRecord[] = [
 
 const logRows: LogRecord[] = [
   ...sampleMockUnauthorizedRecords,
-  { initials: "AK", name: "Ananya Krishnan", id: "23ECE0721", institution: "Institution B", department: "Electronics", block: "Main Gate", time: "10:42", dateTime: "2025-06-16T10:42", event: "Entry", tone: "green", personType: "Student", category: "Internal · Institution B", accessCategory: "Authorized", year: "Year II", batch: "2023–2027", residence: "Hosteller", hostel: "Bharathi Hostel", room: "B-214", logId: "ENT-•••-4082", guard: "Arun Kumar", guardNumber: "GRD-B-0017", decision: "Authorised" },
-  { initials: "AK", name: "Ananya Krishnan", id: "23ECE0721", institution: "Institution B", department: "Electronics", block: "Bharathi Hostel", time: "10:18", dateTime: "2025-06-16T10:18", event: "Entry", tone: "green", personType: "Student", category: "Hostel resident", accessCategory: "Authorized", year: "Year II", batch: "2023–2027", residence: "Hosteller", hostel: "Bharathi Hostel", room: "B-214", logId: "HST-•••-3018", guard: "Lakshmi Iyer", guardNumber: "WRD-B-0011", decision: "Authorised" },
-  { initials: "ST", name: "Sneha Thomas", id: "22MEC0617", institution: "Institution B", department: "Mechanical", block: "Bharathi Hostel", time: "09:46", dateTime: "2025-06-16T09:46", event: "Exit", tone: "gray", personType: "Student", category: "Hostel resident", accessCategory: "Authorized", year: "Year III", residence: "Hosteller", hostel: "Bharathi Hostel", room: "C-108", logId: "HST-•••-3012", guard: "Lakshmi Iyer", guardNumber: "WRD-B-0011", decision: "Authorised" },
+  { initials: "AK", name: "Ananya Krishnan", id: "23ECE0721", institution: "SRM Institute of Science and Technology", department: "Electronics", block: "Main Gate", time: "10:42", dateTime: "2025-06-16T10:42", event: "Entry", tone: "green", personType: "Student", category: "Internal · SRMIST", accessCategory: "Authorized", year: "Year II", batch: "2023–2027", residence: "Hosteller", hostel: "Bharathi Hostel", room: "B-214", logId: "ENT-•••-4082", guard: "Arun Kumar", guardNumber: "GRD-B-0017", decision: "Authorised" },
+  { initials: "AK", name: "Ananya Krishnan", id: "23ECE0721", institution: "SRM Institute of Science and Technology", department: "Electronics", block: "Bharathi Hostel", time: "10:18", dateTime: "2025-06-16T10:18", event: "Entry", tone: "green", personType: "Student", category: "Hostel resident", accessCategory: "Authorized", year: "Year II", batch: "2023–2027", residence: "Hosteller", hostel: "Bharathi Hostel", room: "B-214", logId: "HST-•••-3018", guard: "Lakshmi Iyer", guardNumber: "WRD-B-0011", decision: "Authorised" },
+  { initials: "ST", name: "Sneha Thomas", id: "22MEC0617", institution: "SRM TRP Engineering College", department: "Mechanical", block: "Bharathi Hostel", time: "09:46", dateTime: "2025-06-16T09:46", event: "Exit", tone: "gray", personType: "Student", category: "Hostel resident", accessCategory: "Authorized", year: "Year III", residence: "Hosteller", hostel: "Bharathi Hostel", room: "C-108", logId: "HST-•••-3012", guard: "Lakshmi Iyer", guardNumber: "WRD-B-0011", decision: "Authorised" },
   { initials: "BK", name: "Bharath K", id: "Not available", institution: "Not identified", department: "Not available", block: "Bharathi Hostel", time: "09:21", dateTime: "2025-06-16T09:21", event: "Denied", tone: "red", personType: "Unauthorised", category: "Unrecognized hostel entry", accessCategory: "Unauthorized", residence: "Hosteller", hostel: "Bharathi Hostel", logId: "HST-DEN-•••-3009", guard: "Lakshmi Iyer", guardNumber: "WRD-B-0011", guardNotes: "External visitor attempted to enter Bharathi Hostel.", entries: 1, decision: "Denied", photo: "/faces/person1_rohit_crop.jpg" },
-  { initials: "RM", name: "Rahul Menon", id: "22CSE1048", institution: "Institution A", department: "Computer Science", block: "Main Gate", time: "10:28", dateTime: "2025-06-16T10:28", event: "Entry", tone: "green", personType: "Student", category: "Internal · Other institution", accessCategory: "Authorized", year: "Year III", residence: "Day scholar", transport: "College Bus", pickup: "Central Railway Station", visitPurpose: "Meeting a campus host", logId: "ENT-•••-4071", guard: "Arun Kumar", guardNumber: "GRD-B-0017", decision: "Authorised" },
-  { initials: "DV", name: "Deepa Varma", id: "VIS-2048", institution: "Greenfield College", department: "Architecture", block: "Main Gate", time: "10:06", dateTime: "2025-06-16T10:06", event: "Visitor", tone: "amber", personType: "External", category: "External", accessCategory: "Visitors", logId: "VIS-•••-2048", guard: "Arun Kumar", guardNumber: "GRD-B-0017", decision: "Authorised" },
-  { initials: "SK", name: "Sanjay Kumar", id: "EMP-B-1084", institution: "Institution B", department: "Mechanical", block: "Block A", time: "09:51", dateTime: "2025-06-16T09:51", event: "Exit", tone: "gray", personType: "Staff", category: "Internal · Institution B", accessCategory: "Authorized", designation: "Professor", logId: "EXT-•••-4062", guard: "Kavya Rao", guardNumber: "GRD-B-0031", decision: "Authorised" },
-  { initials: "NB", name: "Nila Bose", id: "EMP-C-0912", institution: "Institution C", department: "Administration", block: "Library Block", time: "09:32", dateTime: "2025-06-16T09:32", event: "Entry", tone: "green", personType: "Staff", category: "Internal · Other institution", accessCategory: "Authorized", designation: "Administrator", logId: "ENT-•••-4055", guard: "Imran Ali", guardNumber: "GRD-B-0044", decision: "Authorised" },
-  { initials: "MJ", name: "Mohit Jain", id: "21MEC0184", institution: "Institution B", department: "Mechanical", block: "Block B", time: "09:14", dateTime: "2025-06-16T09:14", event: "Entry", tone: "green", personType: "Student", category: "Internal · Institution B", accessCategory: "Authorized", year: "Year IV", residence: "Day scholar", transport: "Own Vehicle", logId: "ENT-•••-4048", guard: "Joseph Mathew", guardNumber: "GRD-B-0038", decision: "Authorised" },
+  { initials: "RM", name: "Rahul Menon", id: "22CSE1048", institution: "SRM TRP Engineering College", department: "Computer Science", block: "Main Gate", time: "10:28", dateTime: "2025-06-16T10:28", event: "Entry", tone: "green", personType: "Student", category: "Internal · SRMTRP", accessCategory: "Authorized", year: "Year III", residence: "Day scholar", transport: "College Bus", pickup: "Central Railway Station", visitPurpose: "Meeting a campus host", logId: "ENT-•••-4071", guard: "Arun Kumar", guardNumber: "GRD-B-0017", decision: "Authorised" },
+  { initials: "DV", name: "Deepa Varma", id: "VIS-2048", institution: "Visitor Pass", department: "Architecture", block: "Main Gate", time: "10:06", dateTime: "2025-06-16T10:06", event: "Visitor", tone: "amber", personType: "External", category: "External", accessCategory: "Visitors", logId: "VIS-•••-2048", guard: "Arun Kumar", guardNumber: "GRD-B-0017", decision: "Authorised" },
+  { initials: "SK", name: "Sanjay Kumar", id: "EMP-B-1084", institution: "SRM Institute of Science and Technology", department: "Mechanical", block: "Block A", time: "09:51", dateTime: "2025-06-16T09:51", event: "Exit", tone: "gray", personType: "Staff", category: "Internal · SRMIST", accessCategory: "Authorized", designation: "Professor", logId: "EXT-•••-4062", guard: "Kavya Rao", guardNumber: "GRD-B-0031", decision: "Authorised" },
+  { initials: "NB", name: "Nila Bose", id: "EMP-C-0912", institution: "TSRMMCHRC", department: "Administration", block: "Hospital Gate", time: "09:32", dateTime: "2025-06-16T09:32", event: "Entry", tone: "green", personType: "Staff", category: "Internal · TSRMMCHRC", accessCategory: "Authorized", designation: "Administrator", logId: "ENT-•••-4055", guard: "Imran Ali", guardNumber: "GRD-B-0044", decision: "Authorised" },
+  { initials: "MJ", name: "Mohit Jain", id: "21MEC0184", institution: "SRM TRP Engineering College", department: "Mechanical", block: "Block B", time: "09:14", dateTime: "2025-06-16T09:14", event: "Entry", tone: "green", personType: "Student", category: "Internal · SRMTRP", accessCategory: "Authorized", year: "Year IV", residence: "Day scholar", transport: "Own Vehicle", logId: "ENT-•••-4048", guard: "Joseph Mathew", guardNumber: "GRD-B-0038", decision: "Authorised" },
   { initials: "RD", name: "Rajeshwaran D", id: "Not available", institution: "Not identified", department: "Not available", block: "Main Gate", time: "08:48", dateTime: "2025-06-16T08:48", event: "Denied", tone: "red", personType: "Unauthorised", category: "Unauthorised visitor", accessCategory: "Unauthorized", logId: "DEN-•••-4039", guard: "Arun Kumar", guardNumber: "GRD-B-0017", guardNotes: "Identity could not be verified at the Main Gate.", entries: 1, decision: "Denied", photo: "/faces/intruder_den_4039.jpg" },
   { initials: "SK", name: "Saravanan K", id: "Not available", institution: "Not identified", department: "Not available", block: "Gate 1 Main Entrance", time: "08:35", dateTime: "2025-06-16T08:35", event: "Denied", tone: "red", personType: "Unauthorised", category: "Unauthorised visitor", accessCategory: "Unauthorized", logId: "DEN-•••-4042", guard: "G. Selvam", guardNumber: "SG-101", guardNotes: "Identity could not be verified at Gate 1 Main Entrance.", entries: 1, decision: "Denied", photo: "/faces/person2_sanjay_crop.jpg" },
   { initials: "SR", name: "Surya R", id: "Not available", institution: "Not identified", department: "Not available", block: "Gate 2 Hospital Entrance", time: "09:15", dateTime: "2025-06-16T09:15", event: "Denied", tone: "red", personType: "Unauthorised", category: "Unauthorised visitor", accessCategory: "Unauthorized", logId: "DEN-•••-4050", guard: "P. Murugan", guardNumber: "SG-102", guardNotes: "Person attempted entry without valid hospital/campus credentials.", entries: 1, decision: "Denied", photo: "/faces/person3_karthik_crop.jpg" },
@@ -3837,7 +3847,7 @@ function mapBackendAccessLogToRecord(item: any): LogRecord {
     initials: item.name && !/unrecogni[sz]ed|unknown/i.test(item.name) ? item.name.split(" ").map((w: string) => w[0]).join("").slice(0, 2).toUpperCase() || "EV" : "EV",
     name: item.name && !/unrecogni[sz]ed|unknown/i.test(item.name) ? item.name : "External Visitor",
     id: item.identifier_value || "Not available",
-    institution: matchedStudent?.institute || "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: normalizeInstitutionName(matchedStudent?.institute || DEFAULT_INSTITUTION),
     department: item.department || matchedStudent?.department || "Not available",
     year: matchedStudent?.year ? `Year ${matchedStudent.year}` : undefined,
     batch: matchedStudent?.batch,
@@ -3853,7 +3863,7 @@ function mapBackendAccessLogToRecord(item: any): LogRecord {
     event: isDenied ? "Denied" : isExit ? "Exit" : "Entry",
     tone: isDenied ? "red" : isRevoked ? "amber" : isExit ? "gray" : "green",
     personType: item.person_type === "Unauthorized" ? "Unauthorised" : (item.person_type as any) || "Student",
-    category: isDenied ? "Unauthorised visitor" : isRevoked ? "Revoked" : item.person_type === "Visitor" ? "External · Visitor Pass" : "Internal · Institution B",
+    category: isDenied ? "Unauthorised visitor" : isRevoked ? "Revoked" : item.person_type === "Visitor" ? "External · Visitor Pass" : "Internal · Campus",
     accessCategory: isDenied ? "Unauthorized" : "Authorized",
     logId: item.record_identifier || (item.id ? `LOG-${item.id}` : undefined),
     phoneNumber: contactNumber || matchedStudent?.phoneNumber,
@@ -4520,7 +4530,7 @@ function AuditTable({
               <div><dt>{tr("Date", "தேதி")}</dt><dd>{selected.dateTime.slice(0, 10)}</dd></div>
               <div><dt>{tr("Timestamp", "நேர முத்திரை")}</dt><dd>{selected.dateTime.replace("T", " ")}</dd></div>
               {knownInstitution && <div><dt>{tr("Institution", "நிறுவனம்")}</dt><dd>{selected.institution}</dd></div>}
-              <div><dt>{tr("Assigned Gate / Location", "ஒதுக்கப்பட்ட வாயில் / இடம்")}</dt><dd>{selected.block} · {knownInstitution ? selected.institution : "Institution B"}</dd></div>
+              <div><dt>{tr("Assigned Gate / Location", "ஒதுக்கப்பட்ட வாயில் / இடம்")}</dt><dd>{selected.block} · {knownInstitution ? normalizeInstitutionName(selected.institution) : DEFAULT_INSTITUTION}</dd></div>
               <div><dt>{tr("Security Name / Number", "காவலர் பெயர் / எண்")}</dt><dd>{recordedBy}</dd></div>
               {selected.guardNotes && <div><dt>{tr("Security Guard Notes", "பாதுகாப்பு காவலர் குறிப்புகள்")}</dt><dd>{selected.guardNotes}</dd></div>}
             </dl>
@@ -4625,20 +4635,20 @@ const ROLE_TO_DESIGNATION: Record<Role, WorklogDesignation> = {
 };
 
 const worklogEntries: WorklogEntry[] = [
-  { name: "Meera Nair", officerId: "SUP-B-0004", email: "meera.nair@campus.edu", designation: "Campus Supervisor", institution: "Institution B", entry: "10:48", exit: "—", durationMinutes: 132, day: "Today", date: "2025-06-16", devices: 1 },
-  { name: "Daniel Thomas", officerId: "SA-B-0012", email: "daniel.thomas@campus.edu", designation: "Student Affair", institution: "Institution B", entry: "08:45", exit: "12:10", durationMinutes: 205, day: "Today", date: "2025-06-16", devices: 0 },
-  { name: "Karthik Rao", officerId: "SUP-A-0007", email: "karthik.rao@campus.edu", designation: "Campus Supervisor", institution: "Institution A", entry: "09:44", exit: "17:22", durationMinutes: 458, day: "Yesterday", date: "2025-06-15", devices: 0 },
-  { name: "Lakshmi Iyer", officerId: "WRD-B-0011", email: "lakshmi.iyer@campus.edu", designation: "Hostel Warden", institution: "Institution B", entry: "08:10", exit: "16:18", durationMinutes: 488, day: "Today", date: "2025-06-16", devices: 0 },
-  { name: "Vijay Nair", officerId: "STF-B-0024", email: "vijay.nair@campus.edu", designation: "Staff", institution: "Institution B", entry: "08:32", exit: "16:05", durationMinutes: 453, day: "Today", date: "2025-06-16", devices: 0 },
-  { name: "Arun Sharma", officerId: "ACS-B-0012", email: "arun.sharma@campus.edu", designation: "Supervisor", institution: "Institution B", entry: "08:20", exit: "16:20", durationMinutes: 480, day: "Today", date: "2025-06-16", devices: 0 },
-  { name: "Rohan Mehta", officerId: "CSO-0001", email: "rohan.mehta@campus.edu", designation: "CSO", institution: "Institution B", entry: "08:30", exit: "17:00", durationMinutes: 510, day: "Today", date: "2025-06-16", devices: 0 },
-  { name: "Kavitha Rao", officerId: "SW-B-0008", email: "kavitha.rao@campus.edu", designation: "Student Welfare", institution: "Institution B", entry: "09:00", exit: "17:00", durationMinutes: 480, day: "Today", date: "2025-06-16", devices: 0 },
-  { name: "Priya Raman", officerId: "MGR-B-0003", email: "priya.raman@campus.edu", designation: "Institute Manager", institution: "Institution B", entry: "08:40", exit: "16:45", durationMinutes: 485, day: "Today", date: "2025-06-16", devices: 0 },
-  { name: "Arun Kumar", officerId: "GRD-B-0017", email: "arun.kumar@campus.edu", designation: "Security", institution: "Institution B", entry: "08:02", exit: "16:35", durationMinutes: 513, day: "Today", date: "2025-06-16", devices: 0 },
-  { name: "Kavya Rao", officerId: "GRD-B-0031", email: "kavya.rao@campus.edu", designation: "Security", institution: "Institution B", entry: "07:55", exit: "16:08", durationMinutes: 493, day: "Today", date: "2025-06-16", devices: 0 },
-  { name: "Joseph Mathew", officerId: "GRD-B-0038", email: "joseph.mathew@campus.edu", designation: "Security", institution: "Institution B", entry: "11:52", exit: "—", durationMinutes: 288, day: "Today", date: "2025-06-16", devices: 1 },
-  { name: "Imran Ali", officerId: "GRD-B-0044", email: "imran.ali@campus.edu", designation: "Security", institution: "Institution B", entry: "08:04", exit: "16:12", durationMinutes: 488, day: "Today", date: "2025-06-16", devices: 0 },
-  { name: "Neha Singh", officerId: "GRD-B-0052", email: "neha.singh@campus.edu", designation: "Security", institution: "Institution B", entry: "15:51", exit: "—", durationMinutes: 69, day: "Today", date: "2025-06-16", devices: 1 },
+  { name: "Meera Nair", officerId: "SUP-B-0004", email: "meera.nair@campus.edu", designation: "Campus Supervisor", institution: "SRM Institute of Science and Technology", entry: "10:48", exit: "—", durationMinutes: 132, day: "Today", date: "2025-06-16", devices: 1 },
+  { name: "Daniel Thomas", officerId: "SA-B-0012", email: "daniel.thomas@campus.edu", designation: "Student Affair", institution: "SRM Institute of Science and Technology", entry: "08:45", exit: "12:10", durationMinutes: 205, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Karthik Rao", officerId: "SUP-A-0007", email: "karthik.rao@campus.edu", designation: "Campus Supervisor", institution: "SRM TRP Engineering College", entry: "09:44", exit: "17:22", durationMinutes: 458, day: "Yesterday", date: "2025-06-15", devices: 0 },
+  { name: "Lakshmi Iyer", officerId: "WRD-B-0011", email: "lakshmi.iyer@campus.edu", designation: "Hostel Warden", institution: "SRM Institute of Science and Technology", entry: "08:10", exit: "16:18", durationMinutes: 488, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Vijay Nair", officerId: "STF-B-0024", email: "vijay.nair@campus.edu", designation: "Staff", institution: "SRM Institute of Science and Technology", entry: "08:32", exit: "16:05", durationMinutes: 453, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Arun Sharma", officerId: "ACS-B-0012", email: "arun.sharma@campus.edu", designation: "Supervisor", institution: "SRM Institute of Science and Technology", entry: "08:20", exit: "16:20", durationMinutes: 480, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Rohan Mehta", officerId: "CSO-0001", email: "rohan.mehta@campus.edu", designation: "CSO", institution: "SRM Institute of Science and Technology", entry: "08:30", exit: "17:00", durationMinutes: 510, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Kavitha Rao", officerId: "SW-B-0008", email: "kavitha.rao@campus.edu", designation: "Student Welfare", institution: "TSRMMCHRC", entry: "09:00", exit: "17:00", durationMinutes: 480, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Priya Raman", officerId: "MGR-B-0003", email: "priya.raman@campus.edu", designation: "Institute Manager", institution: "SRM Institute of Science and Technology", entry: "08:40", exit: "16:45", durationMinutes: 485, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Arun Kumar", officerId: "GRD-B-0017", email: "arun.kumar@campus.edu", designation: "Security", institution: "SRM Institute of Science and Technology", entry: "08:02", exit: "16:35", durationMinutes: 513, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Kavya Rao", officerId: "GRD-B-0031", email: "kavya.rao@campus.edu", designation: "Security", institution: "SRM Institute of Science and Technology", entry: "07:55", exit: "16:08", durationMinutes: 493, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Joseph Mathew", officerId: "GRD-B-0038", email: "joseph.mathew@campus.edu", designation: "Security", institution: "SRM TRP Engineering College", entry: "11:52", exit: "—", durationMinutes: 288, day: "Today", date: "2025-06-16", devices: 1 },
+  { name: "Imran Ali", officerId: "GRD-B-0044", email: "imran.ali@campus.edu", designation: "Security", institution: "TSRMMCHRC", entry: "08:04", exit: "16:12", durationMinutes: 488, day: "Today", date: "2025-06-16", devices: 0 },
+  { name: "Neha Singh", officerId: "GRD-B-0052", email: "neha.singh@campus.edu", designation: "Security", institution: "TSRMMCHRC", entry: "15:51", exit: "—", durationMinutes: 69, day: "Today", date: "2025-06-16", devices: 1 },
 ];
 
 function useActiveDeviceCounts() {
@@ -4701,7 +4711,7 @@ function buildLiveSessionWorklogEntry(
     officerId,
     email: session.email || `${session.username}@srmtrichy.edu.in`,
     designation: ROLE_TO_DESIGNATION[session.role] || "Security",
-    institution: session.role === "cso" ? "Institution A" : session.role === "admin" ? "All institutions" : "Institution B",
+    institution: (dcOrSession => (dcOrSession === "cso" || dcOrSession === "admin") ? "All institutions" : DEFAULT_INSTITUTION)(session.role),
     entry: formatLoginClockTime(loginTs),
     exit: "—",
     durationMinutes,
@@ -4754,7 +4764,7 @@ function mergeWorklogWithDevices(
       officerId: meta?.guardNumber || meta?.supervisorNumber || `${dc.role.slice(0, 3).toUpperCase()}-${dc.user_id}`,
       email: `${dc.username}@srmtrichy.edu.in`,
       designation: ROLE_TO_DESIGNATION[roleKey] || "Security",
-      institution: dc.role === "cso" ? "Institution A" : dc.role === "admin" ? "All institutions" : "Institution B",
+      institution: (dc.role === "cso" || dc.role === "admin") ? "All institutions" : DEFAULT_INSTITUTION,
       entry: formatLoginClockTime(loginTs),
       exit: "—",
       durationMinutes,
@@ -5203,7 +5213,7 @@ function Assignments({
       id: s.id,
       name: s.name,
       phone: s.phone || "—",
-      institution: "Institution A",
+      institution: normalizeInstitutionName(s.institution),
       block: s.currentGate || "Main Gate",
       shift: s.shiftName && s.shiftName !== "General Shift" ? s.shiftName : inferShiftFromTime(s.shiftStart || "08:00 AM"),
       shiftTiming: `${s.shiftStart || "08:00 AM"} - ${s.shiftEnd || "04:00 PM"}`,
@@ -5237,7 +5247,7 @@ function Assignments({
               id: typeof r?.id === "number" ? r.id : undefined,
               name: String(r?.name || "Security Officer").trim(),
               phone: String(r?.phone || "—").trim() || "—",
-              institution: "Institution A",
+              institution: normalizeInstitutionName(r?.institution || DEFAULT_INSTITUTION),
               block: String(r?.current_gate || "Main Gate").trim(),
               shift: shiftName && shiftName !== "General Shift" ? shiftName : inferShiftFromTime(start),
               shiftTiming: `${start} - ${end}`,
@@ -5255,7 +5265,7 @@ function Assignments({
     };
   }, [isCsoScope]);
 
-  const reassign = (index: number) => {
+  const reassign = async (index: number) => {
     if (!reassignReason.trim()) {
       setReasonError(tr("Please enter a comment or reason for reassignment.", "மறு ஒதுக்கீட்டிற்கான கருத்து அல்லது காரணத்தை உள்ளிடவும்."));
       return;
@@ -5264,6 +5274,28 @@ function Assignments({
     if (isCsoScope) {
       const prevRow = csoAssignments[index];
       const nextShift = inferShiftFromTime(startTime);
+      if (prevRow?.id) {
+        try {
+          const session = await getStoredSession();
+          if (session?.token) {
+            await fetch(`${API_BASE_URL}/api/v1/guards/${prevRow.id}`, {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${session.token}`,
+              },
+              body: JSON.stringify({
+                name: selectedOfficer,
+                shift_name: nextShift,
+                shift_start: startTime,
+                shift_end: endTime,
+              }),
+            });
+          }
+        } catch {
+          // retain optimistic UI update on offline mode
+        }
+      }
       setCsoAssignments(current =>
         current.map((row, idx) =>
           idx === index
@@ -5280,7 +5312,7 @@ function Assignments({
           editedBy: editorName,
           editorRole,
           action: "Security Assignment Updated",
-          institution: "Institution A",
+          institution: prevRow.institution || DEFAULT_INSTITUTION,
           block: prevRow.block,
           actionDetails: `Reassigned ${prevRow.block} from ${prevRow.name} to ${selectedOfficer} (${nextShiftTiming})`,
           comments: reassignReason.trim(),
@@ -5302,7 +5334,7 @@ function Assignments({
           editedBy: editorName,
           editorRole,
           action: "Security Assignment Updated",
-          institution: "Institution B",
+          institution: DEFAULT_INSTITUTION,
           block: prev[0],
           actionDetails: `Reassigned ${prev[0]} from ${prev[1]} to ${selectedOfficer} (${nextShiftTiming})`,
           comments: reassignReason.trim(),
@@ -5337,7 +5369,7 @@ function Assignments({
     {!isCsoScope && (
       <TopBar
         title={tr("Security assignments", "பாதுகாப்பு ஒதுக்கீடுகள்")}
-        subtitle={tr("Institution B · 5 blocks", "நிறுவனம் B · 5 தொகுதிகள்")}
+        subtitle={tr("SRM Institute of Science and Technology · 5 blocks", "SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம் · 5 தொகுதிகள்")}
         back={() => go("home")}
       />
     )}
@@ -5347,7 +5379,7 @@ function Assignments({
           <div className="cso-web-toolbar-card">
             <div className="cso-toolbar-copy">
               <strong>{tr("Gate & Block Shift Coverage", "வாயில் & தொகுதி ஷிப்ட் ஒதுக்கீடு")}</strong>
-              <span>{tr(`Institution A · ${csoAssignments.length} active security posts`, `நிறுவனம் A · ${csoAssignments.length} செயலில் உள்ள பாதுகாப்பு பணிகள்`)}</span>
+              <span>{tr(`All 3 Institutions · ${csoAssignments.length} active security posts`, `அனைத்து 3 நிறுவனங்கள் · ${csoAssignments.length} செயலில் உள்ள பாதுகாப்பு பணிகள்`)}</span>
             </div>
             <div className="cso-toolbar-actions">
               <Button variant="secondary" onClick={() => go("create-guard")} icon={<UserPlus size={16} />}>
@@ -5494,14 +5526,14 @@ type SupervisorDirectoryItem = {
 };
 
 const defaultSecurityDirectory: SecurityDirectoryItem[] = [
-  { id: 1, guardCode: "SG-101", name: "G. Selvam", phone: "9876543210", institution: "Institution B", currentGate: "Gate 1 Main Entrance", shiftName: "Morning Shift", shiftStart: "08:00 AM", shiftEnd: "04:00 PM", status: "On Duty", isActive: true },
-  { id: 2, guardCode: "SG-102", name: "P. Murugan", phone: "9876543221", institution: "Institution B", currentGate: "Gate 2 Hospital Entrance", shiftName: "Morning Shift", shiftStart: "08:00 AM", shiftEnd: "04:00 PM", status: "On Duty", isActive: true },
-  { id: 3, guardCode: "SG-103", name: "K. Suresh", phone: "9876543222", institution: "Institution B", currentGate: "Hostel Gate North", shiftName: "Evening Shift", shiftStart: "04:00 PM", shiftEnd: "12:00 AM", status: "On Duty", isActive: true },
-  { id: 4, guardCode: "SG-104", name: "V. Anbarasu", phone: "9876543223", institution: "Institution A", currentGate: "Library & Admin Gate", shiftName: "General Shift", shiftStart: "09:00 AM", shiftEnd: "05:00 PM", status: "On Duty", isActive: true },
+  { id: 1, guardCode: "SG-101", name: "G. Selvam", phone: "9876543210", institution: "SRM Institute of Science and Technology", currentGate: "Gate 1 Main Entrance", shiftName: "Morning Shift", shiftStart: "08:00 AM", shiftEnd: "04:00 PM", status: "On Duty", isActive: true },
+  { id: 2, guardCode: "SG-102", name: "P. Murugan", phone: "9876543221", institution: "SRM Institute of Science and Technology", currentGate: "Gate 2 Hospital Entrance", shiftName: "Morning Shift", shiftStart: "08:00 AM", shiftEnd: "04:00 PM", status: "On Duty", isActive: true },
+  { id: 3, guardCode: "SG-103", name: "K. Suresh", phone: "9876543222", institution: "SRM TRP Engineering College", currentGate: "Hostel Gate North", shiftName: "Evening Shift", shiftStart: "04:00 PM", shiftEnd: "12:00 AM", status: "On Duty", isActive: true },
+  { id: 4, guardCode: "SG-104", name: "V. Anbarasu", phone: "9876543223", institution: "TSRMMCHRC", currentGate: "Hospital & Admin Gate", shiftName: "General Shift", shiftStart: "09:00 AM", shiftEnd: "05:00 PM", status: "On Duty", isActive: true },
 ];
 
 const defaultSupervisorDirectory: SupervisorDirectoryItem[] = [
-  { id: 1, supervisorCode: "SUP-01", name: "M. Rajesh", department: "Campus Security & Safety", assignedZone: "Zone A - North Campus & Main Gates", institution: "Institution B", phone: "9876543213", isActive: true },
+  { id: 1, supervisorCode: "SUP-01", name: "M. Rajesh", department: "Campus Security & Safety", assignedZone: "Zone A - North Campus & Main Gates", institution: "SRM Institute of Science and Technology", phone: "9876543213", isActive: true },
 ];
 
 type BulkParsedSecurityRow = {
@@ -5554,19 +5586,19 @@ function parseActiveCell(value: string): boolean {
 }
 
 const csoDummySecurities: SecurityDirectoryItem[] = [
-  { id: 101, guardCode: "SG-A101", name: "V. Anbarasu", phone: "9876543223", institution: "Institution A", currentGate: "Library & Admin Gate", shiftName: "General Shift", shiftStart: "09:00 AM", shiftEnd: "05:00 PM", status: "On Duty", isActive: true },
-  { id: 102, guardCode: "SG-A102", name: "R. Karthikeyan", phone: "9876543231", institution: "Institution A", currentGate: "Main Gate", shiftName: "Morning Shift", shiftStart: "06:00 AM", shiftEnd: "02:00 PM", status: "On Duty", isActive: true },
-  { id: 103, guardCode: "SG-A103", name: "S. Deepika", phone: "9876543232", institution: "Institution A", currentGate: "Block A Entrance", shiftName: "Morning Shift", shiftStart: "08:00 AM", shiftEnd: "04:00 PM", status: "On Duty", isActive: true },
-  { id: 104, guardCode: "SG-A104", name: "M. Prakash", phone: "9876543233", institution: "Institution A", currentGate: "Hostel Gate", shiftName: "Evening Shift", shiftStart: "02:00 PM", shiftEnd: "10:00 PM", status: "On Duty", isActive: true },
-  { id: 105, guardCode: "SG-A105", name: "A. Vignesh", phone: "9876543234", institution: "Institution A", currentGate: "Block B Gate", shiftName: "Night Shift", shiftStart: "10:00 PM", shiftEnd: "06:00 AM", status: "Off Duty", isActive: false },
-  { id: 106, guardCode: "SG-A106", name: "K. Nithya", phone: "9876543235", institution: "Institution A", currentGate: "Auditorium Gate", shiftName: "Evening Shift", shiftStart: "04:00 PM", shiftEnd: "12:00 AM", status: "On Duty", isActive: true },
+  { id: 101, guardCode: "SG-A101", name: "V. Anbarasu", phone: "9876543223", institution: "SRM Institute of Science and Technology", currentGate: "Library & Admin Gate", shiftName: "General Shift", shiftStart: "09:00 AM", shiftEnd: "05:00 PM", status: "On Duty", isActive: true },
+  { id: 102, guardCode: "SG-A102", name: "R. Karthikeyan", phone: "9876543231", institution: "SRM Institute of Science and Technology", currentGate: "Main Gate", shiftName: "Morning Shift", shiftStart: "06:00 AM", shiftEnd: "02:00 PM", status: "On Duty", isActive: true },
+  { id: 103, guardCode: "SG-A103", name: "S. Deepika", phone: "9876543232", institution: "SRM TRP Engineering College", currentGate: "Block A Entrance", shiftName: "Morning Shift", shiftStart: "08:00 AM", shiftEnd: "04:00 PM", status: "On Duty", isActive: true },
+  { id: 104, guardCode: "SG-A104", name: "M. Prakash", phone: "9876543233", institution: "SRM TRP Engineering College", currentGate: "Hostel Gate", shiftName: "Evening Shift", shiftStart: "02:00 PM", shiftEnd: "10:00 PM", status: "On Duty", isActive: true },
+  { id: 105, guardCode: "SG-A105", name: "A. Vignesh", phone: "9876543234", institution: "TSRMMCHRC", currentGate: "Hospital Gate", shiftName: "Night Shift", shiftStart: "10:00 PM", shiftEnd: "06:00 AM", status: "Off Duty", isActive: false },
+  { id: 106, guardCode: "SG-A106", name: "K. Nithya", phone: "9876543235", institution: "TSRMMCHRC", currentGate: "Emergency Gate", shiftName: "Evening Shift", shiftStart: "04:00 PM", shiftEnd: "12:00 AM", status: "On Duty", isActive: true },
 ];
 
 const csoDummySupervisors: SupervisorDirectoryItem[] = [
-  { id: 201, supervisorCode: "SUP-A01", name: "Karthik Rao", department: "Campus Security & Safety", assignedZone: "Zone A - Main Gate & Admin Block", institution: "Institution A", phone: "9876543101", isActive: true },
-  { id: 202, supervisorCode: "SUP-A02", name: "S. Meenakshi", department: "Academic Block Patrol", assignedZone: "Zone B - Block A & Library", institution: "Institution A", phone: "9876543102", isActive: true },
-  { id: 203, supervisorCode: "SUP-A03", name: "R. Balaji", department: "Hostel & Perimeter Security", assignedZone: "Zone C - Hostel & Rear Gate", institution: "Institution A", phone: "9876543103", isActive: true },
-  { id: 204, supervisorCode: "SUP-A04", name: "P. Nandhini", department: "Night Shift Operations", assignedZone: "Zone D - Night Perimeter", institution: "Institution A", phone: "9876543104", isActive: false },
+  { id: 201, supervisorCode: "SUP-A01", name: "Karthik Rao", department: "Campus Security & Safety", assignedZone: "Zone A - Main Gate & Admin Block", institution: "SRM Institute of Science and Technology", phone: "9876543101", isActive: true },
+  { id: 202, supervisorCode: "SUP-A02", name: "S. Meenakshi", department: "Academic Block Patrol", assignedZone: "Zone B - Block A & Library", institution: "SRM TRP Engineering College", phone: "9876543102", isActive: true },
+  { id: 203, supervisorCode: "SUP-A03", name: "R. Balaji", department: "Hostel & Perimeter Security", assignedZone: "Zone C - Hostel & Rear Gate", institution: "TSRMMCHRC", phone: "9876543103", isActive: true },
+  { id: 204, supervisorCode: "SUP-A04", name: "P. Nandhini", department: "Night Shift Operations", assignedZone: "Zone D - Night Perimeter", institution: "SRM Institute of Science and Technology", phone: "9876543104", isActive: false },
 ];
 
 function CreateGuard({
@@ -5586,14 +5618,14 @@ function CreateGuard({
 }) {
   const { isTamil, tr } = useLanguage();
   const isCsoScope = editorRole === "CSO";
-  const institutionChoices = isCsoScope ? ["Institution A"] : institutions;
+  const institutionChoices = institutions;
   const [selectedType, setSelectedType] = useState<"security" | "supervisor">(accountType);
   const isSupervisor = selectedType === "supervisor";
   const [creating, setCreating] = useState(false);
   const [createMode, setCreateMode] = useState<"single" | "bulk">("single");
   const [created, setCreated] = useState(false);
   const [dirQuery, setDirQuery] = useState("");
-  const [dirInstitution, setDirInstitution] = useState(isCsoScope ? "Institution A" : "All institutions");
+  const [dirInstitution, setDirInstitution] = useState("All institutions");
   const [securities, setSecurities] = useState<SecurityDirectoryItem[]>(() =>
     isCsoScope ? csoDummySecurities : defaultSecurityDirectory,
   );
@@ -5627,7 +5659,7 @@ function CreateGuard({
   const [guardName, setGuardName] = useState(accountType === "supervisor" ? "Sanjay Kumar" : "Vikram Das");
   const [guardId, setGuardId] = useState(accountType === "supervisor" ? "SUP-02" : "SG-105");
   const [mobileNumber, setMobileNumber] = useState("9876543210");
-  const [guardInstitution, setGuardInstitution] = useState(isCsoScope ? "Institution A" : "Institution B");
+  const [guardInstitution, setGuardInstitution] = useState<string>(DEFAULT_INSTITUTION);
   const [employmentType, setEmploymentType] = useState("Full-time");
   const [guardAddress, setGuardAddress] = useState("");
   const [assignedPost, setAssignedPost] = useState(
@@ -5646,7 +5678,7 @@ function CreateGuard({
     guardCode: g.guard_code,
     name: g.name,
     phone: g.phone || "",
-    institution: g.institution || "Institution B",
+    institution: normalizeInstitutionName(g.institution || DEFAULT_INSTITUTION),
     currentGate: g.current_gate || "Gate 1 Main Entrance",
     shiftName: g.shift_name || "General Shift",
     shiftStart: g.shift_start || "08:00 AM",
@@ -5661,7 +5693,7 @@ function CreateGuard({
     name: s.name,
     department: s.department || "Campus Security & Safety",
     assignedZone: s.assigned_zone || "Main Campus Zone",
-    institution: s.institution || "Institution B",
+    institution: normalizeInstitutionName(s.institution || DEFAULT_INSTITUTION),
     phone: s.phone || "",
     isActive: s.is_active !== false,
   });
@@ -5682,27 +5714,13 @@ function CreateGuard({
         if (guardRes.ok) {
           const guardRows = await guardRes.json();
           if (Array.isArray(guardRows) && guardRows.length > 0) {
-            const mapped = guardRows.map(mapGuardRecord);
-            if (isCsoScope) {
-              const instA = mapped.filter(g => g.institution === "Institution A");
-              const seen = new Set(instA.map(g => g.guardCode));
-              setSecurities([...instA, ...csoDummySecurities.filter(d => !seen.has(d.guardCode))]);
-            } else {
-              setSecurities(mapped);
-            }
+            setSecurities(guardRows.map(mapGuardRecord));
           }
         }
         if (supRes.ok) {
           const supRows = await supRes.json();
           if (Array.isArray(supRows) && supRows.length > 0) {
-            const mapped = supRows.map(mapSupervisorRecord);
-            if (isCsoScope) {
-              const instA = mapped.filter(s => s.institution === "Institution A");
-              const seen = new Set(instA.map(s => s.supervisorCode));
-              setSupervisors([...instA, ...csoDummySupervisors.filter(d => !seen.has(d.supervisorCode))]);
-            } else {
-              setSupervisors(mapped);
-            }
+            setSupervisors(supRows.map(mapSupervisorRecord));
           }
         }
       } catch {
@@ -5797,7 +5815,7 @@ function CreateGuard({
               "Date of Joining": "2024-01-10",
               "Emergency Contact Number": "9876501234",
               "Official Phone Number": "9876543215",
-              Institution: "Institution A",
+              Institution: "SRM Institute of Science and Technology",
               Block: "Main Gate & North Campus",
               Address: "Chennai Address",
             },
@@ -5808,7 +5826,7 @@ function CreateGuard({
               "Date of Joining": "2024-02-15",
               "Emergency Contact Number": "9876501235",
               "Official Phone Number": "9876543216",
-              Institution: "Institution A",
+              Institution: "SRM TRP Engineering College",
               Block: "Academic & Hostel Blocks",
               Address: "Chennai Address",
             },
@@ -5821,7 +5839,7 @@ function CreateGuard({
               "Date of Joining": "2024-01-10",
               "Emergency Contact Number": "9876501234",
               "Official Phone Number": "9876543210",
-              Institution: "Institution A",
+              Institution: "SRM Institute of Science and Technology",
               Block: "Gate 1 Main",
               Address: "Chennai Address",
             },
@@ -5832,8 +5850,8 @@ function CreateGuard({
               "Date of Joining": "2024-02-15",
               "Emergency Contact Number": "9876501235",
               "Official Phone Number": "9876543211",
-              Institution: "Institution A",
-              Block: "Hostel Gate",
+              Institution: "TSRMMCHRC",
+              Block: "Hospital Gate",
               Address: "Chennai Address",
             },
           ]
@@ -5843,7 +5861,7 @@ function CreateGuard({
               "Full Name": "K. Karthik",
               "Supervisor ID": "SUP-10",
               Phone: "9876543215",
-              Institution: "Institution A",
+              Institution: "SRM Institute of Science and Technology",
               Department: "Campus Security & Safety",
               "Assigned Zone": "Main Gate & North Campus",
               Active: "Active",
@@ -5852,7 +5870,7 @@ function CreateGuard({
               "Full Name": "S. Priya",
               "Supervisor ID": "SUP-11",
               Phone: "9876543216",
-              Institution: "Institution B",
+              Institution: "SRM TRP Engineering College",
               Department: "Campus Security & Safety",
               "Assigned Zone": "Academic & Hostel Blocks",
               Active: "Active",
@@ -5863,7 +5881,7 @@ function CreateGuard({
               "Full Name": "R. Karthick",
               "Security ID": "SG-201",
               Phone: "9876543230",
-              Institution: "Institution A",
+              Institution: "SRM Institute of Science and Technology",
               Location: "Gate 1 Main Entrance",
               Shift: "Morning Shift",
               Status: "On Duty",
@@ -5873,8 +5891,8 @@ function CreateGuard({
               "Full Name": "M. Deepak",
               "Security ID": "SG-202",
               Phone: "9876543231",
-              Institution: "Institution B",
-              Location: "Hostel Gate North",
+              Institution: "TSRMMCHRC",
+              Location: "Hospital Gate",
               Shift: "Evening Shift",
               Status: "On Duty",
               Active: "Active",
@@ -5945,7 +5963,7 @@ function CreateGuard({
           const name = pickSheetCell(row, ["fullname", "name", "supervisorname"]);
           const supervisorCode = pickSheetCell(row, ["idno", "supervisorid", "supervisorcode", "employeeid", "empid", "id", "code"]);
           const phone = pickSheetCell(row, ["officialphonenumber", "phone", "phonenumber", "mobile", "mobilenumber", "contact"]);
-          const institution = pickSheetCell(row, ["institution", "campus", "institute"]) || (isCsoScope ? "Institution A" : "Institution B");
+          const institution = normalizeInstitutionName(pickSheetCell(row, ["institution", "campus", "institute"]) || DEFAULT_INSTITUTION);
           const department = pickSheetCell(row, ["department", "dept"]) || "Campus Security & Safety";
           const assignedZone = pickSheetCell(row, ["block", "assignedzone", "zone", "assignedcampus", "scope", "assignedpost"]) || "Main Campus Zone";
           const isActive = parseActiveCell(pickSheetCell(row, ["active", "isactive", "accountstatus", "status"]));
@@ -5981,7 +5999,7 @@ function CreateGuard({
           const name = pickSheetCell(row, ["fullname", "name", "securityname", "guardname"]);
           const guardCode = pickSheetCell(row, ["idno", "securityid", "guardcode", "guardid", "employeeid", "empid", "id", "code"]);
           const phone = pickSheetCell(row, ["officialphonenumber", "phone", "phonenumber", "mobile", "mobilenumber", "contact"]);
-          const institution = pickSheetCell(row, ["institution", "campus", "institute"]) || (isCsoScope ? "Institution A" : "Institution B");
+          const institution = normalizeInstitutionName(pickSheetCell(row, ["institution", "campus", "institute"]) || DEFAULT_INSTITUTION);
           const currentGate = pickSheetCell(row, ["block", "location", "assignedpost", "currentgate", "gate", "assignedgate", "post"]) || "Gate 1 Main Entrance";
           const shiftName = pickSheetCell(row, ["shifttiming", "shift", "shiftname", "employmenttype"]) || "Morning Shift";
           const shiftLower = shiftName.toLowerCase();
@@ -6249,7 +6267,7 @@ function CreateGuard({
       name: secDraft.name.trim(),
       guardCode: secDraft.guardCode.trim(),
       phone: secDraft.phone.trim(),
-      institution: secDraft.institution.trim() || "Institution B",
+      institution: normalizeInstitutionName(secDraft.institution.trim() || DEFAULT_INSTITUTION),
       currentGate: secDraft.currentGate.trim() || "Gate 1 Main Entrance",
       shiftName: secDraft.shiftName.trim() || "General Shift",
       shiftStart: secDraft.shiftStart.trim() || "08:00 AM",
@@ -6350,7 +6368,7 @@ function CreateGuard({
       supervisorCode: supDraft.supervisorCode.trim(),
       department: supDraft.department.trim() || "Campus Security & Safety",
       assignedZone: supDraft.assignedZone.trim() || "Main Campus Zone",
-      institution: supDraft.institution.trim() || "Institution B",
+      institution: normalizeInstitutionName(supDraft.institution.trim() || DEFAULT_INSTITUTION),
       phone: supDraft.phone.trim(),
       isActive: supDraft.isActive,
     };
@@ -6652,7 +6670,7 @@ function CreateGuard({
       {!isCsoScope && (
         <TopBar
           title={tr("Securities & Supervisors", "பாதுகாப்பு & மேற்பார்வையாளர்கள்")}
-          subtitle={tr(`Institution B · ${editorRole} directory`, `நிறுவனம் B · ${editorRole} பட்டியல்`)}
+          subtitle={tr(`All 3 Institutions · ${editorRole} directory`, `அனைத்து 3 நிறுவனங்கள் · ${editorRole} பட்டியல்`)}
           back={() => go(backScreen)}
           action={
             <button
@@ -6717,11 +6735,7 @@ function CreateGuard({
                   onChange={e => setDirInstitution(e.target.value)}
                   aria-label={tr("Filter by institution", "நிறுவனம் வடிகட்டு")}
                 >
-                  {isCsoScope ? (
-                <option value="Institution A">Institution A</option>
-              ) : (
-                <option value="All institutions">{tr("All institutions", "அனைத்து நிறுவனங்கள்")}</option>
-              )}
+                  <option value="All institutions">{tr("All institutions", "அனைத்து நிறுவனங்கள்")}</option>
                   {institutions.map(inst => (
                     <option key={inst} value={inst}>{inst}</option>
                   ))}
@@ -7155,7 +7169,7 @@ function CreateGuard({
                 ? tr("Add Supervisor", "மேற்பார்வையாளரைச் சேர்")
                 : tr("Add Security", "பாதுகாப்பு அதிகாரியைச் சேர்")}
             </strong>
-            <span>{tr("Institution A · CSO directory", "நிறுவனம் A · CSO பட்டியல்")}</span>
+            <span>{tr("All 3 Institutions · CSO directory", "அனைத்து 3 நிறுவனங்கள் · CSO பட்டியல்")}</span>
           </div>
         </div>
         <button
@@ -7255,7 +7269,7 @@ function CreateGuard({
               <label className="field">
                 <span>{tr("Institution", "நிறுவனம்")} <b>*</b></span>
                 <select required value={guardInstitution} onChange={e => setGuardInstitution(e.target.value)}>
-                  <option value="Institution A">Institution A</option>
+                  {institutions.map(item => <option key={item} value={item}>{item}</option>)}
                 </select>
               </label>
               <label className="field"><span>{tr("Block", "தொகுதி")} ({tr("Block / Gate", "தொகுதி / வாயில்")}) <b>*</b></span><select required value={assignedPost} onChange={e => setAssignedPost(e.target.value)}>{postOptions.map(opt => <option key={opt}>{opt}</option>)}</select></label>
@@ -7289,7 +7303,7 @@ function CreateGuard({
             <div className="form-stack guard-form">
               <label className="field">
                 <span>{tr("Institution", "நிறுவனம்")} <b>*</b></span>
-                <input required value="Institution B" readOnly />
+                <input required value={DEFAULT_INSTITUTION} readOnly />
               </label>
               <label className="field"><span>{isSupervisor ? tr("Assigned campus / block", "ஒதுக்கப்பட்ட வளாகம் / தொகுதி") : tr("Assigned block or gate", "ஒதுக்கப்பட்ட தொகுதி அல்லது வாயில்")} <b>*</b></span><select required value={assignedPost} onChange={e => setAssignedPost(e.target.value)}>{postOptions.map(opt => <option key={opt}>{opt}</option>)}</select></label>
               <div className="two-fields">
@@ -8042,7 +8056,7 @@ function Audit({
   // Tab 2 (Security Worklog) data
   const supervisorWorklogEntries = auditMergedWorklog.filter(
     item =>
-      (scope === "cso" || item.institution === "Institution B") &&
+      (scope === "cso" || isManagerInstitution(item.institution)) &&
       ["Security", "Campus Supervisor"].includes(item.designation)
   );
 
@@ -8096,7 +8110,7 @@ function Audit({
     <>
       <TopBar
         title={tr("Campus records", "வளாகப் பதிவுகள்")}
-        subtitle={scope === "cso" ? "Institution A · CSO scope" : tr("Institution B · Campus Supervisor scope", "நிறுவனம் B · வளாக மேற்பார்வையாளர் வரம்பு")}
+        subtitle={scope === "cso" ? "All 3 Institutions · CSO scope" : tr("SRM Institute of Science and Technology · Campus Supervisor scope", "SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம் · வளாக மேற்பார்வையாளர் வரம்பு")}
         back={() => go("home")}
       />
       <div className="page-content">
@@ -8495,7 +8509,7 @@ function Alerts({
     row.block && !["Not identified", "Not available"].includes(row.block)
       ? row.block
       : role === "supervisor"
-      ? "Institution B Campus"
+      ? "Main Campus"
       : "Main Gate";
 
   const currentLocalDateTimeIso = () => {
@@ -9391,7 +9405,7 @@ function Alerts({
                   <h3>{row.name}</h3>
                   <p>{translateStatusText(isTamil, row.personType)} · {row.guard} ({row.guardNumber})</p>
                   <div className="notification-location">
-                    <MapPin size={12} />{row.block} — {["Not identified", "Not available"].includes(row.institution) ? "Institution B" : row.institution}
+                    <MapPin size={12} />{row.block} — {["Not identified", "Not available"].includes(row.institution) ? DEFAULT_INSTITUTION : normalizeInstitutionName(row.institution)}
                   </div>
                   <div className="alert-meta">
                     <b>{row.dateTime.replace("T", " ")}</b>
@@ -9428,7 +9442,7 @@ function Alerts({
             );
           });
         })()}
-        {role === "cso" && (!isReportPortal || reportFilter !== "reports") && <article className="alert-card muted" onClick={() => setReadKeys(current => current.includes("location-alert") ? current : [...current, "location-alert"])}><div className="alert-symbol amber-bg"><MapPin size={20} /></div><div><span>{tr("LOCATION ACCESS ALERT", "இட அணுகல் எச்சரிக்கை")}</span><h3>{tr("Device location unavailable", "சாதன இருப்பிடம் கிடைக்கவில்லை")}</h3><p>{tr("Live device location permission is unavailable. Recorded gate locations remain available in logs.", "நேரலை சாதன இருப்பிட அனுமதி இல்லை. பதிவு செய்யப்பட்ட வாயில் இடங்கள் பதிவுகளில் உள்ளன.")}</p><div className="notification-location"><MapPin size={12} />Main Gate — Institution B</div><div className="alert-meta"><b>2025-06-16 10:45</b><Status tone="amber">{tr("Permission unavailable", "அனுமதி இல்லை")}</Status></div></div></article>}
+        {role === "cso" && (!isReportPortal || reportFilter !== "reports") && <article className="alert-card muted" onClick={() => setReadKeys(current => current.includes("location-alert") ? current : [...current, "location-alert"])}><div className="alert-symbol amber-bg"><MapPin size={20} /></div><div><span>{tr("LOCATION ACCESS ALERT", "இட அணுகல் எச்சரிக்கை")}</span><h3>{tr("Device location unavailable", "சாதன இருப்பிடம் கிடைக்கவில்லை")}</h3><p>{tr("Live device location permission is unavailable. Recorded gate locations remain available in logs.", "நேரலை சாதன இருப்பிட அனுமதி இல்லை. பதிவு செய்யப்பட்ட வாயில் இடங்கள் பதிவுகளில் உள்ளன.")}</p><div className="notification-location"><MapPin size={12} />Main Gate — SRM Institute of Science and Technology</div><div className="alert-meta"><b>2025-06-16 10:45</b><Status tone="amber">{tr("Permission unavailable", "அனுமதி இல்லை")}</Status></div></div></article>}
       </div>
     </div>
     {isReportPortal && selectedReport && (
@@ -9459,7 +9473,7 @@ function ForgotPassword({ go }: { go: (screen: Screen) => void }) {
   return <main className="phone-page login-page">
     <section className="login-brand">
       <div className="login-college-emblem">
-        <img src="/srm-logo.png" alt="SRM GROUP OF INSTITUTIONS TRICHY Emblem" />
+        <img src="/srm-logo.png" alt="SRM Institute of Science and Technology Emblem" />
       </div>
       <div className="login-inst-text">
         <span className="inst-badge">PASSWORD RECOVERY</span>
@@ -10822,7 +10836,7 @@ function ManagerOverviewDashboard({
           row.accessCategory !== "Visitors" &&
           row.accessCategory !== "Unauthorized" &&
           !isRowUnauthorized(row, reviewFor(reviews, row)) &&
-          (row.institution === "Institution B" || row.institution.includes("TRICHY") || assignedGuardNumbers.has(row.guardNumber)),
+          (isManagerInstitution(row.institution) || assignedGuardNumbers.has(row.guardNumber)),
       )
       .sort((a, b) => b.dateTime.localeCompare(a.dateTime));
   }, [accessRows, logs, reviews]);
@@ -10897,7 +10911,7 @@ function ManagerOverviewDashboard({
               <div className="empty-state">
                 <FileClock size={24} />
                 <strong>No misbehaviour reports</strong>
-                <span>Reported incidents for Institution B will appear here.</span>
+                <span>Reported incidents for SRM Institute of Science and Technology will appear here.</span>
               </div>
             )}
           </section>
@@ -11006,12 +11020,12 @@ type InstitutionUser = {
 const portalDesignationFilters: PortalDesignation[] = ["Security", "Campus Supervisor", "CSO"];
 
 const institutionUsers: InstitutionUser[] = [
-  { initials: "AK", name: "Arun Kumar", id: "GRD-B-0017", designation: "Security", addedOn: "2025-01-12", email: "arun.kumar@campus.edu", phone: "+91 98765 43210", scope: "Main Gate · Institution B", status: "Active" },
-  { initials: "KR", name: "Kavya Rao", id: "GRD-B-0031", designation: "Security", addedOn: "2025-03-04", email: "kavya.rao@campus.edu", phone: "+91 98765 43318", scope: "Block A · Institution B", status: "Active" },
+  { initials: "AK", name: "Arun Kumar", id: "GRD-B-0017", designation: "Security", addedOn: "2025-01-12", email: "arun.kumar@campus.edu", phone: "+91 98765 43210", scope: "Main Gate · SRM Institute of Science and Technology", status: "Active" },
+  { initials: "KR", name: "Kavya Rao", id: "GRD-B-0031", designation: "Security", addedOn: "2025-03-04", email: "kavya.rao@campus.edu", phone: "+91 98765 43318", scope: "Block A · SRM Institute of Science and Technology", status: "Active" },
   { initials: "GS", name: "G. Selvam", id: "SG-101", designation: "Security", addedOn: "2026-02-18", email: "selvam.g@campus.edu", phone: "+91 98765 43211", scope: "Gate 1 Main Entrance", status: "Active" },
-  { initials: "MN", name: "Meera Nair", id: "SUP-B-0004", designation: "Campus Supervisor", addedOn: "2024-11-20", email: "meera.nair@campus.edu", phone: "+91 98765 40128", scope: "Institution B Campus", status: "Active" },
+  { initials: "MN", name: "Meera Nair", id: "SUP-B-0004", designation: "Campus Supervisor", addedOn: "2024-11-20", email: "meera.nair@campus.edu", phone: "+91 98765 40128", scope: "Main Campus · SRM Institute of Science and Technology", status: "Active" },
   { initials: "MR", name: "M. Rajesh", id: "SUP-01", designation: "Campus Supervisor", addedOn: "2026-04-09", email: "rajesh.m@campus.edu", phone: "+91 98765 40199", scope: "Zone A · North Campus", status: "Active" },
-  { initials: "RM", name: "Rohan Mehta", id: "CSO-0001", designation: "CSO", addedOn: "2024-08-01", email: "rohan.mehta@campus.edu", phone: "+91 98765 40377", scope: "All institutions", status: "Active" },
+  { initials: "RM", name: "Rohan Mehta", id: "CSO-0001", designation: "CSO", addedOn: "2024-08-01", email: "rohan.mehta@campus.edu", phone: "+91 98765 40377", scope: "All 3 Institutions", status: "Active" },
 ];
 
 function InstitutionUserDirectory({ go: _go }: { go: (screen: Screen) => void }) {
@@ -11047,7 +11061,7 @@ function InstitutionUserDirectory({ go: _go }: { go: (screen: Screen) => void })
             </button>
             <div className="cso-toolbar-title-group">
               <h2>User Details</h2>
-              <p>Institution B · Read-only profile</p>
+              <p>SRM Institute of Science and Technology · Read-only profile</p>
             </div>
           </div>
           <Status tone={selected.status === "Active" ? "green" : "gray"}>{selected.status}</Status>
@@ -11145,9 +11159,9 @@ function InstitutionUserDirectory({ go: _go }: { go: (screen: Screen) => void })
 
 function StudentAffairsHome({ go }: { go: (screen: Screen) => void }) {
   return <>
-    <TopBar title="Campus Secure" subtitle="Student Affairs Portal" action={<Status tone="green">Institution B</Status>} />
+    <TopBar title="Campus Secure" subtitle="Student Affairs Portal" action={<Status tone="green">SRMIST</Status>} />
     <div className="page-content"><ProfileHead role="students" go={go} />
-      <section className="department-hero"><div><span>ACTIVE STUDENTS</span><strong>6,842</strong><p>Institution B records</p></div><div className="round-icon"><Users size={27} /></div></section>
+      <section className="department-hero"><div><span>ACTIVE STUDENTS</span><strong>6,842</strong><p>SRM Institute of Science and Technology records</p></div><div className="round-icon"><Users size={27} /></div></section>
       <div className="dashboard-stats three"><div><strong>126</strong><small>Added this month</small></div><div><strong>642</strong><small>Entries today</small></div><div><strong>12</strong><small>Records updated</small></div></div>
       <div className="section-heading compact"><div><h2>Quick actions</h2></div></div>
       <div className="admin-list">
@@ -11214,9 +11228,10 @@ function AdminHome({
           s => s.registerNumber.toUpperCase() === String(item.identifier_value).trim().toUpperCase(),
         )
       : undefined;
-    const inst =
-      String(item.institution_name || item.institution || matchedStudent?.institute || "SRM GROUP OF INSTITUTIONS TRICHY").trim() ||
-      "SRM GROUP OF INSTITUTIONS TRICHY";
+    const inst = normalizeInstitutionName(
+      String(item.institution_name || item.institution || matchedStudent?.institute || DEFAULT_INSTITUTION).trim() ||
+      DEFAULT_INSTITUTION
+    );
     const blk = String(lastAction?.location || item.location_block || "Main Gate").trim() || "Main Gate";
     return { inst, blk };
   };
@@ -11228,22 +11243,19 @@ function AdminHome({
         )
       : undefined;
     const rawLoc = String(report.location_block || "Main Gate").trim() || "Main Gate";
-    const inferredInst =
+    const inferredInst = normalizeInstitutionName(
       (report as any).institution_name ||
       (report as any).institution ||
       matchedStudent?.institute ||
-      (/institution a/i.test(rawLoc)
-        ? "Institution A"
-        : /institution b/i.test(rawLoc)
-        ? "Institution B"
-        : "SRM GROUP OF INSTITUTIONS TRICHY");
-    return { inst: String(inferredInst).trim(), blk: rawLoc };
+      DEFAULT_INSTITUTION
+    );
+    return { inst: inferredInst, blk: rawLoc };
   };
 
   const institutionOptions = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(CANONICAL_INSTITUTIONS);
     currentLogs.forEach(r => {
-      if (r.institution?.trim()) set.add(r.institution.trim());
+      if (r.institution?.trim()) set.add(normalizeInstitutionName(r.institution));
     });
     if (Array.isArray(accessRows)) {
       accessRows.forEach(item => set.add(getAccessRowMeta(item).inst));
@@ -11257,7 +11269,7 @@ function AdminHome({
     const matchesInst = (inst: string) =>
       selectedInstitution === "All Institutions" || inst === selectedInstitution;
     currentLogs.forEach(r => {
-      const inst = (r.institution || "SRM GROUP OF INSTITUTIONS TRICHY").trim();
+      const inst = normalizeInstitutionName(r.institution || DEFAULT_INSTITUTION);
       const blk = (r.block || "Main Gate").trim();
       if (matchesInst(inst) && blk) set.add(blk);
     });
@@ -11282,7 +11294,7 @@ function AdminHome({
       return true;
     };
     currentLogs.forEach(r => {
-      const inst = (r.institution || "SRM GROUP OF INSTITUTIONS TRICHY").trim();
+      const inst = normalizeInstitutionName(r.institution || DEFAULT_INSTITUTION);
       const blk = (r.block || "Main Gate").trim();
       if (matchesInstAndBlock(inst, blk) && blk) set.add(blk);
     });
@@ -11302,7 +11314,7 @@ function AdminHome({
   const filteredLogs = useMemo(
     () =>
       currentLogs.filter(r => {
-        const inst = (r.institution || "SRM GROUP OF INSTITUTIONS TRICHY").trim();
+        const inst = normalizeInstitutionName(r.institution || DEFAULT_INSTITUTION);
         const blk = (r.block || "Main Gate").trim();
         if (selectedInstitution !== "All Institutions" && inst !== selectedInstitution) return false;
         if (selectedBlock !== "All Blocks" && blk !== selectedBlock) return false;
@@ -11553,6 +11565,39 @@ function UserAdministration({
   go: (screen: Screen) => void;
   onAddAuditLog?: (log: AuditLogItem) => void;
 }) {
+  type PortalUserRow = {
+    id?: number;
+    initials: string;
+    name: string;
+    role: string;
+    email: string;
+    institution: string;
+    active: boolean;
+    phone?: string;
+    username?: string;
+  };
+  const roleMapToBackend: Record<string, string> = {
+    "Security": "security",
+    "Campus Supervisor": "supervisor",
+    "Supervisor": "supervisor",
+    "CSO": "cso",
+    "Student Welfare": "welfare",
+    "Hostel Warden": "warden",
+    "Institute Manager": "manager",
+    "Super admin": "admin",
+  };
+  const roleMapFromBackend: Record<string, string> = {
+    security: "Security",
+    supervisor: "Campus Supervisor",
+    cso: "CSO",
+    welfare: "Student Welfare",
+    warden: "Hostel Warden",
+    manager: "Institute Manager",
+    admin: "Super admin",
+    staff: "Campus Supervisor",
+    students: "Student Welfare",
+    "access-supervisor": "Supervisor",
+  };
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState(false);
   const [createdRole, setCreatedRole] = useState<(typeof adminPortalDesignations)[number]>(adminPortalDesignations[0]);
@@ -11565,16 +11610,57 @@ function UserAdministration({
   const [institutionFilter, setInstitutionFilter] = useState("All institutions");
   const [designationFilter, setDesignationFilter] = useState("All designations");
   const [editingEmail, setEditingEmail] = useState<string | null>(null);
-  const [users, setUsers] = useState([
-    { initials: "MN", name: "Meera Nair", role: "Campus Supervisor", email: "meera.nair@campus.edu", institution: "Institution B", active: true },
-    { initials: "KR", name: "Kavitha Rao", role: "Student Welfare", email: "kavitha.rao@campus.edu", institution: "Institution B", active: true },
-    { initials: "KR", name: "Karthik Rao", role: "Campus Supervisor", email: "karthik.rao@campus.edu", institution: "Institution A", active: true },
+  const [users, setUsers] = useState<PortalUserRow[]>([
+    { initials: "MN", name: "Meera Nair", role: "Campus Supervisor", email: "meera.nair@campus.edu", institution: "SRM Institute of Science and Technology", active: true },
+    { initials: "KR", name: "Kavitha Rao", role: "Student Welfare", email: "kavitha.rao@campus.edu", institution: "SRM Institute of Science and Technology", active: true },
+    { initials: "KR", name: "Karthik Rao", role: "Campus Supervisor", email: "karthik.rao@campus.edu", institution: "SRM TRP Engineering College", active: true },
   ]);
-  const [draft, setDraft] = useState(users[0]);
+  const [draft, setDraft] = useState<PortalUserRow>(users[0]);
   const [editComment, setEditComment] = useState("");
   const [editCommentError, setEditCommentError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const stored = await getStoredSession();
+        const token = stored?.token || localStorage.getItem("campus_token") || "";
+        const res = await fetch(`${API_BASE_URL}/api/v1/users/`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (!active || !res.ok) return;
+        const data = await res.json();
+        if (!Array.isArray(data) || data.length === 0) return;
+        const mapped: PortalUserRow[] = data.map((u: any) => {
+          const fullName = String(u.full_name || u.username || "User").trim();
+          const instName =
+            u.institution_id === 2
+              ? CANONICAL_INSTITUTIONS[1]
+              : u.institution_id === 3
+              ? CANONICAL_INSTITUTIONS[2]
+              : DEFAULT_INSTITUTION;
+          return {
+            id: typeof u.id === "number" ? u.id : undefined,
+            initials: fullName.split(" ").map((p: string) => p[0]).join("").slice(0, 2).toUpperCase() || "US",
+            name: fullName,
+            role: roleMapFromBackend[String(u.role || "").toLowerCase()] || String(u.role || "Security"),
+            email: String(u.email || ""),
+            institution: instName,
+            active: u.is_active !== false,
+            phone: u.phone || undefined,
+            username: u.username || undefined,
+          };
+        });
+        setUsers(mapped);
+      } catch {
+        // Keep local rows on network error
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
   const nextEmpId = `EMP-${String(1001 + users.length).padStart(4, "0")}`;
-  const getUserKey = (user: typeof users[number]) => user.email || `${user.name}::${user.role}`;
+  const getUserKey = (user: PortalUserRow) => (user.id ? `id:${user.id}` : user.email || `${user.name}::${user.role}`);
   const filteredUsers = users.filter(
     user =>
       `${user.name} ${user.role} ${usesMailIdForDesignation(user.role) ? user.email : ""} ${user.institution}`
@@ -11585,25 +11671,55 @@ function UserAdministration({
   );
   const editingUser = editingEmail ? users.find(u => getUserKey(u) === editingEmail) : null;
 
-  const editUser = (user: typeof users[number]) => {
+  const editUser = (user: PortalUserRow) => {
     const key = getUserKey(user);
     setEditingEmail(key);
     setDraft({ ...user });
     setEditComment("");
     setEditCommentError("");
   };
-  const saveUser = () => {
+  const saveUser = async () => {
     if (!editingEmail) return;
     if (!editComment.trim()) {
       setEditCommentError("Please enter a comment or reason for editing this user.");
       return;
     }
     const existing = users.find(u => getUserKey(u) === editingEmail);
-    const updatedUser = {
+    const updatedUser: PortalUserRow = {
       ...draft,
       email: usesMailIdForDesignation(draft.role) ? draft.email : "",
       initials: draft.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase() || "US",
     };
+
+    if (existing?.id) {
+      try {
+        const stored = await getStoredSession();
+        const token = stored?.token || localStorage.getItem("campus_token") || "";
+        const res = await fetch(`${API_BASE_URL}/api/v1/users/${existing.id}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            full_name: updatedUser.name,
+            email: updatedUser.email || null,
+            role: roleMapToBackend[updatedUser.role] || "staff",
+            institution_id: institutionIdFromName(updatedUser.institution),
+            is_active: updatedUser.active,
+          }),
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          setEditCommentError(errData?.detail || "Failed to update user in backend.");
+          return;
+        }
+      } catch {
+        setEditCommentError("Network error while saving user update.");
+        return;
+      }
+    }
+
     setUsers(current => current.map(user => (getUserKey(user) === editingEmail ? updatedUser : user)));
 
     if (existing && onAddAuditLog) {
@@ -11642,16 +11758,46 @@ function UserAdministration({
     setEditComment("");
     setEditCommentError("");
   };
-  const handleCreateUser = (event: FormEvent) => {
+  const handleCreateUser = async (event: FormEvent) => {
     event.preventDefault();
     const trimmedName = createName.trim() || "New Portal User";
+    const trimmedPhone = createPhone.trim();
     const needsMailId = usesMailIdForDesignation(createdRole);
     const trimmedEmail = needsMailId
       ? (createEmail.trim() || `${trimmedName.toLowerCase().replace(/\s+/g, ".")}@campus.edu`)
       : "";
     const initials = trimmedName.split(" ").map(p => p[0]).join("").slice(0, 2).toUpperCase() || "NU";
+    const usernameSlug = (trimmedPhone || trimmedName.toLowerCase().replace(/[^a-z0-9]/g, "")).slice(0, 24) || `usr${Date.now()}`;
+    let createdId: number | undefined;
+    try {
+      const stored = await getStoredSession();
+      const token = stored?.token || localStorage.getItem("campus_token") || "";
+      const res = await fetch(`${API_BASE_URL}/api/v1/users/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          username: usernameSlug,
+          email: trimmedEmail || null,
+          full_name: trimmedName,
+          role: roleMapToBackend[createdRole] || "staff",
+          phone: trimmedPhone || null,
+          is_active: true,
+          institution_id: institutionIdFromName(createdInstitution),
+          password: trimmedPhone || "Campus@123",
+        }),
+      });
+      if (res.ok) {
+        const saved = await res.json();
+        createdId = saved?.id;
+      }
+    } catch {
+      // keep optimistic UI update if backend unreachable
+    }
     setUsers(prev => [
-      { initials, name: trimmedName, role: createdRole, email: trimmedEmail, institution: createdInstitution, active: true },
+      { id: createdId, initials, name: trimmedName, role: createdRole, email: trimmedEmail, institution: createdInstitution, active: true, phone: trimmedPhone, username: usernameSlug },
       ...prev,
     ]);
     if (onAddAuditLog) {
@@ -12015,7 +12161,7 @@ function Worklog({
   const securityOversightScope = scope === "security-oversight";
   const csoScope = scope === "cso";
   const [roleFilter, setRoleFilter] = useState("All designations");
-  const [institutionFilter, setInstitutionFilter] = useState(csoScope ? "Institution A" : "All institutions");
+  const [institutionFilter, setInstitutionFilter] = useState("All institutions");
   const [fromDate, setFromDate] = useState("2025-06-16");
   const [toDate, setToDate] = useState(() => getLocalIsoDate());
   const [selectedOfficerName, setSelectedOfficerName] = useState<string | null>(null);
@@ -12077,7 +12223,7 @@ function Worklog({
     csoScope
       ? ["CSO", "Campus Supervisor", "Security"].includes(item.designation)
       : securityOversightScope
-      ? item.institution === "Institution B" && ["Campus Supervisor", "Hostel Warden", "Staff", "Security", "CSO"].includes(item.designation)
+      ? (isManagerInstitution(item.institution) || item.institution === "All institutions") && ["Campus Supervisor", "Hostel Warden", "Staff", "Security", "CSO"].includes(item.designation)
       : studentAffairsScope
       ? ["Campus Supervisor", "Security"].includes(item.designation)
       : [...adminPortalDesignations, "Super Admin", "Staff", "Student Affair"].includes(item.designation)
@@ -12126,7 +12272,7 @@ function Worklog({
       {!isWebWorklog && (
         <TopBar
           title={studentAffairsScope ? "Officer workload" : securityOversightScope ? "Worklog" : "User worklog"}
-          subtitle={studentAffairsScope ? "Campus Supervisors & security" : securityOversightScope ? "Institution B · Security personnel" : "Entries & timing"}
+          subtitle={studentAffairsScope ? "Campus Supervisors & security" : securityOversightScope ? "SRM Institute of Science and Technology · Security personnel" : "Entries & timing"}
           back={() => go("home")}
         />
       )}
@@ -12203,14 +12349,8 @@ function Worklog({
             {!securityOversightScope && (
               <Field label="Institution">
                 <select value={institutionFilter} onChange={event => setInstitutionFilter(event.target.value)}>
-                  {csoScope ? (
-                    <option value="Institution A">Institution A</option>
-                  ) : (
-                    <>
-                      <option>All institutions</option>
-                      {institutions.map(item => <option key={item}>{item}</option>)}
-                    </>
-                  )}
+                  <option>All institutions</option>
+                  {institutions.map(item => <option key={item}>{item}</option>)}
                 </select>
               </Field>
             )}
@@ -12228,7 +12368,7 @@ function Worklog({
                     className="cso-bulk-toggle-btn manager-filter-btn"
                     onClick={() => {
                       setRoleFilter("All designations");
-                      setInstitutionFilter(csoScope ? "Institution A" : "All institutions");
+                      setInstitutionFilter("All institutions");
                       setFromDate("2025-06-16");
                       setToDate(getLocalIsoDate());
                     }}
@@ -12645,7 +12785,7 @@ function CampusEntries({
 }) {
   const isCsoScope = scope === "cso";
   const isManagerScope = scope === "institution";
-  const [institution, setInstitution] = useState(isCsoScope ? "Institution A" : isManagerScope ? "Institution B" : "All institutions");
+  const [institution, setInstitution] = useState(isManagerScope ? DEFAULT_INSTITUTION : "All institutions");
   const [block, setBlock] = useState("All Locations");
   const [category, setCategory] = useState("All Categories");
   const [query, setQuery] = useState("");
@@ -12684,7 +12824,7 @@ function CampusEntries({
               initials: r.person_name ? r.person_name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "MB" : "MB",
               name: r.person_name,
               id: r.register_number || "Not available",
-              institution: matchedStudent?.institute || "SRM GROUP OF INSTITUTIONS TRICHY",
+              institution: normalizeInstitutionName(matchedStudent?.institute || DEFAULT_INSTITUTION),
               department: details.department || matchedStudent?.department || "Not available",
               year: details.year || (matchedStudent?.year ? `Year ${matchedStudent.year}` : undefined),
               residence: details.residence_type === "Hosteller" || details.residence_type === "Hostel" ? "Hosteller" : "Day scholar",
@@ -12719,13 +12859,7 @@ function CampusEntries({
     };
   }, [isCsoScope, isManagerScope]);
 
-  const blocksByInst: Record<string, string[]> = {
-    "Institution B": ["Main Gate", "Block A", "Block B", "Library Block", "Bharathi Hostel"],
-    "SRM GROUP OF INSTITUTIONS TRICHY": ["Main Gate", "Block A", "Block B", "Bharathi Hostel"],
-    "Institution A": ["North Gate", "Academic Block", "Science Block", "Auditorium"],
-    "Institution C": ["East Gate", "Engineering Block", "Admin Block", "Hostel Gate"],
-    "Institution D": ["South Gate", "Commerce Block", "Research Block", "Sports Block"],
-  };
+  const blocksByInst: Record<string, string[]> = INSTITUTION_BLOCKS;
 
   const baseSourceLogs = dbLogs && dbLogs.length > 0 ? dbLogs : (logs ?? logRows);
   const currentSourceLogs = isCsoScope
@@ -12741,13 +12875,13 @@ function CampusEntries({
       ];
 
   const staticBlocks = institution === "All institutions"
-    ? ["Main Gate", "Block A", "Block B", "Library Block", "Bharathi Hostel", "North Gate", "East Gate", "South Gate"]
+    ? ["Main Gate", "Block A", "Block B", "Library Block", "Bharathi Hostel", "Medical College Gate", "Engineering Block", "Hospital Gate"]
     : (blocksByInst[institution] || ["Main Gate", "Block A", "Block B"]);
   const dynamicBlocks = currentSourceLogs
     .filter(row =>
       isManagerScope
-        ? row.institution === "Institution B" || row.institution.includes("TRICHY") || assignedGuardNumbers.has(row.guardNumber)
-        : institution === "All institutions" || row.institution === institution || (institution === "Institution B" && row.institution.includes("TRICHY"))
+        ? isManagerInstitution(row.institution) || assignedGuardNumbers.has(row.guardNumber)
+        : institution === "All institutions" || normalizeInstitutionName(row.institution) === institution
     )
     .map(row => (isRowUnauthorized(row, reviewFor(reviews, row)) ? getUnauthorizedLocation(row, reviews) : row.block))
     .filter(loc => Boolean(loc && loc !== "Not available"));
@@ -12756,8 +12890,8 @@ function CampusEntries({
   const baseFilteredRows = currentSourceLogs.filter(row =>
     row.accessCategory !== "Visitors" &&
     (isManagerScope
-      ? row.institution === "Institution B" || row.institution.includes("TRICHY") || assignedGuardNumbers.has(row.guardNumber)
-      : (institution === "All institutions" || row.institution === institution || (institution === "Institution B" && row.institution.includes("TRICHY")))) &&
+      ? isManagerInstitution(row.institution) || assignedGuardNumbers.has(row.guardNumber)
+      : (institution === "All institutions" || normalizeInstitutionName(row.institution) === institution)) &&
     (block === "All Locations" || row.block === block || (isRowUnauthorized(row, reviewFor(reviews, row)) && getUnauthorizedLocation(row, reviews) === block)) &&
     row.dateTime >= fromDate && row.dateTime <= toDate &&
     (!query || `${row.name} ${row.id} ${row.institution} ${row.department} ${row.guard} ${row.address || ""} ${row.phoneNumber || ""}`.toLowerCase().includes(query.toLowerCase()))
@@ -12841,7 +12975,7 @@ function CampusEntries({
                 <input
                   type="text"
                   readOnly
-                  value="Institution B"
+                  value={DEFAULT_INSTITUTION}
                   aria-label="Institution"
                   className="manager-fixed-inst-input"
                 />
@@ -12954,7 +13088,7 @@ function CampusEntries({
   return <>
     <TopBar
       title={isCsoScope ? "Campus entries" : "Campus records"}
-      subtitle={isCsoScope ? "Institution A · Misbehaviour & Unauthorised" : "All institutions · Read-only"}
+      subtitle={isCsoScope ? "All 3 Institutions · Misbehaviour & Unauthorised" : "All 3 Institutions · Read-only"}
       back={() => go("home")}
       action={
         <div className="header-actions">
@@ -12980,14 +13114,8 @@ function CampusEntries({
                 setBlock("All Locations");
               }}
             >
-              {isCsoScope ? (
-                <option value="Institution A">Institution A</option>
-              ) : (
-                <>
-                  <option>All institutions</option>
-                  {institutions.map(item => <option key={item}>{item}</option>)}
-                </>
-              )}
+              <option>All institutions</option>
+              {institutions.map(item => <option key={item}>{item}</option>)}
             </select>
           </Field>
           <Field label="Location">
@@ -13085,15 +13213,10 @@ function AssignSupervisor({
   onAddAuditLog?: (log: AuditLogItem) => void;
 }) {
   const supervisors = ["Meera Nair", "Karthik Rao"];
-  const blocksByInstitution: Record<string, string[]> = {
-    "Institution A": ["North Gate", "Academic Block", "Science Block", "Auditorium"],
-    "Institution B": ["Main Gate", "Block A", "Block B", "Library Block"],
-    "Institution C": ["East Gate", "Engineering Block", "Admin Block", "Hostel Gate"],
-    "Institution D": ["South Gate", "Commerce Block", "Research Block", "Sports Block"],
-  };
+  const blocksByInstitution: Record<string, string[]> = INSTITUTION_BLOCKS;
   const [supervisor, setSupervisor] = useState(supervisors[0]);
-  const [institution, setInstitution] = useState(institutions[1]);
-  const [block, setBlock] = useState(blocksByInstitution[institutions[1]][0]);
+  const [institution, setInstitution] = useState(institutions[0]);
+  const [block, setBlock] = useState(blocksByInstitution[institutions[0]][0]);
   const [days, setDays] = useState("30");
   const [assignComment, setAssignComment] = useState("");
   const [done, setDone] = useState(false);
@@ -13170,7 +13293,7 @@ const welfareLogs: WelfareLog[] = [
 function WelfareHome({ go }: { go: (screen: Screen) => void }) {
   const unauthorized = welfareLogs.filter(row => row.denied).length;
   return <>
-    <TopBar title="Campus Secure" subtitle="Student Welfare Portal" action={<Status tone="green">Institution B</Status>} />
+    <TopBar title="Campus Secure" subtitle="Student Welfare Portal" action={<Status tone="green">SRMIST</Status>} />
     <div className="page-content"><ProfileHead role="welfare" go={go} />
       <section className="admin-hero"><div><span>STUDENT MOVEMENTS TODAY</span><strong>{welfareLogs.length}</strong></div><HeartHandshake size={50} /></section>
       <div className="dashboard-stats three"><div><strong>{welfareLogs.length - unauthorized}</strong><small>Authorized</small></div><div><strong>{unauthorized}</strong><small>Unauthorized</small></div><div><strong>{welfareBlocks.length}</strong><small>Blocks</small></div></div>
@@ -13196,9 +13319,9 @@ const welfareRecords: LogRecord[] = welfareLogs.map((row, index) => {
   const [guard, guardNumber] = welfareGuards[row.block];
   const denied = !!row.denied;
   return {
-    initials: row.name.split(" ").map(part => part[0]).join("").slice(0, 2), name: row.name, id: row.id, institution: "Institution B", department: row.department, block: row.block,
+    initials: row.name.split(" ").map(part => part[0]).join("").slice(0, 2), name: row.name, id: row.id, institution: DEFAULT_INSTITUTION, department: row.department, block: row.block,
     time: row.time, dateTime: `2025-06-16T${row.time}`, event: denied ? "Denied" : row.event, tone: denied ? "red" : row.event === "Entry" ? "green" : "gray", personType: "Student",
-    category: "Internal · Institution B", accessCategory: denied ? "Unauthorized" : "Authorized", year: row.year, residence: row.residence === "Day Scholar" ? "Day scholar" : "Hosteller",
+    category: "Internal · SRMIST", accessCategory: denied ? "Unauthorized" : "Authorized", year: row.year, residence: row.residence === "Day Scholar" ? "Day scholar" : "Hosteller",
     logId: `${denied ? "DEN" : row.event === "Entry" ? "ENT" : "EXT"}-•••-W${String(index + 1).padStart(3, "0")}`, guard, guardNumber,
     guardNotes: denied ? row.denied : undefined, decision: denied ? "Denied" : "Authorised",
   };
@@ -13221,7 +13344,7 @@ function WelfareBlockLogs({ reviews }: { reviews: Record<string, ReviewRecord> }
     );
   });
   return <>
-    <TopBar title="Student logs" subtitle="Institution B · Students only" />
+    <TopBar title="Student logs" subtitle="SRM Institute of Science and Technology · Students only" />
     <div className="page-content"><div className="search-input"><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search student, register no. or department" />{query && <button onClick={() => setQuery("")}>Clear</button>}</div>
       <section className="filter-panel admin-filters"><div className="filter-fields"><Field label="Location"><select value={block} onChange={event => setBlock(event.target.value)}><option value="All Locations">All Locations</option>{welfareBlocks.map(item => <option key={item} value={item}>{item}</option>)}</select></Field><Field label="Category"><select value={category} onChange={event => setCategory(event.target.value)}><option>All Categories</option><option>Authorized</option><option>Unauthorized</option></select></Field></div></section>
       <div className="date-filter admin-date"><label><CalendarDays size={15} /><span>From</span><input type="datetime-local" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>to</span><label><Clock3 size={15} /><span>To</span><input type="datetime-local" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div>
@@ -13337,7 +13460,7 @@ function AccommodationDetails({
               department: item.department,
               year: item.year_roman || "I Year",
               batch: item.batch,
-              institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+              institute: normalizeInstitutionName(item.institution_name || institutionNameFromId(item.institution_id)),
               similarity: 100,
               accommodationType: (item.residence_type === "PG" ? "PG" : item.residence_type?.toLowerCase().includes("day") ? "Day Scholar" : "Hosteller") as any,
               hostelName: item.hostel_name,
@@ -14404,7 +14527,7 @@ function Profile({ role, session, back, onLogout }: { role: Role; session: Store
     <div className="page-content">
       <div className="profile-institution-banner">
         <div className="inst-banner-logo">
-          <img src="/srm-logo.png" alt="SRM GROUP OF INSTITUTIONS TRICHY" />
+          <img src="/srm-logo.png" alt="SRM Institute of Science and Technology" />
         </div>
         <div className="inst-banner-copy">
           <span className="overline">{tr("AFFILIATED INSTITUTION", "இணைக்கப்பட்ட நிறுவனம்")}</span>
@@ -14532,7 +14655,7 @@ export default function App() {
           department: item.department,
           year: item.year_roman || "I Year",
           batch: item.batch,
-          institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+      institute: institutionNameFromId(item.institution_id),
           similarity: 100,
           accommodationType: nextAccomm,
           hostelName: nextAccomm === "Hosteller" ? (item.hostel_name || undefined) : undefined,
@@ -14596,7 +14719,7 @@ export default function App() {
             editedBy: item.editedBy || item.actor || item.userName || "System",
             editorRole: ((item.editorRole || item.actorRole) === "Admin" ? "Super admin" : (item.editorRole || item.actorRole)) || (item.module === "Student Welfare" ? "Student Welfare" : "Super admin"),
             action: item.action === "UPDATE_ACCOMMODATION" ? "Accommodation Updated" : item.action || "Student Details Updated",
-            institution: item.institution || "SRM GROUP OF INSTITUTIONS TRICHY",
+            institution: item.institution ? normalizeInstitutionName(item.institution) : DEFAULT_INSTITUTION,
             block: item.block,
             actionDetails:
               item.actionDetails ||
@@ -14702,7 +14825,7 @@ export default function App() {
           vehicle_number: newStudent.accommodationType === "Day Scholar" ? newStudent.vehicleNumber : null,
           residential_address: newStudent.accommodationType === "Day Scholar" ? (newStudent.residentialAddress || newStudent.residentialLocation || newStudent.location || newStudent.localAddress) : null,
           photo_url: newStudent.photo,
-          institution_id: 1,
+          institution_id: institutionIdFromName(newStudent.institute),
           phone_number: newStudent.phoneNumber || newStudent.contactNumber || "+91 98765 43219",
           contact_number: newStudent.contactNumber || newStudent.phoneNumber || "+91 98765 43219",
           local_address: newStudent.localAddress,
@@ -14890,54 +15013,115 @@ export default function App() {
   };
 
   const handleBulkImportStudents = async (newStudents: StudentMatch[], auditLog: AuditLogItem) => {
-    setStudentsList(prev => {
-      const regSet = new Set(newStudents.map(s => s.registerNumber.toUpperCase()));
-      const filtered = prev.filter(s => !regSet.has(s.registerNumber.toUpperCase()));
-      const updated = [...newStudents, ...filtered];
-      try { localStorage.setItem("campus_secure_students", JSON.stringify(updated)); } catch (e) {}
-      return updated;
+    let summary = {
+      created_count: 0,
+      updated_count: 0,
+      trained_count: 0,
+      failed_count: 0,
+      errors: [] as Array<{ register_number: string; name?: string | null; error: string }>,
+    };
+
+    const storedSession = await getStoredSession().catch(() => null);
+    const token = storedSession?.token || localStorage.getItem("campus_token") || "";
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+
+    const resp = await fetch(`${API_BASE_URL}/api/v1/students/bulk-import`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        upsert_existing: true,
+        updated_by: roleMeta[role]?.name || "A. Balaji",
+        records: newStudents.map(st => ({
+          register_number: st.registerNumber,
+          name: st.name,
+          initials: st.initials,
+          department: st.department || "General",
+          year_roman: st.year || "I Year",
+          batch: st.batch || "2023–2027",
+          institution: normalizeInstitutionName(st.institute),
+          institution_id: institutionIdFromName(st.institute),
+          residence_type: st.accommodationType || "Day Scholar",
+          hostel_name: st.accommodationType === "Hosteller" ? st.hostelName : null,
+          room_number: st.accommodationType === "Hosteller" ? st.roomNumber : null,
+          transportation_type: st.accommodationType === "Day Scholar" ? (st.transportationType || st.transport || null) : null,
+          bus_route: st.accommodationType === "Day Scholar" ? st.routeNumber : null,
+          bus_boarding_point: st.accommodationType === "Day Scholar" ? st.boardingPoint : null,
+          vehicle_number: st.accommodationType === "Day Scholar" ? st.vehicleNumber : null,
+          residential_address: st.accommodationType === "Day Scholar" ? (st.residentialAddress || st.residentialLocation || st.location) : null,
+          photo_url: st.photo,
+          phone_number: st.phoneNumber || st.contactNumber,
+          contact_number: st.contactNumber || st.phoneNumber,
+        })),
+      }),
     });
-    newStudents.forEach(s => {
-      const idx = studentMatches.findIndex(existing => existing.registerNumber.toUpperCase() === s.registerNumber.toUpperCase());
-      if (idx !== -1) studentMatches[idx] = s;
-      else studentMatches.unshift(s);
-    });
+
+    if (!resp.ok) {
+      const errJson = await resp.json().catch(() => null);
+      throw new Error(errJson?.detail || `Bulk student import failed (${resp.status}).`);
+    }
+
+    const data = await resp.json();
+    summary = {
+      created_count: Number(data?.created_count || 0),
+      updated_count: Number(data?.updated_count || 0),
+      trained_count: Number(data?.trained_count || 0),
+      failed_count: Number(data?.failed_count || 0),
+      errors: Array.isArray(data?.errors) ? data.errors : [],
+    };
+
+    const dbEnrolled: StudentMatch[] = Array.isArray(data?.enrolled_students)
+      ? data.enrolled_students.map((item: any) => {
+          const orig = newStudents.find(
+            s => s.registerNumber.toUpperCase() === String(item.register_number || "").toUpperCase(),
+          );
+          const nextAccomm = normalizeAccommodationType(item.residence_type, orig?.accommodationType || "Day Scholar");
+          return {
+            ...(orig || {}),
+            initials: item.initials || orig?.initials || "ST",
+            name: item.name,
+            registerNumber: item.register_number,
+            department: item.department,
+            year: item.year_roman || orig?.year || "I Year",
+            batch: item.batch || orig?.batch || "2023–2027",
+            institute: normalizeInstitutionName(item.institution_name || institutionNameFromId(item.institution_id)),
+            similarity: 100,
+            accommodationType: nextAccomm,
+            hostelName: nextAccomm === "Hosteller" ? (item.hostel_name || undefined) : undefined,
+            roomNumber: nextAccomm === "Hosteller" ? (item.room_number || undefined) : undefined,
+            transportationType: nextAccomm === "Day Scholar" ? (item.transportation_type || orig?.transportationType) : undefined,
+            transport: nextAccomm === "Day Scholar" ? (item.transportation_type || orig?.transport) : undefined,
+            routeNumber: nextAccomm === "Day Scholar" ? (item.bus_route || undefined) : undefined,
+            boardingPoint: nextAccomm === "Day Scholar" ? (item.bus_boarding_point || undefined) : undefined,
+            vehicleNumber: nextAccomm === "Day Scholar" ? (item.vehicle_number || undefined) : undefined,
+            residentialLocation: nextAccomm === "Day Scholar" ? (item.residential_address || orig?.residentialLocation) : undefined,
+            photo: item.photo_url || orig?.photo,
+          };
+        })
+      : [];
+
+    if (dbEnrolled.length > 0) {
+      setStudentsList(prev => {
+        const regSet = new Set(dbEnrolled.map(s => s.registerNumber.toUpperCase()));
+        const filtered = prev.filter(s => !regSet.has(s.registerNumber.toUpperCase()));
+        const updated = [...dbEnrolled, ...filtered];
+        try { localStorage.setItem("campus_secure_students", JSON.stringify(updated)); } catch (e) {}
+        return updated;
+      });
+      dbEnrolled.forEach(s => {
+        const idx = studentMatches.findIndex(existing => existing.registerNumber.toUpperCase() === s.registerNumber.toUpperCase());
+        if (idx !== -1) studentMatches[idx] = s;
+        else studentMatches.unshift(s);
+      });
+    }
+
     setAuditLogs(prev => {
       const updated = [auditLog, ...prev];
       try { localStorage.setItem("campus_secure_audit_logs", JSON.stringify(updated)); } catch (e) {}
       return updated;
     });
 
-    try {
-      const storedSession = await getStoredSession();
-      const token = storedSession?.token || localStorage.getItem("campus_token") || "";
-      if (!token) return;
-      const headers = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
-      for (const st of newStudents) {
-        await fetch(`${API_BASE_URL}/api/v1/students/`, {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            register_number: st.registerNumber,
-            name: st.name,
-            initials: st.initials,
-            department: st.department || "General",
-            year_roman: st.year || "I Year",
-            batch: st.batch || "2023–2027",
-            residence_type: st.accommodationType === "Hosteller" ? "Hostel" : (st.accommodationType || "Day Scholar"),
-            hostel_name: st.hostelName,
-            room_number: st.roomNumber,
-            bus_route: st.routeNumber,
-            bus_boarding_point: st.boardingPoint,
-            vehicle_number: st.vehicleNumber,
-            photo_url: st.photo,
-            institution_id: 1,
-            phone_number: st.phoneNumber || st.contactNumber,
-            contact_number: st.contactNumber || st.phoneNumber,
-          }),
-        }).catch(() => {});
-      }
-    } catch {}
+    return summary;
   };
 
   const handleSaveFieldVisibility = async (next: LogFieldVisibility, comment?: string) => {
@@ -14981,7 +15165,7 @@ export default function App() {
       editedBy: roleMeta.admin.name || "A. Balaji",
       editorRole: "Super admin",
       action: "Settings Modified",
-      institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+      institution: DEFAULT_INSTITUTION,
       block: "Campus Wide",
       actionDetails: changes.length > 0
         ? `Updated log display visibility (${changes.length} field${changes.length > 1 ? "s" : ""})`
@@ -15032,7 +15216,7 @@ export default function App() {
       editedBy: roleMeta.admin.name || "A. Balaji",
       editorRole: "Super admin",
       action: "Access Permissions Updated",
-      institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+      institution: DEFAULT_INSTITUTION,
       block: "Campus Wide",
       actionDetails: changes.length > 0
         ? `Updated Institute Manager permissions (${changes.length} field${changes.length > 1 ? "s" : ""})`
@@ -15105,9 +15289,9 @@ export default function App() {
       initials: initials,
       name: personName,
       id: "Not available",
-      institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+      institution: DEFAULT_INSTITUTION,
       department: "Not available",
-      block: role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Institution A" : role === "supervisor" ? "Institution B Campus" : "Main Gate",
+      block: role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate",
       time: timeStr,
       dateTime: dateTimeStr,
       event: "Denied",
@@ -15140,7 +15324,7 @@ export default function App() {
     const postPayload = {
       name: personName,
       phone_number: phoneNumber,
-      location_block: role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Institution A" : role === "supervisor" ? "Institution B Campus" : "Main Gate",
+      location_block: role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate",
       guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
       notes: combinedNotes || (role === "warden" ? "Identity could not be verified by Warden at Bharathi Hostel." : "Identity could not be verified at the Main Gate."),
       image_base64: photo || null,
@@ -15309,7 +15493,7 @@ export default function App() {
           body: JSON.stringify({
             register_number: regTrimmed,
             image_base64: capturedPhoto,
-            location_block: role === "cso" ? "Institution A" : role === "supervisor" ? "Institution B Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
+            location_block: role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
             guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
           }),
         });
@@ -15325,7 +15509,7 @@ export default function App() {
               department: mp.department,
               year: mp.year_roman || "II Year",
               batch: mp.batch || "2023–2028",
-              institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+              institute: normalizeInstitutionName(mp.institution_name || institutionNameFromId(mp.institution_id)),
               similarity: 100,
               accommodationType: (mp.residence_type as any) || "Hosteller",
               hostelName: mp.hostel_name,
@@ -15583,8 +15767,8 @@ export default function App() {
             editedBy: roleMeta["welfare"]?.name || "Dr. Kavitha Rao",
             editorRole: "Student Welfare",
             action: "Accommodation Updated",
-            institution: "SRM GROUP OF INSTITUTIONS TRICHY",
-            block: updatedStudent.hostelName || "Institution B Campus",
+            institution: DEFAULT_INSTITUTION,
+            block: updatedStudent.hostelName || "Main Campus",
             actionDetails:
               changeMeta?.actionDetails ||
               `Updated residence to ${updatedStudent.accommodationType} for ${updatedStudent.name} (${updatedStudent.registerNumber})`,

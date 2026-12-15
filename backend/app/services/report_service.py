@@ -665,7 +665,7 @@ def create_direct_action_report(
         mobile_number=mobile_number,
         register_number=reg_num,
         authorisation_details=auth_details,
-        location_block=payload.location_block or "Institution B Campus",
+        location_block=payload.location_block or "Main Gate",
         security_comments=payload.notes or "",
         proof_photo=saved_proof,
         voice_note=saved_voice_note,

@@ -18,6 +18,8 @@ class MatchedPerson(BaseModel):
     department: str
     year_roman: Optional[str] = None
     batch: Optional[str] = None
+    institution_id: Optional[int] = None
+    institution_name: Optional[str] = None
     residence_type: Optional[str] = None
     hostel_name: Optional[str] = None
     room_number: Optional[str] = None

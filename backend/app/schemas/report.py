@@ -70,7 +70,7 @@ class DirectActionReportCreate(BaseModel):
     person_name: Optional[str] = Field(default="Campus Incident / General", max_length=255)
     mobile_number: Optional[str] = Field(default="Not provided", max_length=50)
     register_number: Optional[str] = Field(default=None, max_length=100)
-    location_block: Optional[str] = Field(default="Institution B Campus", max_length=150)
+    location_block: Optional[str] = Field(default="Main Gate", max_length=150)
     action_taken: str = Field(..., min_length=1, max_length=4000)
     notes: Optional[str] = Field(default="", max_length=4000)
     proof_photo: Optional[str] = Field(default=None)
@@ -91,7 +91,7 @@ class DirectActionReportCreate(BaseModel):
         self.person_name = (self.person_name or "").strip() or "Campus Incident / General"
         self.mobile_number = (self.mobile_number or "").strip() or "Not provided"
         self.register_number = (self.register_number or "").strip() or None
-        self.location_block = (self.location_block or "").strip() or "Institution B Campus"
+        self.location_block = (self.location_block or "").strip() or "Main Gate"
         self.notes = (self.notes or "").strip()
         self.client_submission_id = (self.client_submission_id or "").strip() or None
         return self

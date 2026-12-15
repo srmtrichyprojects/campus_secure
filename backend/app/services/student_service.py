@@ -195,11 +195,14 @@ def _apply_residence_details(
 
 
 def create_student(db: Session, student_in: StudentCreate) -> Student:
+    from app.core.institutions import resolve_institution_id
     from app.services.face_enrollment_service import enroll_student_biometrics
 
     payload = student_in.model_dump()
     if payload.get("register_number"):
         payload["register_number"] = payload["register_number"].strip().upper()
+    if not payload.get("institution_id"):
+        payload["institution_id"] = resolve_institution_id(None, default_id=1)
 
     norm_type = _normalize_residence_type(payload.get("residence_type") or "Hosteller")
     student = Student(**payload)
@@ -224,7 +227,7 @@ def create_student(db: Session, student_in: StudentCreate) -> Student:
         transport_description=payload.get("transport_description"),
     )
 
-    strict_face_check = bool(student.photo_url and student.photo_url.strip().startswith("data:"))
+    strict_face_check = bool(student.photo_url and student.photo_url.strip())
     enroll_student_biometrics(db, student, photo_input=student.photo_url, strict=strict_face_check)
 
     db.add(student)
@@ -496,4 +499,159 @@ def update_student_record(
     db.commit()
     db.refresh(student)
     return student
+
+
+def bulk_import_students_with_training(
+    db: Session,
+    records: List[Any],
+    *,
+    upsert_existing: bool = True,
+    updated_by: str = "A. Balaji",
+) -> Dict[str, Any]:
+    """
+    Create or update students in bulk and train YuNet/SFace face embeddings strictly
+    from each student's photo_url / embedded image so live recognition predicts them immediately.
+    """
+    from app.core.institutions import resolve_institution_id
+    from app.services.face_enrollment_service import enroll_student_biometrics
+
+    created_count = 0
+    updated_count = 0
+    trained_count = 0
+    enrolled_students: List[Student] = []
+    errors: List[Dict[str, Any]] = []
+
+    for item in records:
+        raw_reg = (getattr(item, "register_number", None) or "").strip().upper()
+        raw_name = (getattr(item, "name", None) or "").strip()
+        if not raw_reg or not raw_name:
+            errors.append(
+                {
+                    "register_number": raw_reg or "(missing)",
+                    "name": raw_name or None,
+                    "error": "Register number and name are required.",
+                }
+            )
+            continue
+
+        try:
+            inst_name = getattr(item, "institution", None)
+            inst_id = getattr(item, "institution_id", None) or resolve_institution_id(inst_name, default_id=1)
+            norm_type = _normalize_residence_type(getattr(item, "residence_type", None) or "Day Scholar")
+            existing = get_student_by_register_number(db, raw_reg)
+
+            if existing and not upsert_existing:
+                errors.append(
+                    {
+                        "register_number": raw_reg,
+                        "name": raw_name,
+                        "error": f"Student {raw_reg} already exists.",
+                    }
+                )
+                continue
+
+            photo_input = getattr(item, "photo_url", None)
+            if not photo_input or not str(photo_input).strip():
+                raise ValueError("Missing photo URL or image for biometric model training.")
+
+            if existing:
+                student = existing
+                student.name = raw_name
+                if getattr(item, "initials", None):
+                    student.initials = str(item.initials).strip()
+                student.department = (getattr(item, "department", None) or student.department or "General").strip()
+                student.year_roman = (getattr(item, "year_roman", None) or student.year_roman or "I Year").strip()
+                student.batch = (getattr(item, "batch", None) or student.batch or "2023-2027").strip()
+                student.institution_id = inst_id
+                if getattr(item, "local_address", None):
+                    student.local_address = item.local_address
+                if getattr(item, "permanent_address", None):
+                    student.permanent_address = item.permanent_address
+                if getattr(item, "contact_number", None):
+                    student.contact_number = item.contact_number
+                if getattr(item, "phone_number", None):
+                    student.phone_number = item.phone_number
+            else:
+                initials = getattr(item, "initials", None)
+                if not initials:
+                    parts = [p[0] for p in raw_name.split() if p]
+                    initials = "".join(parts).upper()[:2] or "ST"
+                student = Student(
+                    register_number=raw_reg,
+                    name=raw_name,
+                    initials=initials,
+                    date_of_birth=getattr(item, "date_of_birth", None),
+                    department=(getattr(item, "department", None) or "General").strip(),
+                    year_roman=(getattr(item, "year_roman", None) or "I Year").strip(),
+                    batch=(getattr(item, "batch", None) or "2023-2027").strip(),
+                    institution_id=inst_id,
+                    local_address=getattr(item, "local_address", None),
+                    permanent_address=getattr(item, "permanent_address", None),
+                    contact_number=getattr(item, "contact_number", None),
+                    phone_number=getattr(item, "phone_number", None) or getattr(item, "contact_number", None),
+                    photo_url=str(photo_input).strip(),
+                    is_active=True,
+                )
+
+            _apply_residence_details(
+                student,
+                norm_type,
+                hostel_name=getattr(item, "hostel_name", None),
+                hostel_block=getattr(item, "hostel_block", None),
+                room_number=getattr(item, "room_number", None),
+                hostel_address=getattr(item, "hostel_address", None),
+                pg_name=getattr(item, "pg_name", None),
+                pg_address=getattr(item, "pg_address", None),
+                pg_contact=getattr(item, "pg_contact", None),
+                distance_from_campus=getattr(item, "distance_from_campus", None),
+                residential_address=getattr(item, "residential_address", None) or getattr(item, "local_address", None),
+                contact_number=getattr(item, "contact_number", None) or getattr(item, "phone_number", None),
+                transportation_type=getattr(item, "transportation_type", None),
+                bus_route=getattr(item, "bus_route", None),
+                bus_boarding_point=getattr(item, "bus_boarding_point", None),
+                vehicle_type=getattr(item, "vehicle_type", None),
+                vehicle_number=getattr(item, "vehicle_number", None),
+                transport_description=getattr(item, "transport_description", None),
+            )
+            student.residence_updated_at = datetime.now(timezone.utc)
+            student.residence_updated_by = updated_by
+
+            trained = enroll_student_biometrics(
+                db,
+                student,
+                photo_input=str(photo_input).strip(),
+                strict=True,
+            )
+            if not trained:
+                raise ValueError("Could not extract face embedding from student image.")
+
+            if not existing:
+                db.add(student)
+            db.commit()
+            db.refresh(student)
+
+            if existing:
+                updated_count += 1
+            else:
+                created_count += 1
+            trained_count += 1
+            enrolled_students.append(student)
+        except Exception as exc:
+            db.rollback()
+            errors.append(
+                {
+                    "register_number": raw_reg,
+                    "name": raw_name,
+                    "error": str(exc),
+                }
+            )
+
+    return {
+        "created_count": created_count,
+        "updated_count": updated_count,
+        "trained_count": trained_count,
+        "failed_count": len(errors),
+        "enrolled_students": enrolled_students,
+        "errors": errors,
+    }
 

@@ -1,11 +1,15 @@
-from typing import List, Optional
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+import base64
+import io
+from typing import Dict, List, Optional
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.schemas.student import (
     StudentOut,
     StudentCreate,
     StudentUpdate,
+    StudentBulkImportRequest,
+    StudentBulkImportResponse,
     AccommodationUpdateRequest,
     StudentAccommodationOut,
     AccommodationHistoryOut,
@@ -15,6 +19,7 @@ from app.services.student_service import (
     search_students,
     create_student,
     update_student_record,
+    bulk_import_students_with_training,
     get_student_accommodation,
     update_student_accommodation,
 )
@@ -48,7 +53,6 @@ def list_students_endpoint(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
-    _forbid_cso(current_user)
     return search_students(
         db,
         query=query,
@@ -98,6 +102,62 @@ def update_accommodation_endpoint(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+
+@router.post("/bulk-import", response_model=StudentBulkImportResponse)
+def bulk_import_students_endpoint(
+    payload: StudentBulkImportRequest,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
+    _forbid_cso(current_user)
+    if current_user and current_user.role in ("security", "staff"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted to bulk import students.")
+    actor_name = (payload.updated_by or (current_user.full_name if current_user else None) or "A. Balaji").strip()
+    return bulk_import_students_with_training(
+        db,
+        payload.records,
+        upsert_existing=payload.upsert_existing,
+        updated_by=actor_name,
+    )
+
+
+@router.post("/extract-excel-photos")
+async def extract_excel_embedded_photos(
+    file: UploadFile = File(...),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
+    """Extract embedded images anchored in Excel rows (0-based Excel row index -> data URI)."""
+    _forbid_cso(current_user)
+    content = await file.read()
+    row_images: Dict[int, str] = {}
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+        ws = wb.active
+        for img in getattr(ws, "_images", []):
+            try:
+                anchor = getattr(img, "anchor", None)
+                from_marker = getattr(anchor, "_from", None)
+                if from_marker is None:
+                    continue
+                row_idx_zero_based = int(from_marker.row)
+                raw_bytes = img._data()
+                if not raw_bytes:
+                    continue
+                mime = "image/png"
+                img_fmt = (getattr(img, "format", None) or "").lower()
+                if img_fmt in ("jpg", "jpeg"):
+                    mime = "image/jpeg"
+                elif img_fmt == "webp":
+                    mime = "image/webp"
+                b64 = base64.b64encode(raw_bytes).decode("ascii")
+                row_images[row_idx_zero_based] = f"data:{mime};base64,{b64}"
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return {"row_images": row_images}
 
 
 @router.get("/by-register/{register_number}", response_model=StudentOut)

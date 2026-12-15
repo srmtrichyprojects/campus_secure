@@ -23,6 +23,7 @@ class UserUpdate(BaseModel):
     phone: Optional[str] = None
     role: Optional[str] = None
     is_active: Optional[bool] = None
+    institution_id: Optional[int] = None
     password: Optional[str] = None
 
 

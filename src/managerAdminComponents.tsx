@@ -6,6 +6,14 @@ import { ensureCameraPermission } from "./cameraPermissions";
 import { getPhotoDeviationClass } from "./photoTheme";
 import { nowLocalAuditTimestamps } from "./timeUtils";
 import {
+  CANONICAL_INSTITUTIONS,
+  DEFAULT_INSTITUTION,
+  INSTITUTION_BLOCKS,
+  institutionNameFromId,
+  isManagerInstitution,
+  normalizeInstitutionName,
+} from "./institutions";
+import {
   AlertTriangle,
   Building2,
   CalendarDays,
@@ -158,8 +166,8 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Priya Raman",
     editorRole: "Institute Manager",
     action: "Student Added",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
-    block: "Institution B Campus",
+    institution: "SRM Institute of Science and Technology",
+    block: "Main Gate",
     actionDetails: "Added Karthik R (23IT1042) · Class IT-II-C",
     comments: "Manual intake enrollment verified with ID proof and live photo.",
     changes: [
@@ -178,7 +186,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Priya Raman",
     editorRole: "Institute Manager",
     action: "Student Details Updated",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Bharathi Hostel",
     actionDetails: "Updated Room Number (B-202 → B-204) for Sur (23MED0412)",
     comments: "Student approved for Bharathi Hostel room transfer request.",
@@ -194,7 +202,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Dr. R. Karthik",
     editorRole: "Student Welfare",
     action: "Accommodation Updated",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Transport Office",
     actionDetails: "Updated bus route (Route M-10 → Route M-14) for Mon (23AHS0185)",
     comments: "Updated boarding point to Trichy Central Junction.",
@@ -210,7 +218,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Dr. M. Senthil",
     editorRole: "Institute Manager",
     action: "Request Sent to Admin",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Admin Portal",
     requestId: "REQ-2026-0001",
     actionDetails: "Submitted Access / Permission Request for permanent address edits",
@@ -223,11 +231,11 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Avery Williams",
     editorRole: "Super admin",
     action: "Request Viewed by Admin",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Admin Portal",
     requestId: "REQ-2026-0001",
     actionDetails: "Reviewed Manager request REQ-2026-0001 from Dr. M. Senthil",
-    comments: "Verified scope against Institution B manager permissions.",
+    comments: "Verified scope against SRM Institute of Science and Technology manager permissions.",
   },
   {
     id: "AUD-INIT-008",
@@ -236,7 +244,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Avery Williams",
     editorRole: "Super admin",
     action: "Admin Reply Sent",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Admin Portal",
     requestId: "REQ-2026-0001",
     actionDetails: "Replied & approved permanent address edit access for REQ-2026-0001",
@@ -249,7 +257,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Col. R. Sundaram",
     editorRole: "CSO",
     action: "Action Report Submitted",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Block A",
     actionDetails: "Action taken on Misbehaviour report RPT-2026-1003 (Ananya Krishnan)",
     comments: "Conducted counseling session and informed Department HOD.",
@@ -264,7 +272,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Col. R. Sundaram",
     editorRole: "CSO",
     action: "Security Assignment Updated",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Gate 2 Hospital Entrance",
     actionDetails: "Assigned P. Murugan (SG-102) to Morning Shift at Gate 2",
     comments: "Updated shift roster for outpatient rush hours.",
@@ -280,7 +288,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Avery Williams",
     editorRole: "Super admin",
     action: "User Created",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Visitor Desk",
     actionDetails: "Provisioned Access Supervisor account for P. Anitha (ACS-B-0024)",
     comments: "Created portal credentials for visitor pass management.",
@@ -292,7 +300,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Avery Williams",
     editorRole: "Super admin",
     action: "User Details Updated",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Kaveri Hostel",
     actionDetails: "Updated contact phone for Dr. K. Raman (WRD-B-0019)",
     comments: "Synced hostel warden emergency contact number.",
@@ -307,7 +315,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Avery Williams",
     editorRole: "Super admin",
     action: "User Status Changed",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Student Welfare",
     actionDetails: "Changed status for Dr. Kavitha Rao (WEL-B-0003) to Inactive",
     comments: "Temporary leave handover to Dr. R. Karthik.",
@@ -322,7 +330,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Avery Williams",
     editorRole: "Super admin",
     action: "Settings Modified",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Main Gate",
     actionDetails: "Updated entry log field visibility for campus portals",
     comments: "Enabled Department and Accommodation columns for oversight reports.",
@@ -334,7 +342,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "M. Rajesh",
     editorRole: "Campus Supervisor",
     action: "Notification Delivered",
-    institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+    institution: "SRM Institute of Science and Technology",
     block: "Main Gate",
     actionDetails: "Dispatched Misbehaviour alert notification for RPT-2026-1002",
     comments: "Notified CSO and Institute Manager portals.",
@@ -358,7 +366,7 @@ export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
     editedBy: "Avery Williams",
     editorRole: "Super admin",
     action: "Access Permissions Updated",
-    institution: "Institution B",
+    institution: "SRM Institute of Science and Technology",
     block: "Main Gate",
     actionDetails: "Modified edit permissions for Institute Manager portal",
     comments: "Locked academic name and register edits to Super admin-only review.",
@@ -426,6 +434,7 @@ export function ManualAddStudent({
   const [year, setYear] = useState("II");
   const [batch, setBatch] = useState("2023–2027");
   const [section, setSection] = useState("C");
+  const [institute, setInstitute] = useState<string>(DEFAULT_INSTITUTION);
   const [accommodationType, setAccommodationType] = useState<"Day Scholar" | "Hosteller">("Day Scholar");
   const [hostelName, setHostelName] = useState("Bharathi Hostel");
   const [roomNumber, setRoomNumber] = useState("B-204");
@@ -556,7 +565,7 @@ export function ManualAddStudent({
         batch,
         section,
         classCode,
-        institute: "SRM GROUP OF INSTITUTIONS TRICHY",
+        institute: editorRole === "Institute Manager" ? DEFAULT_INSTITUTION : normalizeInstitutionName(institute),
         similarity: 98,
         accommodationType,
         hostelName: accommodationType === "Hosteller" ? hostelName : undefined,
@@ -582,8 +591,8 @@ export function ManualAddStudent({
         editedBy: editorName,
         editorRole,
         action: "Student Added",
-        institution: "SRM GROUP OF INSTITUTIONS TRICHY",
-        block: "Institution B Campus",
+        institution: editorRole === "Institute Manager" ? DEFAULT_INSTITUTION : normalizeInstitutionName(institute),
+        block: "Main Campus",
         actionDetails: `Added ${newStudent.name} (${newStudent.registerNumber}) · Class ${classCode}`,
         comments: enrollmentComment.trim() || "Manual student enrollment & biometric face training.",
         changes: [
@@ -734,7 +743,7 @@ export function ManualAddStudent({
           </button>
           <div className="cso-toolbar-title-group">
             <h2>Add Student</h2>
-            <p>SRM GROUP OF INSTITUTIONS TRICHY · Manual Entry &amp; Face Enrollment</p>
+            <p>SRM Institute of Science and Technology · Manual Entry &amp; Face Enrollment</p>
           </div>
         </div>
       </section>
@@ -803,7 +812,15 @@ export function ManualAddStudent({
 
           <label className="field">
             <span>Institution</span>
-            <input readOnly value="SRM GROUP OF INSTITUTIONS TRICHY" className="locked-input" />
+            {editorRole === "Institute Manager" ? (
+              <input readOnly value={DEFAULT_INSTITUTION} className="locked-input" />
+            ) : (
+              <select value={institute} onChange={e => setInstitute(e.target.value)}>
+                {CANONICAL_INSTITUTIONS.map(inst => (
+                  <option key={inst} value={inst}>{inst}</option>
+                ))}
+              </select>
+            )}
           </label>
 
           <label className="field">
@@ -1175,11 +1192,7 @@ export function ManagerStudentDirectory({
   // Dynamically fetch students from backend database API
   useEffect(() => {
     let active = true;
-    const mapInstitutionLabel = (instId?: number | null) => {
-      if (instId === 2) return "Institution A";
-      if (instId === 3) return "Institution C";
-      return "SRM GROUP OF INSTITUTIONS TRICHY";
-    };
+    const mapInstitutionLabel = (instId?: number | null) => institutionNameFromId(instId);
     const fetchDbStudents = async () => {
       try {
         const url = isCsoAllInstitutions
@@ -1246,10 +1259,10 @@ export function ManagerStudentDirectory({
 
   const institutionStudents = useMemo(() => {
     const propStudents = isCsoAllInstitutions
-      ? students
-      : students.filter(s =>
-          (s.institute || "").toLowerCase().includes("trichy") || (s.institute || "").toLowerCase().includes("institution b")
-        );
+      ? students.map(s => ({ ...s, institute: normalizeInstitutionName(s.institute) }))
+      : students
+          .filter(s => isManagerInstitution(s.institute))
+          .map(s => ({ ...s, institute: DEFAULT_INSTITUTION }));
     const map = new Map<string, StudentMatch>();
     // First seed with backend database students
     dbStudents.forEach(s => map.set(s.registerNumber, s));
@@ -1411,8 +1424,8 @@ export function ManagerStudentDirectory({
       editedBy: editorName,
       editorRole,
       action: "Student Details Updated",
-      institution: "SRM GROUP OF INSTITUTIONS TRICHY",
-      block: "Institution B Campus",
+      institution: normalizeInstitutionName(updatedStudent.institute),
+      block: "Main Campus",
       actionDetails: singleLineAction,
       comments: editComment.trim(),
       changes,
@@ -1455,7 +1468,7 @@ export function ManagerStudentDirectory({
           message: trimmed,
           manager_name: editorName,
           manager_username: "manager",
-          institution: "SRM GROUP OF INSTITUTIONS TRICHY",
+          institution: "SRM Institute of Science and Technology",
         }),
       });
 
@@ -2202,7 +2215,7 @@ export function ManagerStudentDirectory({
                     color: "#475569"
                   }}>
                     <div><strong>From:</strong> {editorName} ({editorRole})</div>
-                    <div><strong>Institution:</strong> SRM GROUP OF INSTITUTIONS TRICHY</div>
+                    <div><strong>Institution:</strong> SRM Institute of Science and Technology</div>
                   </div>
 
                   <label className="field">
@@ -2301,7 +2314,16 @@ export function AdminBulkStudentImport({
   onBulkImport,
 }: {
   go: (screen: Screen) => void;
-  onBulkImport: (students: StudentMatch[], auditLog: AuditLogItem) => void;
+  onBulkImport: (
+    students: StudentMatch[],
+    auditLog: AuditLogItem,
+  ) => Promise<{
+    created_count?: number;
+    updated_count?: number;
+    trained_count?: number;
+    failed_count?: number;
+    errors?: Array<{ register_number: string; name?: string | null; error: string }>;
+  } | void> | void;
 }) {
   const [parsedRows, setParsedRows] = useState<StudentMatch[]>([]);
   const [fileName, setFileName] = useState("");
@@ -2312,6 +2334,13 @@ export function AdminBulkStudentImport({
   const [trainProgress, setTrainProgress] = useState(0);
   const [importDone, setImportDone] = useState(false);
   const [importComment, setImportComment] = useState("");
+  const [importStats, setImportStats] = useState<{
+    created: number;
+    updated: number;
+    trained: number;
+    failed: number;
+    errors: string[];
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Template download function (Styled bold headers, larger font, spacious single-cell columns)
@@ -2343,7 +2372,7 @@ export function AdminBulkStudentImport({
       ["Year", "Required", "I, II, III, IV (or 1, 2, 3, 4)"],
       ["Batch", "Optional", "e.g. 2023-2027"],
       ["Section", "Required", "Single or short code, e.g. A, B, C"],
-      ["Institution", "Required", "e.g. SRM GROUP OF INSTITUTIONS TRICHY"],
+      ["Institution", "Required", "SRM Institute of Science and Technology, SRM TRP Engineering College, or TSRMMCHRC"],
       ["Accommodation Type", "Required", "Hosteller, Day Scholar, or PG"],
       ["Hostel Name", "Required if Hosteller", "e.g. Bharathi Hostel"],
       ["Room Number", "Required if Hosteller", "e.g. B-310"],
@@ -2487,7 +2516,7 @@ export function AdminBulkStudentImport({
       setParsedRows([]);
       setUploadError("Could not read the selected file. Please verify it is a valid spreadsheet.");
     };
-    reader.onload = evt => {
+    reader.onload = async evt => {
       try {
         const buffer = evt.target?.result as ArrayBuffer;
         const data = new Uint8Array(buffer);
@@ -2510,14 +2539,36 @@ export function AdminBulkStudentImport({
         const worksheet = workbook.Sheets[firstSheetName];
         const rawJson: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
 
-        const nonEmptyRows = rawJson.filter(row =>
-          Array.isArray(row) && row.some(cell => String(cell ?? "").trim() !== "")
-        );
+        // Track 0-based original Excel row indices so embedded cell pictures map accurately
+        const indexedRows = rawJson
+          .map((row, rIdx) => ({ row, rIdx }))
+          .filter(entry => Array.isArray(entry.row) && entry.row.some(cell => String(cell ?? "").trim() !== ""));
 
-        if (nonEmptyRows.length === 0) {
+        if (indexedRows.length === 0) {
           setParsedRows([]);
           setUploadError("The uploaded spreadsheet is empty.");
           return;
+        }
+
+        const nonEmptyRows = indexedRows.map(e => e.row);
+
+        // Extract embedded images from .xlsx if any rows lack a text Photo URL
+        let embeddedRowPhotos: Record<string, string> = {};
+        if (ext === "xlsx") {
+          try {
+            const fd = new FormData();
+            fd.append("file", file);
+            const imgResp = await fetch(`${API_BASE_URL}/api/v1/students/extract-excel-photos`, {
+              method: "POST",
+              body: fd,
+            });
+            if (imgResp.ok) {
+              const imgJson = await imgResp.json();
+              if (imgJson?.row_images && typeof imgJson.row_images === "object") {
+                embeddedRowPhotos = imgJson.row_images;
+              }
+            }
+          } catch {}
         }
 
         // Strict Header Validation (match by normalized column names)
@@ -2569,8 +2620,8 @@ export function AdminBulkStudentImport({
           return;
         }
 
-        const dataRows = nonEmptyRows.slice(1);
-        if (dataRows.length === 0) {
+        const dataEntries = indexedRows.slice(1);
+        if (dataEntries.length === 0) {
           setParsedRows([]);
           setUploadError("No student rows found below the header row. Please enter student details before uploading.");
           return;
@@ -2580,7 +2631,7 @@ export function AdminBulkStudentImport({
         const validStudents: StudentMatch[] = [];
         const errors: string[] = [];
 
-        dataRows.forEach((r, idx) => {
+        dataEntries.forEach(({ row: r, rIdx }, idx) => {
           const excelRowNum = idx + 2;
           const cell = (cIdx: number) => (cIdx >= 0 ? String(r[cIdx] ?? "").trim() : "");
 
@@ -2590,7 +2641,8 @@ export function AdminBulkStudentImport({
           const rawYear = cell(colIdx.year);
           const batch = cell(colIdx.batch) || "2023–2027";
           const section = cell(colIdx.section).toUpperCase();
-          const institute = cell(colIdx.institution);
+          const rawInst = cell(colIdx.institution);
+          const institute = normalizeInstitutionName(rawInst);
           const accRaw = cell(colIdx.accommodation);
           const hostelName = cell(colIdx.hostelName);
           const roomNumber = cell(colIdx.roomNumber);
@@ -2599,7 +2651,7 @@ export function AdminBulkStudentImport({
           const vehicleNumber = cell(colIdx.vehicleNumber);
           const boardingPoint = cell(colIdx.boardingPoint);
           const routeNumber = cell(colIdx.routeNumber);
-          const photo = cell(colIdx.photo);
+          const photo = cell(colIdx.photo) || embeddedRowPhotos[String(rIdx)] || "";
 
           const rowErrs: string[] = [];
 
@@ -2625,8 +2677,15 @@ export function AdminBulkStudentImport({
           if (!section || !/^[A-Z0-9]{1,4}$/.test(section)) {
             rowErrs.push("missing/invalid Section");
           }
-          if (!institute || institute.length < 3) {
+          if (!rawInst || rawInst.length < 3) {
             rowErrs.push("missing Institution");
+          } else if (
+            !CANONICAL_INSTITUTIONS.some(ci => ci.toLowerCase() === rawInst.toLowerCase()) &&
+            !/srm|trp|tsrm|mchrc|institution|easwari/i.test(rawInst)
+          ) {
+            rowErrs.push(
+              `invalid Institution ('${rawInst}', allowed: ${CANONICAL_INSTITUTIONS.join(", ")})`,
+            );
           }
 
           const accLower = accRaw.toLowerCase();
@@ -2732,35 +2791,27 @@ export function AdminBulkStudentImport({
     if (file) processUploadedFile(file);
   };
 
-  const handleStartImport = () => {
-    if (parsedRows.length === 0) return;
+  const handleStartImport = async () => {
+    if (parsedRows.length === 0 || training) return;
     setTraining(true);
-    setTrainProgress(15);
+    setUploadError("");
+    setTrainProgress(20);
 
-    const interval = setInterval(() => {
-      setTrainProgress(prev => {
-        if (prev >= 90) {
-          clearInterval(interval);
-          return 95;
-        }
-        return prev + 25;
-      });
-    }, 400);
+    const interval = window.setInterval(() => {
+      setTrainProgress(prev => (prev >= 88 ? 88 : prev + 12));
+    }, 350);
 
-    setTimeout(() => {
-      clearInterval(interval);
-      setTrainProgress(100);
-
+    try {
       const { timestamp: timeStr, dateTime: isoDateTime } = nowLocalAuditTimestamps();
 
       const auditLog: AuditLogItem = {
         id: `AUD-BULK-${Date.now()}`,
         timestamp: timeStr,
         dateTime: isoDateTime,
-        editedBy: "Avery Williams",
+        editedBy: "A. Balaji",
         editorRole: "Super admin",
         action: "Bulk Students Imported",
-        institution: "All Campus Institutions",
+        institution: parsedRows.length === 1 ? parsedRows[0].institute : "All Institutions",
         block: "All Blocks",
         actionDetails: `Imported ${parsedRows.length} students via '${fileName || "spreadsheet"}'`,
         comments: importComment.trim() || `Bulk spreadsheet import (${fileName || "students.xlsx"}) and biometric face enrollment.`,
@@ -2771,14 +2822,42 @@ export function AdminBulkStudentImport({
         })),
       };
 
-      onBulkImport(parsedRows, auditLog);
+      const res = await onBulkImport(parsedRows, auditLog);
+      window.clearInterval(interval);
+      setTrainProgress(100);
+
+      const errList = (res?.errors || []).map(e => `${e.register_number}${e.name ? ` (${e.name})` : ""}: ${e.error}`);
+      const trainedCount = res?.trained_count ?? parsedRows.length;
+      const failedCount = res?.failed_count ?? 0;
+
+      if (res && trainedCount === 0 && failedCount > 0) {
+        setTraining(false);
+        setRowErrors(errList);
+        setUploadError(`Face model training failed for all ${failedCount} student(s). Fix the photo URLs or images below and retry.`);
+        return;
+      }
+
+      setImportStats({
+        created: res?.created_count ?? trainedCount,
+        updated: res?.updated_count ?? 0,
+        trained: trainedCount,
+        failed: failedCount,
+        errors: errList,
+      });
       setTraining(false);
       setImportDone(true);
       setImportComment("");
-    }, 2000);
+    } catch (err: any) {
+      window.clearInterval(interval);
+      setTraining(false);
+      setTrainProgress(0);
+      setUploadError(err?.message || "Bulk student import and face model training failed.");
+    }
   };
 
   if (importDone) {
+    const trainedCount = importStats?.trained ?? parsedRows.length;
+    const failedCount = importStats?.failed ?? 0;
     return (
       <div className="page-content cso-web-page">
         <section className="cso-web-toolbar-card">
@@ -2794,15 +2873,25 @@ export function AdminBulkStudentImport({
               <UserCheck size={38} />
             </div>
             <div className="status green">DATABASE UPDATED &amp; MODEL TRAINED</div>
-            <h1 style={{ marginTop: "12px" }}>{parsedRows.length} Students Created</h1>
-            <p>All student records and biometric face embeddings are now active.</p>
+            <h1 style={{ marginTop: "12px" }}>{trainedCount} Students Enrolled &amp; Trained</h1>
+            <p>All student records and YuNet/SFace biometric embeddings are stored and ready for live scan matching.</p>
 
             <section className="success-receipt" style={{ textAlign: "left" }}>
               <div><span>Spreadsheet</span><strong>{fileName}</strong></div>
-              <div><span>Total Enrolled</span><strong>{parsedRows.length} students</strong></div>
-              <div><span>AI Face Model</span><strong>YuNet / SFace Enrolled</strong></div>
+              <div><span>Created / Updated</span><strong>{(importStats?.created ?? 0)} created · {(importStats?.updated ?? 0)} updated</strong></div>
+              <div><span>Face Model Trained</span><strong>{trainedCount} student{trainedCount === 1 ? "" : "s"} (YuNet / SFace)</strong></div>
+              {failedCount > 0 && <div><span>Skipped / Failed</span><strong style={{ color: "#dc2626" }}>{failedCount}</strong></div>}
               <div><span>Audit Log</span><strong>Recorded</strong></div>
             </section>
+
+            {importStats && importStats.errors.length > 0 && (
+              <div style={{ marginTop: "12px", padding: "10px 12px", background: "#fffbeb", border: "1px solid #fde68a", color: "#92400e", borderRadius: "10px", fontSize: "12px", textAlign: "left" }}>
+                <strong>Rows skipped during training:</strong>
+                <ul style={{ margin: "6px 0 0", paddingLeft: "18px" }}>
+                  {importStats.errors.map((e, i) => <li key={i}>{e}</li>)}
+                </ul>
+              </div>
+            )}
 
             <div className="editor-actions" style={{ marginTop: "16px", justifyContent: "center" }}>
               <button
@@ -3054,7 +3143,7 @@ export function AuditLogsTable({
 }) {
   const [query, setQuery] = useState("");
   const [actionFilter, setActionFilter] = useState("All Actions");
-  const [institutionFilter, setInstitutionFilter] = useState(scope === "institution" ? "SRM GROUP OF INSTITUTIONS TRICHY" : "All institutions");
+  const [institutionFilter, setInstitutionFilter] = useState(scope === "institution" ? DEFAULT_INSTITUTION : "All institutions");
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
   const [visibleColumns, setVisibleColumns] = useState<Record<HideableAuditColumn, boolean>>(() => {
     try {
@@ -3100,10 +3189,7 @@ export function AuditLogsTable({
     );
   };
 
-  const isManagersInstitutionLog = (inst: string) => {
-    const lower = (inst || "").trim().toLowerCase();
-    return lower.includes("trichy") || lower === "institution b" || lower.startsWith("institution b ");
-  };
+  const isManagersInstitutionLog = (inst: string) => isManagerInstitution(inst);
 
   const ACTION_GROUPS: Record<string, string[]> = {
     "Student Updates": [
@@ -3137,13 +3223,12 @@ export function AuditLogsTable({
       actionFilter === "All Actions" ||
       log.action === actionFilter ||
       Boolean(ACTION_GROUPS[actionFilter]?.includes(log.action));
+    const normLogInst = normalizeInstitutionName(log.institution);
     const matchInst =
       scope === "institution"
         ? isManagersInstitutionLog(log.institution)
         : institutionFilter === "All institutions" ||
-          (institutionFilter === "Institution B"
-            ? isManagersInstitutionLog(log.institution)
-            : log.institution.toLowerCase().includes(institutionFilter.toLowerCase()));
+          normLogInst === institutionFilter;
     return matchQuery && matchAction && matchInst;
   });
 
@@ -3189,12 +3274,9 @@ export function AuditLogsTable({
               onChange={e => setInstitutionFilter(e.target.value)}
             >
               <option>All institutions</option>
-              <option>SRM GROUP OF INSTITUTIONS TRICHY</option>
-              <option>Institution A</option>
-              <option>Institution B</option>
-              <option>Institution C</option>
-              <option>Institution D</option>
-              <option>Easwari Engineering College</option>
+              {CANONICAL_INSTITUTIONS.map(inst => (
+                <option key={inst} value={inst}>{inst}</option>
+              ))}
             </select>
           </div>
 
@@ -3670,27 +3752,19 @@ export function AdminSecuritiesDirectory({ go }: { go: (screen: Screen) => void 
   const [query, setQuery] = useState("");
 
   const guards = [
-    { name: "Arun Kumar", id: "GRD-B-0017", institution: "Institution B", gate: "Main Gate", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 43210" },
-    { name: "Kavya Rao", id: "GRD-B-0031", institution: "Institution B", gate: "Block A", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 43318" },
-    { name: "Joseph Mathew", id: "GRD-B-0038", institution: "Institution B", gate: "Block B", shift: "Night (22:00 - 06:00)", status: "Off Duty", phone: "+91 98765 43399" },
-    { name: "G. Selvam", id: "GRD-B-0001", institution: "SRM GROUP OF INSTITUTIONS TRICHY", gate: "Main Gate", shift: "General (08:00 - 17:00)", status: "On Duty", phone: "+91 98765 40011" },
-    { name: "R. Murali", id: "GRD-A-0012", institution: "Institution A", gate: "North Gate", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 41012" },
-    { name: "S. Venkatesan", id: "GRD-C-0022", institution: "Institution C", gate: "East Gate", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 42022" },
-    { name: "T. Rajan", id: "GRD-D-0044", institution: "Institution D", gate: "South Gate", shift: "Afternoon (14:00 - 22:00)", status: "On Duty", phone: "+91 98765 44044" },
-    { name: "P. Karthikeyan", id: "GRD-EEC-01", institution: "Easwari Engineering College", gate: "EEC Main Gate", shift: "General (08:00 - 17:00)", status: "On Duty", phone: "+91 98765 45001" },
+    { name: "Arun Kumar", id: "GRD-B-0017", institution: "SRM Institute of Science and Technology", gate: "Main Gate", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 43210" },
+    { name: "Kavya Rao", id: "GRD-B-0031", institution: "SRM Institute of Science and Technology", gate: "Block A", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 43318" },
+    { name: "Joseph Mathew", id: "GRD-B-0038", institution: "SRM Institute of Science and Technology", gate: "Block B", shift: "Night (22:00 - 06:00)", status: "Off Duty", phone: "+91 98765 43399" },
+    { name: "G. Selvam", id: "SG-101", institution: "SRM Institute of Science and Technology", gate: "Main Gate", shift: "General (08:00 - 17:00)", status: "On Duty", phone: "+91 98765 40011" },
+    { name: "P. Karthikeyan", id: "GRD-TRP-01", institution: "SRM TRP Engineering College", gate: "TRP Main Gate", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 45001" },
+    { name: "S. Venkatesan", id: "GRD-TRP-02", institution: "SRM TRP Engineering College", gate: "Engineering Block", shift: "Afternoon (14:00 - 22:00)", status: "On Duty", phone: "+91 98765 42022" },
+    { name: "T. Rajan", id: "GRD-MCH-01", institution: "TSRMMCHRC", gate: "Gate 2 Hospital Entrance", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 44044" },
   ];
 
-  const blocksByInst: Record<string, string[]> = {
-    "Institution B": ["Main Gate", "Block A", "Block B", "Library Block", "Bharathi Hostel"],
-    "SRM GROUP OF INSTITUTIONS TRICHY": ["Main Gate", "Block A", "Block B", "Bharathi Hostel"],
-    "Institution A": ["North Gate", "Academic Block", "Science Block", "Auditorium"],
-    "Institution C": ["East Gate", "Engineering Block", "Admin Block", "Hostel Gate"],
-    "Institution D": ["South Gate", "Commerce Block", "Research Block", "Sports Block"],
-    "Easwari Engineering College": ["EEC Main Gate", "Mechanical Block", "EEC Library", "Cauvery Hostel"],
-  };
+  const blocksByInst: Record<string, string[]> = INSTITUTION_BLOCKS;
 
   const availableBlocks = institution === "All institutions"
-    ? ["All blocks", "Main Gate", "Block A", "Block B", "North Gate", "East Gate", "South Gate", "EEC Main Gate"]
+    ? ["All blocks", ...Array.from(new Set(Object.values(blocksByInst).flat()))]
     : ["All blocks", ...(blocksByInst[institution] || ["Main Gate"])];
 
   const filtered = guards.filter(g => {
@@ -3735,12 +3809,9 @@ export function AdminSecuritiesDirectory({ go }: { go: (screen: Screen) => void 
                 }}
               >
                 <option>All institutions</option>
-                <option>SRM GROUP OF INSTITUTIONS TRICHY</option>
-                <option>Institution B</option>
-                <option>Institution A</option>
-                <option>Institution C</option>
-                <option>Institution D</option>
-                <option>Easwari Engineering College</option>
+                {CANONICAL_INSTITUTIONS.map(inst => (
+                  <option key={inst} value={inst}>{inst}</option>
+                ))}
               </select>
             </div>
             <div className="field">

@@ -171,3 +171,29 @@ class StudentAccommodationOut(BaseModel):
     class Config:
         from_attributes = True
 
+
+class StudentBulkImportItem(StudentBase):
+    institution: Optional[str] = None
+    section: Optional[str] = None
+
+
+class StudentBulkImportRequest(BaseModel):
+    records: List[StudentBulkImportItem]
+    upsert_existing: bool = True
+    updated_by: Optional[str] = None
+
+
+class StudentBulkImportError(BaseModel):
+    register_number: str
+    name: Optional[str] = None
+    error: str
+
+
+class StudentBulkImportResponse(BaseModel):
+    created_count: int
+    updated_count: int
+    trained_count: int
+    failed_count: int
+    enrolled_students: List[StudentOut]
+    errors: List[StudentBulkImportError]
+

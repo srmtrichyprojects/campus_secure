@@ -1,13 +1,17 @@
 import base64
+import io
 import json
 import os
 import re
 import sys
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from typing import Any, List, Optional, Tuple
 
 import cv2
 import numpy as np
+from PIL import Image, ImageOps
 from sqlalchemy.orm import Session
 
 # Ensure repository root is importable for ai/ modules
@@ -39,10 +43,53 @@ def _resolve_repo_path(*parts: str) -> str:
     return os.path.abspath(os.path.join(_REPO_ROOT, *parts))
 
 
+def _decode_image_bytes(img_bytes: bytes) -> Optional[np.ndarray]:
+    if not img_bytes:
+        return None
+    try:
+        # Use PIL first when available so EXIF orientation (e.g. phone photos) is corrected cleanly
+        with Image.open(io.BytesIO(img_bytes)) as pil_img:
+            pil_img = ImageOps.exif_transpose(pil_img)
+            if pil_img.mode in ("RGBA", "LA", "P"):
+                pil_img = pil_img.convert("RGB")
+            elif pil_img.mode != "RGB":
+                pil_img = pil_img.convert("RGB")
+            rgb = np.array(pil_img)
+            return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    except Exception:
+        pass
+    try:
+        nparr = np.frombuffer(img_bytes, np.uint8)
+        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        return img
+    except Exception:
+        return None
+
+
+def _rewrite_remote_image_url(url: str) -> str:
+    """Convert common share links (e.g. Google Drive view links) to direct downloadable URLs."""
+    raw = url.strip()
+    drive_match = re.search(r"drive\.google\.com/file/d/([^/?#]+)", raw, re.IGNORECASE)
+    if drive_match:
+        file_id = drive_match.group(1)
+        return f"https://drive.google.com/uc?export=download&id={file_id}"
+    parsed = urllib.parse.urlparse(raw)
+    if "drive.google.com" in parsed.netloc.lower() and parsed.path in ("/open", "/uc"):
+        qs = urllib.parse.parse_qs(parsed.query)
+        file_id = (qs.get("id") or [None])[0]
+        if file_id:
+            return f"https://drive.google.com/uc?export=download&id={file_id}"
+    return raw
+
+
 def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
     """
-    Decode a student's photo from a base64 data URI, raw base64 string,
-    or local /faces/... / /media/... static path into a BGR OpenCV image.
+    Decode a student's photo from:
+      - http(s):// remote URLs (including Google Drive share links)
+      - /faces/... or /media/... static paths
+      - bare filenames or relative paths under public/faces/ or uploads/
+      - data:image/... base64 URIs or raw base64 payloads
+    into an EXIF-corrected BGR OpenCV image.
     """
     if not photo_str or not isinstance(photo_str, str):
         return None
@@ -50,32 +97,77 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
     if not raw:
         return None
 
-    # Local public/faces/... or /media/... relative asset paths
+    # 1. Remote HTTP(S) image URLs (from bulk spreadsheet Photo URL column)
+    if raw.lower().startswith(("http://", "https://")):
+        fetch_url = _rewrite_remote_image_url(raw)
+        try:
+            req = urllib.request.Request(
+                fetch_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CampusSecure/1.0",
+                    "Accept": "image/*,*/*;q=0.8",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                img_bytes = resp.read(15 * 1024 * 1024 + 1)
+                if len(img_bytes) > 15 * 1024 * 1024:
+                    return None
+                return _decode_image_bytes(img_bytes)
+        except Exception as exc:
+            print(f"[FaceEnrollment] Failed downloading remote photo '{raw}': {exc}")
+            return None
+
+    # 2. Local /faces/... or /media/... relative asset paths
     if raw.startswith("/faces/"):
         rel = raw.lstrip("/")
         local_path = _resolve_repo_path("public", rel)
         if os.path.exists(local_path):
-            return cv2.imread(local_path)
+            with open(local_path, "rb") as f:
+                return _decode_image_bytes(f.read())
         return None
 
     if raw.startswith("/media/"):
         rel = raw[len("/media/"):].lstrip("/")
         local_path = os.path.join(settings.LOCAL_STORAGE_DIR, rel)
         if os.path.exists(local_path):
-            return cv2.imread(local_path)
+            with open(local_path, "rb") as f:
+                return _decode_image_bytes(f.read())
         return None
 
-    # Data URL or raw base64 image
-    if raw.startswith("data:") or "," in raw[:64]:
+    # 3. Data URL or raw base64 image
+    if raw.startswith("data:"):
         if "," not in raw:
             return None
-        raw = raw.split(",", 1)[1]
+        b64_part = raw.split(",", 1)[1]
+        try:
+            return _decode_image_bytes(base64.b64decode(b64_part))
+        except Exception:
+            return None
 
+    # 4. Relative path or filename from spreadsheet (e.g. "sur_crop.jpg" or "photos/ananya.jpg")
+    if not re.match(r"^[A-Za-z0-9+/=\s]{64,}$", raw):
+        base_name = os.path.basename(raw.replace("\\", "/"))
+        candidates = [
+            _resolve_repo_path("public", raw.lstrip("/")),
+            _resolve_repo_path("public", "faces", raw.lstrip("/")),
+            _resolve_repo_path("public", "faces", base_name),
+            _resolve_repo_path("public", "faces", "enrolled", base_name),
+            _resolve_repo_path("public", "faces", "student_details", base_name),
+            os.path.join(settings.LOCAL_STORAGE_DIR, raw.lstrip("/")),
+            os.path.join(settings.LOCAL_STORAGE_DIR, "student_photos", base_name),
+        ]
+        for cand in candidates:
+            if os.path.isfile(cand):
+                try:
+                    with open(cand, "rb") as f:
+                        return _decode_image_bytes(f.read())
+                except Exception:
+                    continue
+
+    # 5. Raw base64 fallback
     try:
-        img_bytes = base64.b64decode(raw)
-        nparr = np.frombuffer(img_bytes, np.uint8)
-        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-        return img
+        img_bytes = base64.b64decode(raw, validate=True)
+        return _decode_image_bytes(img_bytes)
     except Exception:
         return None
 
@@ -88,6 +180,15 @@ def _extract_primary_face_embedding(
     if img is None or img.size == 0:
         return None
     faces = detector.detect_faces(img)
+    work = img
+    if not faces:
+        # Tightly cropped passport/ID headshots sometimes have ears/forehead right at edges; pad 25% border and retry
+        ih, iw = img.shape[:2]
+        pad_y, pad_x = max(24, ih // 4), max(24, iw // 4)
+        padded = cv2.copyMakeBorder(img, pad_y, pad_y, pad_x, pad_x, cv2.BORDER_REPLICATE)
+        faces = detector.detect_faces(padded)
+        if faces:
+            work = padded
     if not faces:
         return None
     sig_faces = [f for f in faces if f["box"][2] >= 30 and f["box"][3] >= 30]
@@ -96,7 +197,7 @@ def _extract_primary_face_embedding(
     primary = candidates[0]
     if len(primary.get("landmarks", [])) < 2:
         return None
-    vec = embedder.extract_embedding(img, primary)
+    vec = embedder.extract_embedding(work, primary)
     return vec.tolist() if hasattr(vec, "tolist") else list(vec)
 
 

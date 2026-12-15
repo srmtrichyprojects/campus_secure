@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
 from app.core.database import get_db
+from app.core.institutions import normalize_institution_name
 from app.models.manager_request import ManagerRequest
 from app.models.notification import Notification
 from app.models.audit_log import AuditLog
@@ -68,7 +69,7 @@ def create_manager_request(
     time_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
     manager_name = (data.manager_name or "Priya Raman").strip()
-    institution = (data.institution or "SRM GROUP OF INSTITUTIONS TRICHY").strip()
+    institution = normalize_institution_name(data.institution)
     manager_username = (data.manager_username or "manager").strip()
 
     new_request = ManagerRequest(
@@ -431,7 +432,7 @@ def get_request_audit_logs(
             "editedBy": log.actor_username if log.actor_username != "system" else "System",
             "editorRole": log.actor_role,
             "action": log.action,
-            "institution": d.get("institution") or "SRM GROUP OF INSTITUTIONS TRICHY",
+            "institution": normalize_institution_name(d.get("institution")),
             "actionDetails": d.get("action_details") or f"Action {log.action} on {req_id}",
             "comments": d.get("comments") or "",
         })

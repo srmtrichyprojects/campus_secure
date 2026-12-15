@@ -76,7 +76,7 @@ def ensure_accommodation_columns():
 
                 guard_cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(security_guards)").fetchall()}
                 for col_name, col_type in [
-                    ("institution", "VARCHAR(150) DEFAULT 'Institution B'"),
+                    ("institution", "VARCHAR(150) DEFAULT 'SRM Institute of Science and Technology'"),
                     ("is_active", "BOOLEAN DEFAULT 1"),
                 ]:
                     if guard_cols and col_name not in guard_cols:
@@ -84,7 +84,7 @@ def ensure_accommodation_columns():
 
                 sup_cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(supervisors)").fetchall()}
                 for col_name, col_type in [
-                    ("institution", "VARCHAR(150) DEFAULT 'Institution B'"),
+                    ("institution", "VARCHAR(150) DEFAULT 'SRM Institute of Science and Technology'"),
                     ("is_active", "BOOLEAN DEFAULT 1"),
                 ]:
                     if sup_cols and col_name not in sup_cols:
@@ -165,24 +165,55 @@ ensure_accommodation_columns()
 def seed_default_users_if_empty():
     try:
         from app.core.database import SessionLocal
+        from app.core.institutions import CANONICAL_INSTITUTIONS, normalize_institution_name
         from app.models.institution import Institution
+        from app.models.guard import SecurityGuard, Supervisor
         from app.models.user import User
         from app.core.security import get_password_hash
 
         with SessionLocal() as db:
-            inst = db.query(Institution).filter(
-                (Institution.short_code == "SRMTRICHY") | (Institution.short_code == "TSRMMCHRC")
-            ).first()
-            if not inst:
-                inst = Institution(
-                    name="SRM GROUP OF INSTITUTIONS TRICHY",
-                    short_code="SRMTRICHY",
-                    campus_code="SRM-TRICHY-01",
-                    address="SRM Nagar, Irungalur, Tiruchirappalli, Tamil Nadu 621105",
-                )
-                db.add(inst)
+            # Ensure exact 3 canonical institutions exist
+            inst_by_id = {}
+            for spec in CANONICAL_INSTITUTIONS:
+                row = db.query(Institution).filter(Institution.id == spec["id"]).first()
+                if not row:
+                    row = Institution(
+                        id=spec["id"],
+                        name=spec["name"],
+                        short_code=spec["short_code"],
+                        campus_code=spec["campus_code"],
+                        address=spec["address"],
+                        is_active=True,
+                    )
+                    db.add(row)
+                else:
+                    row.name = spec["name"]
+                    row.short_code = spec["short_code"]
+                    row.campus_code = spec["campus_code"]
+                    row.address = spec["address"]
+                    row.is_active = True
+                inst_by_id[int(spec["id"])] = row
+            db.commit()
+
+            inst = db.query(Institution).filter(Institution.id == 1).first()
+
+            # Remove any stale extra institutions beyond the 3 canonical ones
+            extra_insts = db.query(Institution).filter(Institution.id.notin_([1, 2, 3])).all()
+            if extra_insts:
+                for ex in extra_insts:
+                    db.delete(ex)
                 db.commit()
-                db.refresh(inst)
+
+            # Normalize guard & supervisor institution names cleanly
+            for g in db.query(SecurityGuard).all():
+                norm_g = normalize_institution_name(g.institution)
+                if g.institution != norm_g:
+                    g.institution = norm_g
+            for s in db.query(Supervisor).all():
+                norm_s = normalize_institution_name(s.institution)
+                if s.institution != norm_s:
+                    s.institution = norm_s
+            db.commit()
 
             existing_users = {u.username.lower(): u for u in db.query(User).all()}
             demo_users = [
@@ -261,7 +292,7 @@ app = FastAPI(
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
     docs_url=f"{settings.API_V1_STR}/docs",
     redoc_url=f"{settings.API_V1_STR}/redoc",
-    description="Campus Security Mobile Application Backend API - SRM GROUP OF INSTITUTIONS TRICHY",
+    description="Campus Security Mobile Application Backend API - SRM Institute of Science and Technology, SRM TRP Engineering College & TSRMMCHRC",
     version="1.0.0",
 )
 
@@ -296,6 +327,6 @@ def health_check():
 def root_endpoint():
     return {
         "message": "Welcome to Campus Secure API",
-        "institution": "SRM GROUP OF INSTITUTIONS TRICHY",
+        "institution": "SRM Institute of Science and Technology",
         "documentation": f"{settings.API_V1_STR}/docs",
     }

@@ -25,6 +25,7 @@ from app.api.deps import get_current_user_optional
 from app.models.user import User
 
 from app.core.config import settings
+from app.core.institutions import get_institution_name_by_id
 from ai.detector import FaceDetector
 from ai.embedder import FaceEmbedder
 from ai.matcher import FaceMatcher
@@ -211,6 +212,8 @@ def verify_face_endpoint(
                     department=target_obj.department,
                     year_roman=getattr(target_obj, "year_roman", None),
                     batch=getattr(target_obj, "batch", None),
+                    institution_id=getattr(target_obj, "institution_id", None),
+                    institution_name=get_institution_name_by_id(getattr(target_obj, "institution_id", None)),
                     residence_type=_norm_residence_label(getattr(target_obj, "residence_type", None)),
                     hostel_name=getattr(target_obj, "hostel_name", None),
                     room_number=getattr(target_obj, "room_number", None),
@@ -472,6 +475,8 @@ def verify_face_endpoint(
             "department": s.department,
             "year_roman": s.year_roman,
             "batch": s.batch,
+            "institution_id": s.institution_id,
+            "institution_name": get_institution_name_by_id(s.institution_id),
             "residence_type": _norm_residence_label(s.residence_type),
             "hostel_name": s.hostel_name,
             "room_number": s.room_number,
@@ -496,6 +501,8 @@ def verify_face_endpoint(
             "initials": None,
             "department": st.department,
             "designation": st.designation,
+            "institution_id": st.institution_id,
+            "institution_name": get_institution_name_by_id(st.institution_id),
             "photo_url": st.photo_url,
             "embeddings": embs,
             "embedding": embs[0] if embs else None,
@@ -582,6 +589,8 @@ def verify_face_endpoint(
                     department=best_candidate["department"],
                     year_roman=best_candidate.get("year_roman"),
                     batch=best_candidate.get("batch"),
+                    institution_id=best_candidate.get("institution_id"),
+                    institution_name=best_candidate.get("institution_name"),
                     residence_type=best_candidate.get("residence_type"),
                     hostel_name=best_candidate.get("hostel_name"),
                     room_number=best_candidate.get("room_number"),
@@ -633,6 +642,8 @@ def verify_face_endpoint(
                 department=best_candidate["department"],
                 year_roman=best_candidate.get("year_roman"),
                 batch=best_candidate.get("batch"),
+                institution_id=best_candidate.get("institution_id"),
+                institution_name=best_candidate.get("institution_name"),
                 residence_type=best_candidate.get("residence_type"),
                 hostel_name=best_candidate.get("hostel_name"),
                 room_number=best_candidate.get("room_number"),
