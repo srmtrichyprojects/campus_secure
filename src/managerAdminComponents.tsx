@@ -412,7 +412,7 @@ export function ManualAddStudent({
           { field: "Batch", oldVal: "(New Record)", newVal: batch },
           { field: "Section", oldVal: "(New Record)", newVal: section },
           { field: "Accommodation", oldVal: "(New Record)", newVal: accommodationType },
-          ...(resolvedAddress ? [{ field: "Residential Address", oldVal: "(New Record)", newVal: resolvedAddress }] : []),
+          ...(resolvedAddress ? [{ field: "Location", oldVal: "(New Record)", newVal: resolvedAddress }] : []),
           ...(accommodationType === "Day Scholar" && transportationType === "Own Vehicle"
             ? [{ field: "Mode of Transport", oldVal: "(New Record)", newVal: "Own Vehicle" }]
             : accommodationType === "Day Scholar"
@@ -490,7 +490,7 @@ export function ManualAddStudent({
                 <>
                   <div><span>Transport</span><strong>Own Vehicle</strong></div>
                   {(createdStudent.residentialAddress || createdStudent.location) && (
-                    <div><span>Residential Address</span><strong>{createdStudent.residentialAddress || createdStudent.location}</strong></div>
+                    <div><span>Location</span><strong>{createdStudent.residentialAddress || createdStudent.location}</strong></div>
                   )}
                 </>
               )}
@@ -717,11 +717,11 @@ export function ManualAddStudent({
           )}
 
           <label className="field">
-            <span>Residential Address</span>
+            <span>Location</span>
             <input
               value={residentialLocation}
               onChange={e => setResidentialLocation(e.target.value)}
-              placeholder="e.g. No. 12, Thillai Nagar, Trichy"
+              placeholder="e.g. Thillai Nagar, Trichy"
             />
           </label>
 
@@ -2155,7 +2155,7 @@ export function AdminBulkStudentImport({
       "Hostel Name",
       "Room Number",
       "Mode of Transport",
-      "Residential Address",
+      "Location",
       "Boarding Point",
       "Route Number",
       "Photo URL",
@@ -2174,7 +2174,7 @@ export function AdminBulkStudentImport({
       ["Hostel Name", "Required if Hosteller", "e.g. Bharathi Hostel"],
       ["Room Number", "Required if Hosteller", "Numbers only, e.g. 310"],
       ["Mode of Transport", "Required if Day Scholar", "Own Vehicle or Transport"],
-      ["Residential Address", "Required (Both)", "Residential home address for both Hosteller and Day Scholar"],
+      ["Location", "Required if Day Scholar (Optional for Hosteller)", "e.g. Thillai Nagar, Trichy"],
       ["Boarding Point", "Required if Transport", "e.g. Trichy Central Junction"],
       ["Route Number", "Required if Transport", "e.g. Route M-14"],
       ["Photo URL", "Required", "Google Drive link or HTTPS image URL (https://...)"],
@@ -2516,8 +2516,8 @@ export function AdminBulkStudentImport({
             }
           }
 
-          if (!residentialAddress) {
-            rowErrs.push("missing Residential Address");
+          if (accommodationType === "Day Scholar" && !residentialAddress) {
+            rowErrs.push("missing Location");
           }
 
           const isValidPhoto =
@@ -3365,7 +3365,7 @@ export function AdminAccessSettings({
     hostelName: "Hostel Name",
     roomNumber: "Room Number",
     transportationType: "Mode of Transport",
-    location: "Residential Address",
+    location: "Location",
     boardingPoint: "Bus Boarding Point",
     routeNumber: "Bus Route Number",
   };
@@ -3380,7 +3380,7 @@ export function AdminAccessSettings({
     hostelName: "Hostel Name",
     roomNumber: "Room Number",
     transportationType: "Mode of Transport",
-    residentialLocation: "Residential Address",
+    residentialLocation: "Location",
     boardingPoint: "Bus Boarding Point",
     routeNumber: "Bus Route Number",
   };

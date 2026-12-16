@@ -4656,16 +4656,20 @@ function OfficerDetailView({
   allScans,
   onBack,
   webLayout = false,
+  hideAuthorized = false,
 }: {
   officer: WorklogEntry;
   allRows: WorklogEntry[];
   allScans: LogRecord[];
   onBack: () => void;
   webLayout?: boolean;
+  hideAuthorized?: boolean;
 }) {
   const { isTamil, tr } = useLanguage();
   const officerWorklogs = allRows.filter(item => item.name === officer.name);
-  const officerScans = allScans.filter(row => row.guard === officer.name);
+  const officerScans = allScans.filter(
+    row => row.guard === officer.name && (!hideAuthorized || row.accessCategory !== "Authorized"),
+  );
   const initials = officer.name.split(" ").map(part => part[0]).join("");
   const officerDeviceCount = officer.devices ?? (officer.exit === "—" ? 1 : 0);
 
@@ -4698,8 +4702,10 @@ function OfficerDetailView({
         <Status tone="green">{tr("Active", "செயலில்")}</Status>
       </section>
       <div className="officer-scan-stats">
-        <div><strong>{officerScans.length}</strong><span>{tr("Total scans performed", "மொத்த ஸ்கேன்கள்")}</span></div>
-        <div><strong>{officerScans.filter(row => row.accessCategory === "Authorized").length}</strong><span>{tr("Authorized detected", "அங்கீகரிக்கப்பட்டவை")}</span></div>
+        <div><strong>{officerScans.length}</strong><span>{tr(hideAuthorized ? "Incident records" : "Total scans performed", "மொத்த ஸ்கேன்கள்")}</span></div>
+        {!hideAuthorized && (
+          <div><strong>{officerScans.filter(row => row.accessCategory === "Authorized").length}</strong><span>{tr("Authorized detected", "அங்கீகரிக்கப்பட்டவை")}</span></div>
+        )}
         <div><strong>{officerScans.filter(row => row.accessCategory === "Unauthorized").length}</strong><span>{tr("Unauthorized detected", "அனுமதியற்றவை")}</span></div>
       </div>
       <section className="info-card officer-info">
@@ -4764,12 +4770,14 @@ function SecurityWorklogTable({
   scans,
   onSelectOfficer,
   showMisbehaviors = false,
+  hideAuthorized = false,
   scanSummaryByName,
 }: {
   rows: WorklogEntry[];
   scans: LogRecord[];
   onSelectOfficer: (name: string) => void;
   showMisbehaviors?: boolean;
+  hideAuthorized?: boolean;
   scanSummaryByName?: Record<string, { authorized: number; unauthorized: number; misbehaviors: number; scans: number }>;
 }) {
   const { isTamil, tr } = useLanguage();
@@ -4783,7 +4791,7 @@ function SecurityWorklogTable({
             <th>{tr("Designation", "பதவி")}</th>
             <th>{tr("Time used since login", "உள்நுழைந்ததிலிருந்து நேரம்")}</th>
             <th>{tr("Scans", "ஸ்கேன்கள்")}</th>
-            <th>{tr("Authorized", "அங்கீகரிக்கப்பட்டவை")}</th>
+            {!hideAuthorized && <th>{tr("Authorized", "அங்கீகரிக்கப்பட்டவை")}</th>}
             <th>{tr("Unauthorized", "அனுமதியற்றவை")}</th>
             {showMisbehaviors && <th>{tr("Misbehave", "தவறான நடத்தை")}</th>}
           </tr>
@@ -4791,13 +4799,15 @@ function SecurityWorklogTable({
         <tbody>
           {rows.map((item, index) => {
             const officerScans = scans.filter(row => row.guard === item.name);
-            const localAuth = officerScans.filter(row => row.accessCategory === "Authorized").length;
+            const localAuth = hideAuthorized ? 0 : officerScans.filter(row => row.accessCategory === "Authorized").length;
             const localUnauth = officerScans.filter(row => row.accessCategory === "Unauthorized").length;
             const dbStats = scanSummaryByName?.[item.name.trim().toLowerCase()];
-            const authorizedCount = showMisbehaviors && dbStats ? Math.max(localAuth, dbStats.authorized) : localAuth;
+            const authorizedCount = hideAuthorized ? 0 : (showMisbehaviors && dbStats ? Math.max(localAuth, dbStats.authorized) : localAuth);
             const unauthorizedCount = showMisbehaviors && dbStats ? Math.max(localUnauth, dbStats.unauthorized) : localUnauth;
             const misbehaviorCount = showMisbehaviors ? (dbStats?.misbehaviors ?? 0) : 0;
-            const scansCount = showMisbehaviors
+            const scansCount = hideAuthorized
+              ? unauthorizedCount + misbehaviorCount
+              : showMisbehaviors
               ? authorizedCount + unauthorizedCount + misbehaviorCount
               : officerScans.length;
             return (
@@ -4823,11 +4833,13 @@ function SecurityWorklogTable({
                   </div>
                 </td>
                 <td><strong>{scansCount}</strong></td>
-                <td>
-                  <span className="worklog-count authorized">
-                    {authorizedCount}
-                  </span>
-                </td>
+                {!hideAuthorized && (
+                  <td>
+                    <span className="worklog-count authorized">
+                      {authorizedCount}
+                    </span>
+                  </td>
+                )}
                 <td>
                   <span className="worklog-count unauthorized">
                     {unauthorizedCount}
@@ -11011,14 +11023,18 @@ function OversightHome({
 
   if (cso) {
     const csoScopedLogs = currentLogs.filter(
-      row => normalizeInstitutionName(row.institution || DEFAULT_INSTITUTION) === scopedInstitution,
+      row =>
+        normalizeInstitutionName(row.institution || DEFAULT_INSTITUTION) === scopedInstitution &&
+        row.accessCategory !== "Authorized",
     );
     const csoScopedAccessRows = Array.isArray(accessRows)
       ? accessRows.filter(item => {
           const inst =
             item?.institution_name ||
             (typeof item?.institution_id === "number" ? institutionNameFromId(item.institution_id) : undefined);
-          return !inst || normalizeInstitutionName(inst) === scopedInstitution;
+          const isUnauth =
+            item?.verification_status === "Unauthorized" || item?.review_status === "Unauthorised";
+          return isUnauth && (!inst || normalizeInstitutionName(inst) === scopedInstitution);
         })
       : accessRows;
     const csoScopedReports = reportsList.filter(rpt => {
@@ -11027,31 +11043,11 @@ function OversightHome({
         (typeof rpt?.institution_id === "number" ? institutionNameFromId(rpt.institution_id) : undefined);
       return !inst || normalizeInstitutionName(inst) === scopedInstitution;
     });
-    const csoAuthByKey = new Map<string, LogRecord>();
-    const csoAuthSource = [
-      ...(Array.isArray(csoScopedAccessRows) ? csoScopedAccessRows.map(mapBackendAccessLogToRecord) : []),
-      ...csoScopedLogs,
-    ];
-    csoAuthSource.forEach(row => {
-      if (
-        row.accessCategory !== "Visitors" &&
-        row.accessCategory !== "Unauthorized" &&
-        row.accessCategory !== "Misbehaviour" &&
-        !isRowUnauthorized(row, reviewFor(reviews, row))
-      ) {
-        const k = recordKey(row);
-        if (!csoAuthByKey.has(k)) csoAuthByKey.set(k, row);
-      }
-    });
-    const csoAuthorizedEntries = Array.from(csoAuthByKey.values()).sort((a, b) =>
-      b.dateTime.localeCompare(a.dateTime),
-    );
     return (
       <CsoOverviewDashboard
         reportsList={csoScopedReports}
         accessRows={csoScopedAccessRows}
         logs={csoScopedLogs}
-        authorizedLogs={csoAuthorizedEntries}
         reviews={reviews}
         loading={loadingStats}
         onOpenScan={() => go("scan")}
@@ -12441,7 +12437,11 @@ function Worklog({
   const totalMinutes = rows.reduce((total, item) => total + item.durationMinutes, 0);
 
   const scopedScans = csoScope
-    ? logs.filter(r => normalizeInstitutionName(r.institution || DEFAULT_INSTITUTION) === csoInstitution)
+    ? logs.filter(
+        r =>
+          normalizeInstitutionName(r.institution || DEFAULT_INSTITUTION) === csoInstitution &&
+          r.accessCategory !== "Authorized",
+      )
     : logs;
 
   const selectedOfficer = rows.find(item => item.name === selectedOfficerName);
@@ -12453,6 +12453,7 @@ function Worklog({
         allScans={scopedScans}
         onBack={() => setSelectedOfficerName(null)}
         webLayout={csoScope || scope === "admin"}
+        hideAuthorized={csoScope}
       />
     );
   }
@@ -12589,6 +12590,7 @@ function Worklog({
                 scans={scopedScans}
                 onSelectOfficer={name => setSelectedOfficerName(name)}
                 showMisbehaviors={csoScope || isAdminWebWorklog}
+                hideAuthorized={csoScope}
                 scanSummaryByName={csoScope || isAdminWebWorklog ? scanSummaryByName : undefined}
               />
             ) : (
