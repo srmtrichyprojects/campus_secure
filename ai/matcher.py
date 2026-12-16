@@ -2,13 +2,36 @@ import numpy as np
 from typing import List, Tuple, Optional, Dict, Any
 
 
+def calibrate_sface_similarity(raw_cos: float) -> float:
+    """
+    Calibrates raw SFace cosine similarity into a normalized [0.0, 1.0] score
+    aligned with the 75% (verification) and 85% (direct authorization) thresholds:
+      - <= 0.45  -> 0.00..0.68  (unrelated / impostor faces, strictly < 75%)
+      - 0.45..0.49 -> 0.68..0.74 (low confidence, < 75%)
+      - 0.49..0.58 -> 0.75..0.849 (borderline genuine, 75% to < 85% verification)
+      - >= 0.58 -> 0.85..1.00  (high-confidence genuine match, >= 85% authorised)
+    """
+    c = float(raw_cos)
+    if c <= 0.0:
+        return 0.0
+    if c <= 0.45:
+        return round((c / 0.45) * 0.68, 4)
+    if c < 0.49:
+        return round(0.68 + ((c - 0.45) / 0.04) * 0.06, 4)
+    if c < 0.58:
+        return round(0.75 + ((c - 0.49) / 0.09) * 0.099, 4)
+    return round(min(1.0, 0.85 + ((min(1.0, c) - 0.58) / 0.42) * 0.15), 4)
+
+
 class FaceMatcher:
-    def __init__(self, match_threshold: float = 0.65, uncertain_threshold: float = 0.50):
+    def __init__(self, match_threshold: float = 0.85, uncertain_threshold: float = 0.75):
         self.match_threshold = match_threshold
         self.uncertain_threshold = uncertain_threshold
 
     @staticmethod
     def cosine_similarity(v1: np.ndarray, v2: np.ndarray) -> float:
+        if v1 is None or v2 is None or v1.shape != v2.shape or v1.size == 0:
+            return 0.0
         norm1 = np.linalg.norm(v1)
         norm2 = np.linalg.norm(v2)
         if norm1 == 0 or norm2 == 0:

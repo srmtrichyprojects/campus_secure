@@ -9,6 +9,8 @@ class UserBase(BaseModel):
     full_name: str
     role: str
     phone: Optional[str] = None
+    department: Optional[str] = None
+    notes: Optional[str] = None
     is_active: bool = True
     institution_id: Optional[int] = None
 
@@ -21,6 +23,8 @@ class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
     full_name: Optional[str] = None
     phone: Optional[str] = None
+    department: Optional[str] = None
+    notes: Optional[str] = None
     role: Optional[str] = None
     is_active: Optional[bool] = None
     institution_id: Optional[int] = None

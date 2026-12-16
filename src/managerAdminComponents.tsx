@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useMemo, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import * as XLSX from "xlsx";
 import { API_BASE_URL } from "./apiConfig";
+import { getStoredSession } from "./authSession";
 import { saveOrShareBlob } from "./mobileDownloads";
 import { ensureCameraPermission } from "./cameraPermissions";
 import { getPhotoDeviationClass } from "./photoTheme";
@@ -9,9 +10,11 @@ import {
   CANONICAL_INSTITUTIONS,
   DEFAULT_INSTITUTION,
   INSTITUTION_BLOCKS,
+  institutionIdFromName,
   institutionNameFromId,
   isManagerInstitution,
   normalizeInstitutionName,
+  type CampusLocationItem,
 } from "./institutions";
 import {
   AlertTriangle,
@@ -43,6 +46,7 @@ import {
   Search,
   Send,
   Shield,
+  Trash2,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
@@ -81,7 +85,10 @@ export type AuditLogItem = {
     | "Request Viewed by Admin"
     | "Admin Reply Sent"
     | "Notification Delivered"
-    | "Action Report Submitted";
+    | "Action Report Submitted"
+    | "Location Created"
+    | "Location Updated"
+    | "Location Deleted";
   institution: string;
   block?: string;
   actionDetails: string;
@@ -158,220 +165,7 @@ export const DEFAULT_MANAGER_EDIT_PERMISSIONS: ManagerEditPermissions = {
   routeNumber: true,
 };
 
-export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [
-  {
-    id: "AUD-INIT-001",
-    timestamp: "2026-12-14 09:15:22",
-    dateTime: "2026-12-14T09:15:22",
-    editedBy: "Priya Raman",
-    editorRole: "Institute Manager",
-    action: "Student Added",
-    institution: "SRM Institute of Science and Technology",
-    block: "Main Gate",
-    actionDetails: "Added Karthik R (23IT1042) · Class IT-II-C",
-    comments: "Manual intake enrollment verified with ID proof and live photo.",
-    changes: [
-      { field: "Name", oldVal: "(New Record)", newVal: "Karthik R" },
-      { field: "Register Number", oldVal: "(New Record)", newVal: "23IT1042" },
-      { field: "Class", oldVal: "(New Record)", newVal: "IT-II-C" },
-      { field: "Department", oldVal: "(New Record)", newVal: "Information Technology" },
-      { field: "Mode of Transport", oldVal: "(New Record)", newVal: "Own Vehicle" },
-      { field: "Location", oldVal: "(New Record)", newVal: "Thillai Nagar, Trichy" },
-    ],
-  },
-  {
-    id: "AUD-INIT-002",
-    timestamp: "2026-12-13 10:30:10",
-    dateTime: "2026-12-13T10:30:10",
-    editedBy: "Priya Raman",
-    editorRole: "Institute Manager",
-    action: "Student Details Updated",
-    institution: "SRM Institute of Science and Technology",
-    block: "Bharathi Hostel",
-    actionDetails: "Updated Room Number (B-202 → B-204) for Sur (23MED0412)",
-    comments: "Student approved for Bharathi Hostel room transfer request.",
-    changes: [
-      { field: "Room Number", oldVal: "B-202", newVal: "B-204" },
-      { field: "Local Address", oldVal: "(empty)", newVal: "Bharathi Hostel, SRM Nagar, Irungalur, Trichy" },
-    ],
-  },
-  {
-    id: "AUD-INIT-005",
-    timestamp: "2026-12-13 15:40:00",
-    dateTime: "2026-12-13T15:40:00",
-    editedBy: "Dr. R. Karthik",
-    editorRole: "Student Welfare",
-    action: "Accommodation Updated",
-    institution: "SRM Institute of Science and Technology",
-    block: "Transport Office",
-    actionDetails: "Updated bus route (Route M-10 → Route M-14) for Mon (23AHS0185)",
-    comments: "Updated boarding point to Trichy Central Junction.",
-    changes: [
-      { field: "Route Number", oldVal: "Route M-10", newVal: "Route M-14" },
-      { field: "Boarding Point", oldVal: "Junction", newVal: "Trichy Central Junction" },
-    ],
-  },
-  {
-    id: "AUD-INIT-006",
-    timestamp: "2026-12-12 11:25:00",
-    dateTime: "2026-12-12T11:25:00",
-    editedBy: "Dr. M. Senthil",
-    editorRole: "Institute Manager",
-    action: "Request Sent to Admin",
-    institution: "SRM Institute of Science and Technology",
-    block: "Admin Portal",
-    requestId: "REQ-2026-0001",
-    actionDetails: "Submitted Access / Permission Request for permanent address edits",
-    comments: "Requested permanent address edit access for hostel verification drive.",
-  },
-  {
-    id: "AUD-INIT-007",
-    timestamp: "2026-12-12 12:15:40",
-    dateTime: "2026-12-12T12:15:40",
-    editedBy: "Avery Williams",
-    editorRole: "Super admin",
-    action: "Request Viewed by Admin",
-    institution: "SRM Institute of Science and Technology",
-    block: "Admin Portal",
-    requestId: "REQ-2026-0001",
-    actionDetails: "Reviewed Manager request REQ-2026-0001 from Dr. M. Senthil",
-    comments: "Verified scope against SRM Institute of Science and Technology manager permissions.",
-  },
-  {
-    id: "AUD-INIT-008",
-    timestamp: "2026-12-12 13:05:12",
-    dateTime: "2026-12-12T13:05:12",
-    editedBy: "Avery Williams",
-    editorRole: "Super admin",
-    action: "Admin Reply Sent",
-    institution: "SRM Institute of Science and Technology",
-    block: "Admin Portal",
-    requestId: "REQ-2026-0001",
-    actionDetails: "Replied & approved permanent address edit access for REQ-2026-0001",
-    comments: "Approved. Permanent address field edit access enabled for Institute Manager.",
-  },
-  {
-    id: "AUD-INIT-009",
-    timestamp: "2026-12-11 16:10:00",
-    dateTime: "2026-12-11T16:10:00",
-    editedBy: "Col. R. Sundaram",
-    editorRole: "CSO",
-    action: "Action Report Submitted",
-    institution: "SRM Institute of Science and Technology",
-    block: "Block A",
-    actionDetails: "Action taken on Misbehaviour report RPT-2026-1003 (Ananya Krishnan)",
-    comments: "Conducted counseling session and informed Department HOD.",
-    changes: [
-      { field: "Report Status", oldVal: "ESCALATED TO CSO", newVal: "ACTION TAKEN" },
-    ],
-  },
-  {
-    id: "AUD-INIT-010",
-    timestamp: "2026-12-11 09:45:00",
-    dateTime: "2026-12-11T09:45:00",
-    editedBy: "Col. R. Sundaram",
-    editorRole: "CSO",
-    action: "Security Assignment Updated",
-    institution: "SRM Institute of Science and Technology",
-    block: "Gate 2 Hospital Entrance",
-    actionDetails: "Assigned P. Murugan (SG-102) to Morning Shift at Gate 2",
-    comments: "Updated shift roster for outpatient rush hours.",
-    changes: [
-      { field: "Assigned Gate", oldVal: "Main Gate", newVal: "Gate 2 Hospital Entrance" },
-      { field: "Shift", oldVal: "General Shift", newVal: "Morning Shift (08:00 AM - 04:00 PM)" },
-    ],
-  },
-  {
-    id: "AUD-INIT-011",
-    timestamp: "2026-12-10 14:20:00",
-    dateTime: "2026-12-10T14:20:00",
-    editedBy: "Avery Williams",
-    editorRole: "Super admin",
-    action: "User Created",
-    institution: "SRM Institute of Science and Technology",
-    block: "Visitor Desk",
-    actionDetails: "Provisioned Access Supervisor account for P. Anitha (ACS-B-0024)",
-    comments: "Created portal credentials for visitor pass management.",
-  },
-  {
-    id: "AUD-INIT-012",
-    timestamp: "2026-12-10 15:05:00",
-    dateTime: "2026-12-10T15:05:00",
-    editedBy: "Avery Williams",
-    editorRole: "Super admin",
-    action: "User Details Updated",
-    institution: "SRM Institute of Science and Technology",
-    block: "Kaveri Hostel",
-    actionDetails: "Updated contact phone for Dr. K. Raman (WRD-B-0019)",
-    comments: "Synced hostel warden emergency contact number.",
-    changes: [
-      { field: "Phone", oldVal: "+91 98765 40500", newVal: "+91 98765 40544" },
-    ],
-  },
-  {
-    id: "AUD-INIT-013",
-    timestamp: "2026-12-09 17:30:00",
-    dateTime: "2026-12-09T17:30:00",
-    editedBy: "Avery Williams",
-    editorRole: "Super admin",
-    action: "User Status Changed",
-    institution: "SRM Institute of Science and Technology",
-    block: "Student Welfare",
-    actionDetails: "Changed status for Dr. Kavitha Rao (WEL-B-0003) to Inactive",
-    comments: "Temporary leave handover to Dr. R. Karthik.",
-    changes: [
-      { field: "Status", oldVal: "Active", newVal: "Inactive" },
-    ],
-  },
-  {
-    id: "AUD-INIT-014",
-    timestamp: "2026-12-09 11:00:00",
-    dateTime: "2026-12-09T11:00:00",
-    editedBy: "Avery Williams",
-    editorRole: "Super admin",
-    action: "Settings Modified",
-    institution: "SRM Institute of Science and Technology",
-    block: "Main Gate",
-    actionDetails: "Updated entry log field visibility for campus portals",
-    comments: "Enabled Department and Accommodation columns for oversight reports.",
-  },
-  {
-    id: "AUD-INIT-015",
-    timestamp: "2026-12-08 10:15:00",
-    dateTime: "2026-12-08T10:15:00",
-    editedBy: "M. Rajesh",
-    editorRole: "Campus Supervisor",
-    action: "Notification Delivered",
-    institution: "SRM Institute of Science and Technology",
-    block: "Main Gate",
-    actionDetails: "Dispatched Misbehaviour alert notification for RPT-2026-1002",
-    comments: "Notified CSO and Institute Manager portals.",
-  },
-  {
-    id: "AUD-INIT-003",
-    timestamp: "2026-12-07 14:20:00",
-    dateTime: "2026-12-07T14:20:00",
-    editedBy: "Avery Williams",
-    editorRole: "Super admin",
-    action: "Bulk Students Imported",
-    institution: "All campus institutions",
-    block: "All Blocks",
-    actionDetails: "Imported 12 students via CampusSecure_Batch_2026.xlsx",
-    comments: "Semester batch admission sheet uploaded by central admissions team.",
-  },
-  {
-    id: "AUD-INIT-004",
-    timestamp: "2026-12-06 16:45:18",
-    dateTime: "2026-12-06T16:45:18",
-    editedBy: "Avery Williams",
-    editorRole: "Super admin",
-    action: "Access Permissions Updated",
-    institution: "SRM Institute of Science and Technology",
-    block: "Main Gate",
-    actionDetails: "Modified edit permissions for Institute Manager portal",
-    comments: "Locked academic name and register edits to Super admin-only review.",
-  },
-];
+export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [];
 
 // Helper: dynamic class code formatter
 export function computeClassCode(dept: string, yr: string, sec: string, reg?: string): string {
@@ -436,13 +230,13 @@ export function ManualAddStudent({
   const [section, setSection] = useState("C");
   const [institute, setInstitute] = useState<string>(DEFAULT_INSTITUTION);
   const [accommodationType, setAccommodationType] = useState<"Day Scholar" | "Hosteller">("Day Scholar");
-  const [hostelName, setHostelName] = useState("Bharathi Hostel");
-  const [roomNumber, setRoomNumber] = useState("B-204");
+  const [hostelName, setHostelName] = useState("");
+  const [roomNumber, setRoomNumber] = useState("");
   const [transportationType, setTransportationType] = useState<"Own Vehicle" | "College Bus">("Own Vehicle");
-  const [residentialLocation, setResidentialLocation] = useState("Thillai Nagar, Trichy");
-  const [vehicleNumber, setVehicleNumber] = useState("TN-45-AZ-9988");
-  const [boardingPoint, setBoardingPoint] = useState("Trichy Central Junction");
-  const [routeNumber, setRouteNumber] = useState("Route M-14");
+  const [residentialLocation, setResidentialLocation] = useState("");
+  const [vehicleNumber, setVehicleNumber] = useState("");
+  const [boardingPoint, setBoardingPoint] = useState("");
+  const [routeNumber, setRouteNumber] = useState("");
   const [localAddress, setLocalAddress] = useState("");
   const [permanentAddress, setPermanentAddress] = useState("");
   const [sameAsLocalAddress, setSameAsLocalAddress] = useState(false);
@@ -542,7 +336,7 @@ export function ManualAddStudent({
       return;
     }
 
-    const finalPhoto = photoUrl || "/faces/student_details/22ECE1001_crop.jpg";
+    const finalPhoto = photoUrl || undefined;
     setTraining(true);
     setTrainingStep(1);
 
@@ -3750,16 +3544,49 @@ export function AdminSecuritiesDirectory({ go }: { go: (screen: Screen) => void 
   const [institution, setInstitution] = useState("All institutions");
   const [block, setBlock] = useState("All blocks");
   const [query, setQuery] = useState("");
+  const [guards, setGuards] = useState<
+    Array<{
+      name: string;
+      id: string;
+      institution: string;
+      gate: string;
+      shift: string;
+      status: string;
+      phone: string;
+    }>
+  >([]);
 
-  const guards = [
-    { name: "Arun Kumar", id: "GRD-B-0017", institution: "SRM Institute of Science and Technology", gate: "Main Gate", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 43210" },
-    { name: "Kavya Rao", id: "GRD-B-0031", institution: "SRM Institute of Science and Technology", gate: "Block A", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 43318" },
-    { name: "Joseph Mathew", id: "GRD-B-0038", institution: "SRM Institute of Science and Technology", gate: "Block B", shift: "Night (22:00 - 06:00)", status: "Off Duty", phone: "+91 98765 43399" },
-    { name: "G. Selvam", id: "SG-101", institution: "SRM Institute of Science and Technology", gate: "Main Gate", shift: "General (08:00 - 17:00)", status: "On Duty", phone: "+91 98765 40011" },
-    { name: "P. Karthikeyan", id: "GRD-TRP-01", institution: "SRM TRP Engineering College", gate: "TRP Main Gate", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 45001" },
-    { name: "S. Venkatesan", id: "GRD-TRP-02", institution: "SRM TRP Engineering College", gate: "Engineering Block", shift: "Afternoon (14:00 - 22:00)", status: "On Duty", phone: "+91 98765 42022" },
-    { name: "T. Rajan", id: "GRD-MCH-01", institution: "TSRMMCHRC", gate: "Gate 2 Hospital Entrance", shift: "Morning (06:00 - 14:00)", status: "On Duty", phone: "+91 98765 44044" },
-  ];
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = localStorage.getItem("campus_token") || "";
+        const res = await fetch(`${API_BASE_URL}/api/v1/guards/`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (!active || !res.ok) return;
+        const rows = await res.json();
+        if (Array.isArray(rows)) {
+          setGuards(
+            rows.map((g: any) => ({
+              name: String(g.name || "Security Officer"),
+              id: String(g.guard_code || `SG-${g.id}`),
+              institution: normalizeInstitutionName(g.institution || DEFAULT_INSTITUTION),
+              gate: String(g.current_gate || "Main Gate"),
+              shift: g.shift_start && g.shift_end ? `${g.shift_name || "Shift"} (${g.shift_start} - ${g.shift_end})` : String(g.shift_name || "General Shift"),
+              status: g.status || (g.is_active === false ? "Off Duty" : "On Duty"),
+              phone: String(g.phone || ""),
+            })),
+          );
+        }
+      } catch {
+        // leave empty when backend is offline
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const blocksByInst: Record<string, string[]> = INSTITUTION_BLOCKS;
 
@@ -3851,5 +3678,441 @@ export function AdminSecuritiesDirectory({ go }: { go: (screen: Screen) => void 
         </div>
       </div>
     </>
+  );
+}
+
+export function AdminLocationsDirectory({
+  onLocationsChanged,
+  onAddAuditLog,
+}: {
+  go?: (screen: string) => void;
+  onLocationsChanged?: (locations: CampusLocationItem[]) => void;
+  onAddAuditLog?: (log: AuditLogItem) => void;
+}) {
+  const [locations, setLocations] = useState<CampusLocationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [instFilter, setInstFilter] = useState<string>("All Institutions");
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newInstitution, setNewInstitution] = useState<string>(CANONICAL_INSTITUTIONS[0]);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [editingLoc, setEditingLoc] = useState<CampusLocationItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editInstitution, setEditInstitution] = useState<string>(CANONICAL_INSTITUTIONS[0]);
+  const [editActive, setEditActive] = useState(true);
+
+  const loadLocations = async () => {
+    setLoading(true);
+    try {
+      const session = await getStoredSession().catch(() => null);
+      const token = session?.token || localStorage.getItem("campus_token") || "";
+      const res = await fetch(`${API_BASE_URL}/api/v1/locations/?active_only=false`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const rows = Array.isArray(data) ? data : [];
+        setLocations(rows);
+        onLocationsChanged?.(rows.filter((r: CampusLocationItem) => r.is_active));
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadLocations();
+  }, []);
+
+  const handleCreate = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleanName = newName.trim();
+    if (!cleanName) {
+      setErrorMsg("Please enter a block or location name.");
+      return;
+    }
+    setSubmitting(true);
+    setErrorMsg("");
+    try {
+      const session = await getStoredSession().catch(() => null);
+      const token = session?.token || localStorage.getItem("campus_token") || "";
+      const instId = institutionIdFromName(newInstitution);
+      const res = await fetch(`${API_BASE_URL}/api/v1/locations/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          name: cleanName,
+          category: "Campus Block",
+          institution_id: instId,
+          is_active: true,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setErrorMsg(body?.detail || `Failed to create location (${res.status}).`);
+        return;
+      }
+      const created: CampusLocationItem = await res.json();
+      setNewName("");
+      setShowCreate(false);
+      await loadLocations();
+      if (onAddAuditLog) {
+        const { timestamp, dateTime } = nowLocalAuditTimestamps();
+        onAddAuditLog({
+          id: `AUD-LOC-ADD-${Date.now()}`,
+          timestamp,
+          dateTime,
+          editedBy: session?.fullName || "A. Balaji",
+          editorRole: "Super admin",
+          action: "Location Created",
+          institution: created.institution_name,
+          block: created.name,
+          actionDetails: `Added block/location "${created.name}" for ${created.institution_name}`,
+          comments: "Assigned block/location to institution via Admin portal.",
+        });
+      }
+    } catch {
+      setErrorMsg("Unable to reach server while saving block/location.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSaveEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingLoc) return;
+    const cleanName = editName.trim();
+    if (!cleanName) {
+      setErrorMsg("Block/Location name cannot be empty.");
+      return;
+    }
+    setSubmitting(true);
+    setErrorMsg("");
+    try {
+      const session = await getStoredSession().catch(() => null);
+      const token = session?.token || localStorage.getItem("campus_token") || "";
+      const res = await fetch(`${API_BASE_URL}/api/v1/locations/${editingLoc.id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          name: cleanName,
+          institution_id: institutionIdFromName(editInstitution),
+          is_active: editActive,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setErrorMsg(body?.detail || `Failed to update location (${res.status}).`);
+        return;
+      }
+      setEditingLoc(null);
+      await loadLocations();
+    } catch {
+      setErrorMsg("Unable to update block/location.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async (loc: CampusLocationItem) => {
+    try {
+      const session = await getStoredSession().catch(() => null);
+      const token = session?.token || localStorage.getItem("campus_token") || "";
+      const res = await fetch(`${API_BASE_URL}/api/v1/locations/${loc.id}`, {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.ok) {
+        await loadLocations();
+      }
+    } catch {}
+  };
+
+  const filtered = locations.filter(loc => {
+    const matchesInst =
+      instFilter === "All Institutions" ||
+      normalizeInstitutionName(loc.institution_name) === instFilter;
+    const q = query.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      `${loc.name} ${loc.institution_name}`.toLowerCase().includes(q);
+    return matchesInst && matchesQuery;
+  });
+
+  const hasActiveFilters =
+    Boolean(query.trim()) ||
+    instFilter !== "All Institutions";
+
+  const resetFilters = () => {
+    setQuery("");
+    setInstFilter("All Institutions");
+  };
+
+  return (
+    <div className="page-content cso-web-page">
+      <div className="cso-kpi-grid four admin-locations-kpi-grid" aria-label="Blocks and Locations summary">
+        <button
+          type="button"
+          className={`cso-kpi-card blue admin-locations-kpi-btn ${instFilter === "All Institutions" ? "selected" : ""}`}
+          onClick={() => setInstFilter("All Institutions")}
+        >
+          <span className="cso-kpi-label">Total Blocks / Locations</span>
+          <strong>{locations.length}</strong>
+          <small>Across all 3 institutions</small>
+        </button>
+        {CANONICAL_INSTITUTIONS.map(inst => {
+          const cnt = locations.filter(l => normalizeInstitutionName(l.institution_name) === inst).length;
+          return (
+            <button
+              type="button"
+              key={inst}
+              className={`cso-kpi-card admin-locations-kpi-btn ${instFilter === inst ? "selected" : ""}`}
+              onClick={() => setInstFilter(prev => (prev === inst ? "All Institutions" : inst))}
+            >
+              <span className="cso-kpi-label">{inst}</span>
+              <strong>{cnt}</strong>
+              <small>Assigned blocks &amp; gates</small>
+            </button>
+          );
+        })}
+      </div>
+
+      <section className="cso-web-filter-card admin-locations-filter-card">
+        <div className="admin-locations-toolbar">
+          <div className="cso-inline-search admin-locations-search">
+            <Search size={15} />
+            <input
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder="Search block, gate, or institution..."
+            />
+            {query && (
+              <button type="button" className="cso-inline-clear-btn" onClick={() => setQuery("")} aria-label="Clear search">
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <select
+            className="cso-toolbar-select admin-locations-select"
+            value={instFilter}
+            onChange={e => setInstFilter(e.target.value)}
+            aria-label="Filter by institution"
+          >
+            <option value="All Institutions">All 3 Institutions</option>
+            {CANONICAL_INSTITUTIONS.map(inst => (
+              <option key={inst} value={inst}>{inst}</option>
+            ))}
+          </select>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              className="cso-bulk-toggle-btn manager-filter-btn"
+              onClick={resetFilters}
+            >
+              <RefreshCw size={14} />
+              Reset
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="cso-primary-toolbar-btn"
+            onClick={() => {
+              setErrorMsg("");
+              setEditingLoc(null);
+              if (!showCreate && instFilter !== "All Institutions") {
+                setNewInstitution(instFilter);
+              }
+              setShowCreate(prev => !prev);
+            }}
+          >
+            {showCreate ? <X size={15} /> : <Plus size={15} />}
+            {showCreate ? "Close Form" : "Add Block / Location"}
+          </button>
+        </div>
+      </section>
+
+      {showCreate && (
+        <form className="admin-locations-form-card" onSubmit={handleCreate}>
+          <div className="admin-locations-form-head">
+            <div>
+              <h3>Add New Block / Location</h3>
+              <p>Select the institution this block, gate, hostel, or entry point belongs to.</p>
+            </div>
+            <button type="button" className="icon-btn" onClick={() => setShowCreate(false)} aria-label="Close create form">
+              <X size={17} />
+            </button>
+          </div>
+          <div className="admin-locations-form-grid">
+            <label className="field">
+              <span>Institution <b>*</b></span>
+              <select
+                required
+                value={newInstitution}
+                onChange={e => setNewInstitution(e.target.value)}
+              >
+                {CANONICAL_INSTITUTIONS.map(inst => (
+                  <option key={inst} value={inst}>{inst}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Block / Location Name <b>*</b></span>
+              <input
+                required
+                value={newName}
+                onChange={e => setNewName(e.target.value)}
+                placeholder="e.g. Main Gate, Block A, Bharathi Hostel"
+              />
+            </label>
+          </div>
+          {errorMsg && <div className="login-error" style={{ marginTop: "10px" }}><AlertTriangle size={14} />{errorMsg}</div>}
+          <div className="admin-locations-form-actions">
+            <button type="button" className="cso-bulk-toggle-btn" onClick={() => setShowCreate(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="cso-primary-toolbar-btn" disabled={submitting}>
+              <Check size={15} />
+              {submitting ? "Saving..." : "Save Block / Location"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {editingLoc && (
+        <form className="admin-locations-form-card" onSubmit={handleSaveEdit}>
+            <div className="admin-locations-form-head">
+            <div>
+              <h3>Edit Block / Location</h3>
+              <p>Update institution assignment or availability status.</p>
+            </div>
+            <button type="button" className="icon-btn" onClick={() => setEditingLoc(null)} aria-label="Close edit form">
+              <X size={17} />
+            </button>
+          </div>
+          <div className="admin-locations-form-grid edit">
+            <label className="field">
+              <span>Institution <b>*</b></span>
+              <select required value={editInstitution} onChange={e => setEditInstitution(e.target.value)}>
+                {CANONICAL_INSTITUTIONS.map(inst => (
+                  <option key={inst} value={inst}>{inst}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Block / Location Name <b>*</b></span>
+              <input required value={editName} onChange={e => setEditName(e.target.value)} />
+            </label>
+            <label className="field">
+              <span>Status</span>
+              <select value={editActive ? "active" : "inactive"} onChange={e => setEditActive(e.target.value === "active")}>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </label>
+          </div>
+          {errorMsg && <div className="login-error" style={{ marginTop: "10px" }}><AlertTriangle size={14} />{errorMsg}</div>}
+          <div className="admin-locations-form-actions">
+            <button type="button" className="cso-bulk-toggle-btn" onClick={() => setEditingLoc(null)}>
+              Cancel
+            </button>
+            <button type="submit" className="cso-primary-toolbar-btn" disabled={submitting}>
+              <Check size={15} />
+              {submitting ? "Updating..." : "Update"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {loading ? (
+        <div className="empty-state"><strong>Loading campus blocks &amp; locations...</strong></div>
+      ) : filtered.length === 0 ? (
+        <div className="empty-state">
+          <MapPin size={26} />
+          <strong>{hasActiveFilters ? "No matching blocks or locations" : "No blocks or locations added yet"}</strong>
+          <span>
+            {hasActiveFilters
+              ? "Try clearing or adjusting your search and institution filters."
+              : 'Click "Add Block / Location" above to create blocks, gates, hostels, or hospital points per institution.'}
+          </span>
+        </div>
+      ) : (
+        <div className="cso-web-table-card">
+          <div className="manager-entries-meta-strip">
+            <span>
+              <strong>{filtered.length}</strong> {filtered.length === 1 ? "block / location" : "blocks / locations"}
+            </span>
+          </div>
+          <div className="cso-directory-table-wrap">
+            <table className="cso-directory-table admin-locations-table">
+              <thead>
+                <tr>
+                  <th style={{ width: "64px", textAlign: "center" }}>S.No</th>
+                  <th>Block / Location</th>
+                  <th>Institution</th>
+                  <th>Status</th>
+                  <th className="cso-action-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((loc, idx) => (
+                  <tr key={loc.id}>
+                    <td style={{ textAlign: "center", fontWeight: 700, color: "#64748b" }}>{idx + 1}</td>
+                    <td><strong>{loc.name}</strong></td>
+                    <td><span className="admin-role-pill">{loc.institution_name}</span></td>
+                    <td>
+                      <span className={`status ${loc.is_active ? "green" : "red"}`}>
+                        {loc.is_active ? "Active" : "Inactive"}
+                      </span>
+                    </td>
+                    <td className="cso-action-col">
+                      <div className="cso-row-actions">
+                        <button
+                          type="button"
+                          className="cso-bulk-toggle-btn"
+                          style={{ height: "32px", padding: "0 10px" }}
+                          onClick={() => {
+                            setErrorMsg("");
+                            setShowCreate(false);
+                            setEditingLoc(loc);
+                            setEditName(loc.name);
+                            setEditInstitution(normalizeInstitutionName(loc.institution_name));
+                            setEditActive(loc.is_active);
+                          }}
+                          title="Edit location"
+                          aria-label={`Edit ${loc.name}`}
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="cso-bulk-toggle-btn"
+                          style={{ height: "32px", padding: "0 10px", color: "#dc2626" }}
+                          onClick={() => handleDelete(loc)}
+                          title="Delete location"
+                          aria-label={`Delete ${loc.name}`}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

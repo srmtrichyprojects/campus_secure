@@ -21,9 +21,11 @@ if _REPO_ROOT not in sys.path:
 
 from ai.detector import FaceDetector
 from ai.embedder import FaceEmbedder
+from ai.matcher import FaceMatcher
 from app.core.config import settings
 from app.models.biometric import BiometricTemplate
 from app.models.student import Student
+from app.services.media_utils import persist_captured_photo
 
 _detector: Optional[FaceDetector] = None
 _embedder: Optional[FaceEmbedder] = None
@@ -176,6 +178,7 @@ def _extract_primary_face_embedding(
     img: np.ndarray,
     detector: FaceDetector,
     embedder: FaceEmbedder,
+    strict_quality: bool = False,
 ) -> Optional[List[float]]:
     if img is None or img.size == 0:
         return None
@@ -193,10 +196,17 @@ def _extract_primary_face_embedding(
         return None
     sig_faces = [f for f in faces if f["box"][2] >= 30 and f["box"][3] >= 30]
     candidates = sig_faces if sig_faces else faces
+    if strict_quality and len(candidates) > 1:
+        raise ValueError("Multiple faces detected in the student photo. Please provide a single-person photo.")
     candidates.sort(key=lambda f: f["box"][2] * f["box"][3], reverse=True)
     primary = candidates[0]
     if len(primary.get("landmarks", [])) < 2:
         return None
+    aligned = detector.align_face(work, primary)
+    gray = cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY)
+    blur_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    if strict_quality and blur_var < 20.0:
+        raise ValueError("Student photo is too blurry for reliable face enrollment. Please upload a clearer photo.")
     vec = embedder.extract_embedding(work, primary)
     return vec.tolist() if hasattr(vec, "tolist") else list(vec)
 
@@ -223,7 +233,7 @@ def extract_enrollment_embeddings(
         scale = 1280.0 / max(h, w)
         work_img = cv2.resize(image_bgr, (int(w * scale), int(h * scale)))
 
-    primary_emb = _extract_primary_face_embedding(work_img, detector, embedder)
+    primary_emb = _extract_primary_face_embedding(work_img, detector, embedder, strict_quality=strict)
     if primary_emb is None:
         if strict:
             raise ValueError(
@@ -234,7 +244,7 @@ def extract_enrollment_embeddings(
     embeddings: List[List[float]] = [primary_emb]
 
     flipped_img = cv2.flip(work_img, 1)
-    flipped_emb = _extract_primary_face_embedding(flipped_img, detector, embedder)
+    flipped_emb = _extract_primary_face_embedding(flipped_img, detector, embedder, strict_quality=False)
     if flipped_emb is not None:
         embeddings.append(flipped_emb)
 
@@ -242,19 +252,18 @@ def extract_enrollment_embeddings(
 
 
 def save_enrolled_photo_file(register_number: str, image_bgr: np.ndarray) -> str:
-    """Save an enrolled student's photo cleanly on disk and return its public /faces URL."""
+    """Save an enrolled student's photo cleanly on disk (or compact data URI on Vercel)."""
     safe_reg = re.sub(r"[^A-Za-z0-9_-]+", "_", register_number.strip().upper()) or "student"
     filename = f"{safe_reg}.jpg"
-
-    upload_path = os.path.join(settings.LOCAL_STORAGE_DIR, "student_photos", filename)
-    public_path = _resolve_repo_path("public", "faces", "enrolled", filename)
-
-    os.makedirs(os.path.dirname(upload_path), exist_ok=True)
-    os.makedirs(os.path.dirname(public_path), exist_ok=True)
-
-    cv2.imwrite(upload_path, image_bgr)
-    cv2.imwrite(public_path, image_bgr)
-    return f"/faces/enrolled/{filename}"
+    return (
+        persist_captured_photo(
+            image_bgr=image_bgr,
+            upload_subdir="student_photos",
+            public_subdir="enrolled",
+            filename=filename,
+        )
+        or f"/faces/enrolled/{filename}"
+    )
 
 
 def _sync_enrolled_embeddings_json(
@@ -335,7 +344,116 @@ def enroll_student_biometrics(
         )
 
     _sync_enrolled_embeddings_json(reg_clean, student.name, embeddings)
+    print(
+        f"[FaceEnrollment] Enrolled {len(embeddings)} embedding(s) for register_number={reg_clean}, "
+        f"name={student.name}, photo_url={student.photo_url}"
+    )
     return True
+
+
+def _parse_raw_embeddings(raw_data: Any) -> List[List[float]]:
+    if not raw_data:
+        return []
+    try:
+        data = json.loads(raw_data) if isinstance(raw_data, str) else raw_data
+        if isinstance(data, list) and data:
+            if isinstance(data[0], (int, float)):
+                return [[float(x) for x in data]]
+            if isinstance(data[0], list):
+                return [[float(x) for x in row] for row in data if isinstance(row, list) and row]
+    except Exception:
+        pass
+    return []
+
+
+def append_verified_face_embedding(
+    db: Session,
+    target_obj: Any,
+    is_student: bool,
+    probe_img: np.ndarray,
+    reg_clean: str,
+) -> Tuple[bool, Optional[str]]:
+    """
+    Safely adds a verified camera face embedding for a member confirmed via Register No.
+    Preserves existing photo_url and existing embeddings; rejects blurry or mismatched faces.
+    """
+    detector, embedder = _get_models()
+    faces = detector.detect_faces(probe_img)
+    sig_faces = [f for f in faces if f["box"][2] >= 40 and f["box"][3] >= 40]
+    if len(sig_faces) != 1:
+        print(f"[FaceEnrollment] Skipped extra reference for {reg_clean}: detected {len(sig_faces)} significant face(s).")
+        return False, getattr(target_obj, "photo_url", None)
+
+    primary_face = sig_faces[0]
+    if len(primary_face.get("landmarks", [])) < 2:
+        return False, getattr(target_obj, "photo_url", None)
+
+    aligned = detector.align_face(probe_img, primary_face)
+    gray = cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY)
+    blur_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    if blur_var < 35.0:
+        print(f"[FaceEnrollment] Skipped blurry reference for {reg_clean} (blur_var={blur_var:.1f}).")
+        return False, getattr(target_obj, "photo_url", None)
+
+    new_embedding = embedder.extract_embedding(probe_img, primary_face)
+    new_emb_list = new_embedding.tolist() if hasattr(new_embedding, "tolist") else [float(x) for x in new_embedding]
+
+    bt = db.query(BiometricTemplate).filter(BiometricTemplate.person_identifier == reg_clean).first()
+    existing_embs = _parse_raw_embeddings(getattr(target_obj, "face_embedding", None))
+    if not existing_embs and bt:
+        existing_embs = _parse_raw_embeddings(bt.embedding_data)
+
+    if existing_embs:
+        sims = [FaceMatcher.cosine_similarity(np.array(new_emb_list, dtype=np.float32), np.array(e, dtype=np.float32)) for e in existing_embs]
+        max_sim = max(sims)
+        if max_sim < 0.36:
+            print(f"[FaceEnrollment] Rejected reference append for {reg_clean}: raw cosine {max_sim:.3f} does not match existing enrolled face.")
+            return False, getattr(target_obj, "photo_url", None)
+        if max_sim >= 0.985:
+            print(f"[FaceEnrollment] Skipped duplicate reference for {reg_clean} (raw cosine {max_sim:.3f}).")
+            return False, getattr(target_obj, "photo_url", None)
+
+    # Preserve existing primary enrolled photo_url; only populate if missing
+    saved_photo_url = getattr(target_obj, "photo_url", None)
+    if not saved_photo_url:
+        ts_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        filename = f"{reg_clean}_{ts_str}.jpg"
+        saved_photo_url = persist_captured_photo(
+            image_bgr=probe_img,
+            upload_subdir="captured_faces",
+            public_subdir="captured",
+            filename=filename,
+        )
+        if saved_photo_url:
+            target_obj.photo_url = saved_photo_url
+
+    # Cap total stored embeddings at 6 (preserving the first 2 original enrolled embeddings)
+    updated_embs = list(existing_embs)
+    if len(updated_embs) >= 6:
+        updated_embs = updated_embs[:2] + updated_embs[-(6 - 3):]
+    updated_embs.append(new_emb_list)
+
+    serialized = json.dumps(updated_embs)
+    target_obj.face_embedding = serialized
+    if bt:
+        bt.embedding_data = serialized
+        bt.enrolled_at = datetime.now(timezone.utc)
+        bt.is_active = True
+    else:
+        db.add(
+            BiometricTemplate(
+                person_type="student" if is_student else "staff",
+                person_identifier=reg_clean,
+                embedding_data=serialized,
+                model_version="sface-yunet-v1",
+                is_active=True,
+            )
+        )
+
+    _sync_enrolled_embeddings_json(reg_clean, getattr(target_obj, "name", ""), updated_embs)
+    db.commit()
+    print(f"[FaceEnrollment] Added verified face reference for {reg_clean} (total_embeddings={len(updated_embs)}).")
+    return True, saved_photo_url
 
 
 def backfill_missing_student_embeddings(db: Session) -> int:

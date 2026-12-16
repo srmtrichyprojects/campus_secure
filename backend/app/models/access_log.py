@@ -27,7 +27,7 @@ class AccessLog(Base):
     review_status = Column(String(50), nullable=False, default="Verified", index=True)  # Pending Verification, Verified, Unauthorised, Revoked
     review_actions = Column(JSON, nullable=False, default=list)  # List of {type, actor, actorNumber, timestamp, reason}
     flag_reason = Column(Text, nullable=True)
-    snapshot_url = Column(String(500), nullable=True)
+    snapshot_url = Column(Text, nullable=True)
     proof_photo = Column(Text, nullable=True)
     voice_note = Column(Text, nullable=True)
 

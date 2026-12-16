@@ -20,23 +20,53 @@ from app.models.staff import Staff
 from app.models.access_log import AccessLog
 from app.models.biometric import BiometricTemplate
 from app.services.access_log_service import log_access_event
+from app.services.media_utils import persist_captured_photo
 from app.schemas.access_log import AccessLogCreate
 from app.api.deps import get_current_user_optional
 from app.models.user import User
 
 from app.core.config import settings
 from app.core.institutions import get_institution_name_by_id
+from app.services.face_enrollment_service import append_verified_face_embedding
 from ai.detector import FaceDetector
 from ai.embedder import FaceEmbedder
-from ai.matcher import FaceMatcher
+from ai.matcher import FaceMatcher, calibrate_sface_similarity
 from ai.liveness import LivenessEvaluator
 
 router = APIRouter(prefix="/ai", tags=["AI & Biometrics"])
 
 detector = FaceDetector(model_path=settings.FACE_DETECTION_MODEL_PATH)
 embedder = FaceEmbedder(model_path=settings.FACE_RECOGNITION_MODEL_PATH)
-matcher = FaceMatcher(match_threshold=settings.FACE_MATCH_THRESHOLD, uncertain_threshold=0.50)
+matcher = FaceMatcher(match_threshold=settings.FACE_MATCH_THRESHOLD, uncertain_threshold=0.75)
 liveness_evaluator = LivenessEvaluator()
+
+
+def _compute_similarity_pct(score: float) -> int:
+    return int(round(max(0.0, float(score)) * 100))
+
+
+def _build_matched_person(candidate: Dict[str, Any], score: float) -> MatchedPerson:
+    return MatchedPerson(
+        person_type=candidate["type"],
+        identifier=candidate["identifier"],
+        name=candidate["name"],
+        initials=candidate.get("initials"),
+        department=candidate["department"],
+        year_roman=candidate.get("year_roman"),
+        batch=candidate.get("batch"),
+        institution_id=candidate.get("institution_id"),
+        institution_name=candidate.get("institution_name"),
+        residence_type=candidate.get("residence_type"),
+        hostel_name=candidate.get("hostel_name"),
+        room_number=candidate.get("room_number"),
+        transportation_type=candidate.get("transportation_type"),
+        bus_route=candidate.get("bus_route"),
+        bus_boarding_point=candidate.get("bus_boarding_point"),
+        vehicle_number=candidate.get("vehicle_number"),
+        designation=candidate.get("designation"),
+        photo_url=candidate.get("photo_url"),
+        similarity_score=score,
+    )
 
 
 def _norm_residence_label(raw: Optional[str]) -> Optional[str]:
@@ -70,20 +100,12 @@ def _save_scan_snapshot(image_base64: Optional[str] = None, probe_img: Optional[
             if probe_img is None:
                 probe_img = decode_base64_image(raw)
         if probe_img is not None and getattr(probe_img, "size", 0) > 0:
-            ts_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-            rand_hex = uuid.uuid4().hex[:6]
-            filename = f"intruder_{ts_str}_{rand_hex}.jpg"
-            upload_path = os.path.abspath(
-                os.path.join(os.path.dirname(__file__), f"../../../../uploads/intruders/{filename}")
+            return persist_captured_photo(
+                image_bgr=probe_img,
+                upload_subdir="intruders",
+                public_subdir="captured",
+                prefix="intruder",
             )
-            public_path = os.path.abspath(
-                os.path.join(os.path.dirname(__file__), f"../../../../public/faces/captured/{filename}")
-            )
-            os.makedirs(os.path.dirname(upload_path), exist_ok=True)
-            os.makedirs(os.path.dirname(public_path), exist_ok=True)
-            cv2.imwrite(upload_path, probe_img)
-            cv2.imwrite(public_path, probe_img)
-            return f"/faces/captured/{filename}"
     except Exception:
         pass
     return None
@@ -136,6 +158,42 @@ def verify_face_endpoint(
     # =========================================================================
     if req.register_number:
         reg_clean = req.register_number.strip().upper()
+        expected_clean = req.expected_identifier.strip().upper() if req.expected_identifier else None
+
+        if expected_clean and reg_clean != expected_clean:
+            saved_snap = _save_scan_snapshot(req.image_base64)
+            created_log = log_access_event(
+                db,
+                AccessLogCreate(
+                    person_type="Unauthorized",
+                    name="External Visitor",
+                    identifier_value=reg_clean,
+                    department="N/A",
+                    location_block=req.location_block,
+                    guard_name=guard_display_name,
+                    event_type="ENTRY",
+                    verification_method="Register ID",
+                    verification_status="Unauthorized",
+                    review_status="Unauthorised",
+                    flag_reason=f"Entered Register No {reg_clean} does not match identified member {expected_clean}",
+                    snapshot_url=saved_snap,
+                ),
+            )
+            print(
+                f"[FaceRecognition] Register No mismatch: entered={reg_clean}, "
+                f"expected={expected_clean} -> UNAUTHORISED"
+            )
+            return FaceVerifyResponse(
+                success=False,
+                is_recognized=False,
+                is_live=True,
+                verification_status="Unauthorized",
+                similarity_score=0.0,
+                snapshot_url=saved_snap,
+                log_id=created_log.record_identifier,
+                message="Register number does not match the identified registered member.",
+            )
+
         student = db.query(Student).filter(Student.register_number.ilike(reg_clean)).first()
         staff = None
         if not student:
@@ -144,7 +202,7 @@ def verify_face_endpoint(
         if not student and not staff:
             # Register number not found in institution database records
             saved_snap = _save_scan_snapshot(req.image_base64)
-            log_access_event(
+            created_log = log_access_event(
                 db,
                 AccessLogCreate(
                     person_type="Unauthorized",
@@ -161,6 +219,7 @@ def verify_face_endpoint(
                     snapshot_url=saved_snap,
                 ),
             )
+            print(f"[FaceRecognition] Register No not found: entered={reg_clean} -> UNAUTHORISED")
             return FaceVerifyResponse(
                 success=False,
                 is_recognized=False,
@@ -168,6 +227,7 @@ def verify_face_endpoint(
                 verification_status="Unauthorized",
                 similarity_score=0.0,
                 snapshot_url=saved_snap,
+                log_id=created_log.record_identifier,
                 message="Register number not found in institution database records.",
             )
 
@@ -198,6 +258,7 @@ def verify_face_endpoint(
                     staff_id=target_obj.id if not is_student else None,
                 ),
             )
+            print(f"[FaceRecognition] Register No {reg_clean} is inactive -> UNAUTHORISED")
             return FaceVerifyResponse(
                 success=False,
                 is_recognized=True,
@@ -229,87 +290,23 @@ def verify_face_endpoint(
             )
 
         # Active & Authorized student/staff verified by register number!
-        # Step: Process the retained photograph from the failed face scan session
         new_ref_added = False
         newly_enrolled_photo_url = target_obj.photo_url
         if req.image_base64:
             try:
                 probe_img = decode_base64_image(req.image_base64)
                 if probe_img is not None and probe_img.size > 0:
-                    faces = detector.detect_faces(probe_img)
-                    sig_faces = [f for f in faces if f["box"][2] >= 40 and f["box"][3] >= 40]
-                    if len(sig_faces) == 1:
-                        primary_face = sig_faces[0]
-                        landmarks = primary_face.get("landmarks", [])
-                        if len(landmarks) >= 2:
-                            aligned = detector.align_face(probe_img, primary_face)
-                            gray = cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY)
-                            blur_var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
-                            if blur_var >= 20.0:
-                                new_embedding = embedder.extract_embedding(probe_img, primary_face)
-                                new_emb_list = new_embedding.tolist() if hasattr(new_embedding, "tolist") else list(new_embedding)
-
-                                # Save newly captured photograph
-                                ts_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-                                filename = f"{reg_clean}_{ts_str}.jpg"
-                                upload_path = os.path.abspath(
-                                    os.path.join(os.path.dirname(__file__), f"../../../../uploads/captured_faces/{filename}")
-                                )
-                                public_path = os.path.abspath(
-                                    os.path.join(os.path.dirname(__file__), f"../../../../public/faces/captured/{filename}")
-                                )
-                                os.makedirs(os.path.dirname(upload_path), exist_ok=True)
-                                os.makedirs(os.path.dirname(public_path), exist_ok=True)
-                                cv2.imwrite(upload_path, probe_img)
-                                cv2.imwrite(public_path, probe_img)
-
-                                newly_enrolled_photo_url = f"/faces/captured/{filename}"
-                                target_obj.photo_url = newly_enrolled_photo_url
-
-                                # Append to existing face reference collection
-                                existing_embs = parse_embeddings_list(target_obj.face_embedding)
-                                existing_embs.append(new_emb_list)
-                                target_obj.face_embedding = json.dumps(existing_embs)
-
-                                # Update BiometricTemplate
-                                bt = db.query(BiometricTemplate).filter(BiometricTemplate.person_identifier == reg_clean).first()
-                                if bt:
-                                    bt.embedding_data = json.dumps(existing_embs)
-                                    bt.enrolled_at = datetime.now(timezone.utc)
-                                else:
-                                    bt = BiometricTemplate(
-                                        person_type="student" if is_student else "staff",
-                                        person_identifier=reg_clean,
-                                        embedding_data=json.dumps(existing_embs),
-                                        model_version="sface-yunet-v1",
-                                        is_active=True,
-                                    )
-                                    db.add(bt)
-
-                                # Update enrolled_embeddings.json fallback
-                                emb_file = os.path.abspath(
-                                    os.path.join(os.path.dirname(__file__), "../../../../public/faces/enrolled_embeddings.json")
-                                )
-                                if os.path.exists(emb_file):
-                                    try:
-                                        with open(emb_file, "r") as ef:
-                                            all_embs = json.load(ef)
-                                        all_embs[reg_clean] = existing_embs
-                                        all_embs[target_obj.name] = existing_embs
-                                        with open(emb_file, "w") as ef:
-                                            json.dump(all_embs, ef, indent=2)
-                                    except Exception as ex:
-                                        print(f"Warning: could not update enrolled_embeddings.json: {ex}")
-
-                                db.commit()
-                                new_ref_added = True
+                    new_ref_added, newly_enrolled_photo_url = append_verified_face_embedding(
+                        db, target_obj, is_student, probe_img, reg_clean
+                    )
             except Exception as e:
-                print(f"Warning: error during manual enrollment photo processing: {e}")
+                print(f"[FaceRecognition] Warning during verified reference append for {reg_clean}: {e}")
                 db.rollback()
 
         # Log access event
         method_str = "Register ID + Verified Face Reference" if new_ref_added else "Register ID"
-        log_access_event(
+        saved_reg_snap = _save_scan_snapshot(req.image_base64) or newly_enrolled_photo_url
+        created_log = log_access_event(
             db,
             AccessLogCreate(
                 person_type="Student" if is_student else "Staff",
@@ -322,9 +319,15 @@ def verify_face_endpoint(
                 verification_method=method_str,
                 verification_status=status_text,
                 review_status=review_text,
+                flag_reason="Authorised (Verified via Register No)",
+                snapshot_url=saved_reg_snap,
                 student_id=target_obj.id if is_student else None,
                 staff_id=target_obj.id if not is_student else None,
             ),
+        )
+        print(
+            f"[FaceRecognition] Register No verified: register_number={reg_clean}, "
+            f"name={target_obj.name}, new_ref_added={new_ref_added} -> AUTHORISED"
         )
 
         return FaceVerifyResponse(
@@ -341,7 +344,9 @@ def verify_face_endpoint(
                 department=target_obj.department,
                 year_roman=getattr(target_obj, "year_roman", None),
                 batch=getattr(target_obj, "batch", None),
-                residence_type=getattr(target_obj, "residence_type", None),
+                institution_id=getattr(target_obj, "institution_id", None),
+                institution_name=get_institution_name_by_id(getattr(target_obj, "institution_id", None)),
+                residence_type=_norm_residence_label(getattr(target_obj, "residence_type", None)),
                 hostel_name=getattr(target_obj, "hostel_name", None),
                 room_number=getattr(target_obj, "room_number", None),
                 transportation_type=getattr(target_obj, "transportation_type", None),
@@ -353,7 +358,9 @@ def verify_face_endpoint(
                 similarity_score=1.0,
             ),
             candidate_scores={target_obj.name: 100.0},
-            message="Identity verified via Register ID lookup and new verified face reference enrolled." if new_ref_added else "Identity verified via Register ID lookup.",
+            snapshot_url=saved_reg_snap,
+            log_id=created_log.record_identifier,
+            message="Authorised (Verified via Register No)",
         )
 
     # =========================================================================
@@ -369,25 +376,43 @@ def verify_face_endpoint(
     if probe_img is None:
         raise HTTPException(status_code=400, detail="Neither image data nor register number was provided.")
 
-    # 1. Face detection with real facial landmarks
-    faces = detector.detect_faces(probe_img)
+    # 1. Face detection with real facial landmarks (with tight-crop padding retry)
+    detect_img = probe_img
+    faces = detector.detect_faces(detect_img)
     if not faces:
+        ih, iw = probe_img.shape[:2]
+        pad_y, pad_x = max(24, ih // 4), max(24, iw // 4)
+        padded_img = cv2.copyMakeBorder(probe_img, pad_y, pad_y, pad_x, pad_x, cv2.BORDER_REPLICATE)
+        faces = detector.detect_faces(padded_img)
+        if faces:
+            detect_img = padded_img
+    if not faces:
+        print("[FaceRecognition] Scan failed: no face detected in frame.")
         return FaceVerifyResponse(
             success=False,
             is_recognized=False,
             is_live=False,
             verification_status="Unauthorized",
             similarity_score=0.0,
-            message="No face detected in the camera frame.",
+            message="No face detected in the camera frame. Ensure face is clearly visible.",
         )
 
     # Filter significant faces (w >= 40, h >= 40) to eliminate tiny noise specks
     sig_faces = [f for f in faces if f["box"][2] >= 40 and f["box"][3] >= 40]
     if not sig_faces:
-        sig_faces = faces
+        print("[FaceRecognition] Scan failed: detected face too small/incomplete.")
+        return FaceVerifyResponse(
+            success=False,
+            is_recognized=False,
+            is_live=False,
+            verification_status="Unauthorized",
+            similarity_score=0.0,
+            message="Face too small or incomplete in camera frame. Move closer and hold steady.",
+        )
 
     # Error handling: Multiple faces in single scan
     if len(sig_faces) > 1:
+        print(f"[FaceRecognition] Scan rejected: {len(sig_faces)} faces detected in single frame.")
         return FaceVerifyResponse(
             success=False,
             is_recognized=False,
@@ -404,6 +429,7 @@ def verify_face_endpoint(
 
     # Check landmark detection
     if len(landmarks) < 2:
+        print("[FaceRecognition] Scan failed: facial landmarks missing.")
         return FaceVerifyResponse(
             success=False,
             is_recognized=False,
@@ -414,7 +440,22 @@ def verify_face_endpoint(
         )
 
     # 2. Align face using real facial landmark coordinates
-    aligned_face = detector.align_face(probe_img, primary_face)
+    aligned_face = detector.align_face(detect_img, primary_face)
+
+    # 2b. Reject blurry / extremely low-quality captures before matching
+    gray_aligned = cv2.cvtColor(aligned_face, cv2.COLOR_BGR2GRAY)
+    blur_var = float(cv2.Laplacian(gray_aligned, cv2.CV_64F).var())
+    if blur_var < 20.0:
+        print(f"[FaceRecognition] Scan rejected: blurry capture (laplacian_var={blur_var:.1f}).")
+        return FaceVerifyResponse(
+            success=False,
+            is_recognized=False,
+            is_live=False,
+            verification_status="Unauthorized",
+            similarity_score=0.0,
+            landmarks=landmarks,
+            message="Captured image is too blurry or low-quality. Hold steady in good lighting and try again.",
+        )
 
     # 3. Liveness Evaluation
     liveness_res = liveness_evaluator.evaluate(aligned_face)
@@ -438,6 +479,7 @@ def verify_face_endpoint(
                 snapshot_url=spoof_snap,
             ),
         )
+        print(f"[FaceRecognition] Scan rejected by liveness check: {liveness_res.get('checks')}")
         return FaceVerifyResponse(
             success=False,
             is_recognized=False,
@@ -451,21 +493,32 @@ def verify_face_endpoint(
         )
 
     # 4. Extract Probe Embedding using facial landmark aligned features
-    probe_embedding = embedder.extract_embedding(probe_img, primary_face)
+    probe_embedding = embedder.extract_embedding(detect_img, primary_face)
 
     # Invariance against mirrored camera streams (front-facing webcams / CSS scaleX(-1))
-    probe_flip = cv2.flip(probe_img, 1)
+    probe_flip = cv2.flip(detect_img, 1)
     flip_faces = detector.detect_faces(probe_flip)
     flip_faces.sort(key=lambda f: f["box"][2] * f["box"][3], reverse=True)
     probe_flip_embedding = None
-    if flip_faces:
+    if flip_faces and len(flip_faces[0].get("landmarks", [])) >= 2:
         probe_flip_embedding = embedder.extract_embedding(probe_flip, flip_faces[0])
 
-    # 5. Build Gallery from enrolled Students and Staff (with multi-reference support)
+    # 5. Build Gallery from enrolled Students, Staff, and BiometricTemplates in DB
+    bt_map: Dict[str, List[List[float]]] = {}
+    for bt_row in db.query(BiometricTemplate).filter(BiometricTemplate.is_active == True).all():  # noqa: E712
+        bt_key = (bt_row.person_identifier or "").strip().upper()
+        if bt_key:
+            parsed_bt = parse_embeddings_list(bt_row.embedding_data)
+            if parsed_bt:
+                bt_map[bt_key] = parsed_bt
+
     enrolled_students = db.query(Student).all()
     gallery: List[Dict[str, Any]] = []
     for s in enrolled_students:
-        embs = parse_embeddings_list(s.face_embedding)
+        reg_key = (s.register_number or "").strip().upper()
+        embs = parse_embeddings_list(s.face_embedding) or bt_map.get(reg_key, [])
+        if not embs:
+            continue
         gallery.append({
             "type": "student",
             "id": s.id,
@@ -486,13 +539,16 @@ def verify_face_endpoint(
             "vehicle_number": s.vehicle_number,
             "photo_url": s.photo_url,
             "embeddings": embs,
-            "embedding": embs[0] if embs else None,
+            "embedding": embs[0],
             "is_active": s.is_active,
         })
 
     enrolled_staff = db.query(Staff).all()
     for st in enrolled_staff:
-        embs = parse_embeddings_list(st.face_embedding)
+        emp_key = (st.employee_id or "").strip().upper()
+        embs = parse_embeddings_list(st.face_embedding) or bt_map.get(emp_key, [])
+        if not embs:
+            continue
         gallery.append({
             "type": "staff",
             "id": st.id,
@@ -505,11 +561,29 @@ def verify_face_endpoint(
             "institution_name": get_institution_name_by_id(st.institution_id),
             "photo_url": st.photo_url,
             "embeddings": embs,
-            "embedding": embs[0] if embs else None,
+            "embedding": embs[0],
             "is_active": st.is_active,
         })
 
-    # 6. Compute candidate comparison scores across gallery (max sim across references and orientations)
+    total_embs = sum(len(item["embeddings"]) for item in gallery)
+    print(f"[FaceRecognition] Retrieved gallery from DB: members={len(gallery)}, total_embeddings={total_embs}")
+
+    if not gallery:
+        reject_snap = _save_scan_snapshot(req.image_base64, probe_img)
+        print("[FaceRecognition] No enrolled members found in DB -> UNAUTHORISED")
+        return FaceVerifyResponse(
+            success=False,
+            is_recognized=False,
+            is_live=True,
+            verification_status="Unauthorized",
+            similarity_score=0.0,
+            landmarks=landmarks,
+            liveness_details=LivenessCheckResult(**liveness_res),
+            snapshot_url=reject_snap,
+            message="Face Not Matched",
+        )
+
+    # 6. Compute candidate comparison scores across gallery (max raw cosine -> calibrated similarity)
     candidate_scores: Dict[str, float] = {}
     for item in gallery:
         target_embs = item.get("embeddings") or ([item["embedding"]] if item.get("embedding") else [])
@@ -521,42 +595,42 @@ def verify_face_endpoint(
             sim = max(sim1, sim2)
             if sim > best_sim:
                 best_sim = sim
-        sim_pct = round(max(0.0, best_sim) * 100, 1)
+        cal_sim = calibrate_sface_similarity(best_sim)
+        sim_pct = round(max(0.0, cal_sim) * 100, 1)
         candidate_scores[item["name"]] = sim_pct
         candidate_scores[item["identifier"]] = sim_pct
         if item.get("initials"):
             candidate_scores[item["initials"]] = sim_pct
 
-    # Also map Sur, Mon, Mith, Thiru aliases for Figma card compatibility
-    name_alias_map = {
-        "23MED0412": ["Sur", "Surendhar G"],
-        "23AHS0185": ["Mon", "Moniesh V"],
-        "22ECE0531": ["Mith", "Mithun K"],
-        "22CSE0789": ["Thiru", "Thirumavalavan"],
-    }
-    for reg, aliases in name_alias_map.items():
-        if reg in candidate_scores:
-            for al in aliases:
-                candidate_scores[al] = candidate_scores[reg]
-
     # 7. Vector matching across multi-reference gallery (testing both probe orientations)
-    best_candidate1, score1, decision1 = matcher.find_best_match(probe_embedding, gallery)
-    best_candidate2, score2, decision2 = (None, -1.0, "NO_MATCH")
+    best_candidate1, raw_score1, _ = matcher.find_best_match(probe_embedding, gallery)
+    best_candidate2, raw_score2, _ = (None, -1.0, "NO_MATCH")
     if probe_flip_embedding is not None:
-        best_candidate2, score2, decision2 = matcher.find_best_match(probe_flip_embedding, gallery)
+        best_candidate2, raw_score2, _ = matcher.find_best_match(probe_flip_embedding, gallery)
 
-    if score2 > score1:
-        best_candidate, score, decision = best_candidate2, score2, decision2
+    if raw_score2 > raw_score1:
+        best_candidate, raw_score = best_candidate2, raw_score2
     else:
-        best_candidate, score, decision = best_candidate1, score1, decision1
+        best_candidate, raw_score = best_candidate1, raw_score1
 
-    # 8. PostgreSQL / Database authorization verification
-    if decision == "MATCH" and best_candidate:
+    calibrated_score = calibrate_sface_similarity(raw_score)
+    similarity_pct = _compute_similarity_pct(calibrated_score)
+
+    best_id = best_candidate["identifier"] if best_candidate else None
+    print(
+        f"[FaceRecognition] Match evaluation: best_member={best_id}, "
+        f"raw_cosine={raw_score:.4f}, calibrated_pct={similarity_pct}%"
+    )
+
+    # 8. Decision logic:
+    #    CASE 1: < 75%       -> Directly UNAUTHORISED ("Face Not Matched"), no Register No popup
+    #    CASE 2: 75% to <85% -> Open Register No Verification ("Verification Required")
+    #    CASE 3: >= 85%      -> Directly AUTHORISED ("Authorised - Access Granted"), save Authorized
+    if best_candidate and similarity_pct >= 85:
         is_active = best_candidate.get("is_active", True)
         if not is_active:
-            # Recognized person is inactive/revoked in database -> Unauthorized
             inactive_snap = _save_scan_snapshot(req.image_base64, probe_img) or best_candidate.get("photo_url")
-            log_access_event(
+            created_log = log_access_event(
                 db,
                 AccessLogCreate(
                     person_type=best_candidate["type"].capitalize(),
@@ -575,42 +649,25 @@ def verify_face_endpoint(
                     staff_id=best_candidate["id"] if best_candidate["type"] == "staff" else None,
                 ),
             )
+            print(f"[FaceRecognition] Decision: {best_id} is inactive -> UNAUTHORISED")
             return FaceVerifyResponse(
                 success=False,
                 is_recognized=True,
                 is_live=True,
                 verification_status="Unauthorized",
-                similarity_score=score,
-                matched_person=MatchedPerson(
-                    person_type=best_candidate["type"],
-                    identifier=best_candidate["identifier"],
-                    name=best_candidate["name"],
-                    initials=best_candidate.get("initials"),
-                    department=best_candidate["department"],
-                    year_roman=best_candidate.get("year_roman"),
-                    batch=best_candidate.get("batch"),
-                    institution_id=best_candidate.get("institution_id"),
-                    institution_name=best_candidate.get("institution_name"),
-                    residence_type=best_candidate.get("residence_type"),
-                    hostel_name=best_candidate.get("hostel_name"),
-                    room_number=best_candidate.get("room_number"),
-                    transportation_type=best_candidate.get("transportation_type"),
-                    bus_route=best_candidate.get("bus_route"),
-                    bus_boarding_point=best_candidate.get("bus_boarding_point"),
-                    vehicle_number=best_candidate.get("vehicle_number"),
-                    designation=best_candidate.get("designation"),
-                    photo_url=best_candidate.get("photo_url"),
-                    similarity_score=score,
-                ),
+                similarity_score=calibrated_score,
+                matched_person=_build_matched_person(best_candidate, calibrated_score),
                 candidate_scores=candidate_scores,
                 landmarks=landmarks,
+                snapshot_url=inactive_snap,
+                log_id=created_log.record_identifier,
                 message="Recognized identity is inactive or revoked in institution records.",
             )
 
-        # Active and authorized
+        # CASE 3: Active and directly authorized (>= 85% threshold)
         person_type_display = "Student" if best_candidate["type"] == "student" else "Staff"
         auth_snap = _save_scan_snapshot(req.image_base64, probe_img) or best_candidate.get("photo_url")
-        log_access_event(
+        created_log = log_access_event(
             db,
             AccessLogCreate(
                 person_type=person_type_display,
@@ -623,87 +680,79 @@ def verify_face_endpoint(
                 verification_method="Face Recognition",
                 verification_status="Authorized",
                 review_status="Verified",
+                flag_reason=f"Face Matched {similarity_pct}% - Authorised - Access Granted",
                 snapshot_url=auth_snap,
                 student_id=best_candidate["id"] if best_candidate["type"] == "student" else None,
                 staff_id=best_candidate["id"] if best_candidate["type"] == "staff" else None,
             ),
         )
+        print(f"[FaceRecognition] Decision: {best_id} ({similarity_pct}% >= 85%) -> DIRECT AUTHORISED")
         return FaceVerifyResponse(
             success=True,
             is_recognized=True,
             is_live=True,
             verification_status="Authorized",
-            similarity_score=score,
-            matched_person=MatchedPerson(
-                person_type=best_candidate["type"],
-                identifier=best_candidate["identifier"],
-                name=best_candidate["name"],
-                initials=best_candidate.get("initials"),
-                department=best_candidate["department"],
-                year_roman=best_candidate.get("year_roman"),
-                batch=best_candidate.get("batch"),
-                institution_id=best_candidate.get("institution_id"),
-                institution_name=best_candidate.get("institution_name"),
-                residence_type=best_candidate.get("residence_type"),
-                hostel_name=best_candidate.get("hostel_name"),
-                room_number=best_candidate.get("room_number"),
-                transportation_type=best_candidate.get("transportation_type"),
-                bus_route=best_candidate.get("bus_route"),
-                bus_boarding_point=best_candidate.get("bus_boarding_point"),
-                vehicle_number=best_candidate.get("vehicle_number"),
-                designation=best_candidate.get("designation"),
-                photo_url=best_candidate.get("photo_url"),
-                similarity_score=score,
-            ),
+            similarity_score=calibrated_score,
+            matched_person=_build_matched_person(best_candidate, calibrated_score),
             candidate_scores=candidate_scores,
             landmarks=landmarks,
             liveness_details=LivenessCheckResult(**liveness_res),
-            message="Face match confirmed and entry authorized.",
+            snapshot_url=auth_snap,
+            log_id=created_log.record_identifier,
+            message="Authorised - Access Granted",
         )
 
-    elif decision == "UNCERTAIN_REVIEW" and best_candidate:
+    elif best_candidate and 75 <= similarity_pct < 85:
+        # CASE 2: 75% to below 85%: require Register No verification against identified member
+        is_active = best_candidate.get("is_active", True)
+        if not is_active:
+            inactive_snap = _save_scan_snapshot(req.image_base64, probe_img) or best_candidate.get("photo_url")
+            print(f"[FaceRecognition] Decision: {best_id} inactive -> UNAUTHORISED")
+            return FaceVerifyResponse(
+                success=False,
+                is_recognized=False,
+                is_live=True,
+                verification_status="Unauthorized",
+                similarity_score=calibrated_score,
+                matched_person=_build_matched_person(best_candidate, calibrated_score),
+                candidate_scores=candidate_scores,
+                landmarks=landmarks,
+                liveness_details=LivenessCheckResult(**liveness_res),
+                snapshot_url=inactive_snap,
+                message="Face Not Matched",
+            )
+        low_match_snap = _save_scan_snapshot(req.image_base64, probe_img)
+        print(f"[FaceRecognition] Decision: {best_id} ({similarity_pct}% in 75-84%) -> VERIFICATION REQUIRED")
         return FaceVerifyResponse(
             success=False,
             is_recognized=False,
             is_live=True,
             verification_status="Flagged",
-            similarity_score=score,
+            similarity_score=calibrated_score,
+            matched_person=_build_matched_person(best_candidate, calibrated_score),
             candidate_scores=candidate_scores,
             landmarks=landmarks,
             liveness_details=LivenessCheckResult(**liveness_res),
-            message="Low confidence similarity. Awaiting officer verification or confirmation.",
+            snapshot_url=low_match_snap,
+            message="Verification Required",
         )
 
     else:
-        # Unrecognized face (below threshold): capture preview image only; record is written once officer confirms
-        intruder_photo_url = None
-        if probe_img is not None:
-            ts_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-            rand_hex = uuid.uuid4().hex[:6]
-            filename = f"intruder_{ts_str}_{rand_hex}.jpg"
-            upload_path = os.path.abspath(
-                os.path.join(os.path.dirname(__file__), f"../../../../uploads/intruders/{filename}")
-            )
-            public_path = os.path.abspath(
-                os.path.join(os.path.dirname(__file__), f"../../../../public/faces/captured/{filename}")
-            )
-            os.makedirs(os.path.dirname(upload_path), exist_ok=True)
-            os.makedirs(os.path.dirname(public_path), exist_ok=True)
-            cv2.imwrite(upload_path, probe_img)
-            cv2.imwrite(public_path, probe_img)
-            intruder_photo_url = f"/faces/captured/{filename}"
-
+        # CASE 1: < 75%: Direct Reject — no Register No verification
+        reject_snap = _save_scan_snapshot(req.image_base64, probe_img)
+        print(f"[FaceRecognition] Decision: best={best_id} ({similarity_pct}% < 75%) -> DIRECT REJECT (UNAUTHORISED)")
         return FaceVerifyResponse(
             success=False,
             is_recognized=False,
             is_live=True,
             verification_status="Unauthorized",
-            similarity_score=score,
+            similarity_score=calibrated_score,
+            matched_person=None,
             candidate_scores=candidate_scores,
             landmarks=landmarks,
             liveness_details=LivenessCheckResult(**liveness_res),
-            snapshot_url=intruder_photo_url,
-            message=f"Face not recognized in institution database. All scores below {int(settings.FACE_MATCH_THRESHOLD * 100)}% threshold.",
+            snapshot_url=reject_snap,
+            message="Face Not Matched",
         )
 
 

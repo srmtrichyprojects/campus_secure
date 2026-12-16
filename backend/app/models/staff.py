@@ -14,7 +14,7 @@ class Staff(Base):
     designation = Column(String(100), nullable=False)
     institution_id = Column(Integer, ForeignKey("institutions.id", ondelete="SET NULL"), nullable=True)
 
-    photo_url = Column(String(500), nullable=True)
+    photo_url = Column(Text, nullable=True)
     face_embedding = Column(Text, nullable=True)  # JSON-serialized embedding vector
 
     is_active = Column(Boolean, default=True)

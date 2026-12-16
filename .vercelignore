@@ -1,0 +1,15 @@
+node_modules
+dist
+build
+.git
+.venv
+venv
+backend/venv
+uploads
+*.db
+*.sqlite3
+mobile
+.tmp-*
+__pycache__
+public/faces/captured/*.jpg
+ai/models/arcface_mobilefacenet.onnx

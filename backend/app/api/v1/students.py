@@ -94,7 +94,7 @@ def update_accommodation_endpoint(
         if current_user and current_user.full_name:
             updated_by = current_user.full_name
         elif not updated_by:
-            updated_by = "Dr. Kavitha Rao"
+            updated_by = "Student Welfare"
         payload.updated_by = updated_by
 
         return update_student_accommodation(db, register_number, payload)

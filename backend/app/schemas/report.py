@@ -172,6 +172,8 @@ class ReportOut(BaseModel):
     flag_label: Optional[str] = None
     flagged_at: Optional[datetime] = None
     retention_until: Optional[datetime] = None
+    institution_id: Optional[int] = None
+    institution_name: Optional[str] = None
 
     created_at: datetime
     updated_at: Optional[datetime] = None

@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 class FaceVerifyRequest(BaseModel):
     image_base64: Optional[str] = None
     register_number: Optional[str] = None
+    expected_identifier: Optional[str] = None
     employee_id: Optional[str] = None
     location_block: str = "Gate 1 Main Entrance"
     guard_name: Optional[str] = "G. Selvam"

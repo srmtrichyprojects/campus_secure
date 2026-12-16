@@ -1,3 +1,5 @@
+import { API_BASE_URL } from "./apiConfig";
+
 export const CANONICAL_INSTITUTIONS = [
   "SRM Institute of Science and Technology",
   "SRM TRP Engineering College",
@@ -85,4 +87,45 @@ export function institutionNameFromId(id?: number | null): CanonicalInstitution 
 
 export function isManagerInstitution(raw?: string | null): boolean {
   return normalizeInstitutionName(raw) === DEFAULT_INSTITUTION;
+}
+
+export function getSessionInstitution(
+  session?: { institutionId?: number | null; institutionName?: string | null } | null,
+): CanonicalInstitution {
+  if (session?.institutionName && session.institutionName.trim()) {
+    return normalizeInstitutionName(session.institutionName);
+  }
+  if (typeof session?.institutionId === "number") {
+    return institutionNameFromId(session.institutionId);
+  }
+  return DEFAULT_INSTITUTION;
+}
+
+export type CampusLocationItem = {
+  id: number;
+  name: string;
+  category: string;
+  institution_id: number;
+  institution_name: string;
+  is_active: boolean;
+  created_at?: string | null;
+};
+
+export async function fetchScopedLocations(
+  token?: string | null,
+  activeOnly = true,
+): Promise<CampusLocationItem[]> {
+  try {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(
+      `${API_BASE_URL}/api/v1/locations/?active_only=${activeOnly ? "true" : "false"}`,
+      { headers },
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
 }

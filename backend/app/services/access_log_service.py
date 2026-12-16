@@ -5,6 +5,11 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from app.models.access_log import AccessLog
 from app.schemas.access_log import AccessLogCreate, AccessLogReviewRequest
+from app.services.institution_scope import (
+    InstitutionLookupContext,
+    attach_institution_to_access_logs,
+    resolve_access_log_institution_id,
+)
 
 
 def log_access_event(
@@ -68,6 +73,7 @@ def log_access_event(
     db.add(access_log)
     db.commit()
     db.refresh(access_log)
+    attach_institution_to_access_logs(db, [access_log])
     return access_log
 
 
@@ -80,6 +86,7 @@ def list_access_logs(
     query: Optional[str] = None,
     skip: int = 0,
     limit: int = 200,
+    institution_id: Optional[int] = None,
 ) -> List[AccessLog]:
     q = db.query(AccessLog)
 
@@ -115,7 +122,13 @@ def list_access_logs(
             | (AccessLog.location_block.ilike(term))
         )
 
-    return q.order_by(desc(AccessLog.id)).offset(skip).limit(limit).all()
+    if institution_id is not None:
+        raw_rows = q.order_by(desc(AccessLog.id)).all()
+        scoped = attach_institution_to_access_logs(db, raw_rows, filter_inst_id=institution_id)
+        return scoped[skip : skip + limit]
+
+    rows = q.order_by(desc(AccessLog.id)).offset(skip).limit(limit).all()
+    return attach_institution_to_access_logs(db, rows)
 
 
 def review_access_log(
@@ -125,6 +138,7 @@ def review_access_log(
     actor_name: str,
     actor_number: str,
     effective_sup_id: Optional[int] = None,
+    cso_institution_id: Optional[int] = None,
 ) -> AccessLog:
     # 1. Locate existing access log by integer id, record_identifier, or review.event_id
     log_entry = None
@@ -158,7 +172,12 @@ def review_access_log(
         db.commit()
         db.refresh(log_entry)
 
-    # 2. Scope check: verify guard is within supervisor's institutional scope if supervisor_id provided
+    # 2. Scope check: verify guard is within supervisor's or CSO's institutional scope
+    if cso_institution_id is not None:
+        ctx = InstitutionLookupContext(db)
+        resolved_inst_id = resolve_access_log_institution_id(ctx, log_entry)
+        if resolved_inst_id != int(cso_institution_id):
+            raise PermissionError("Access denied: Event is outside your assigned institution scope.")
     if effective_sup_id:
         from app.models.guard import SecurityGuard
         if log_entry.guard_id:
@@ -232,7 +251,12 @@ def review_access_log(
     log_entry.verification_status = norm_status
     if review.action_type == "Unauthorised" and action_taken_desc:
         log_entry.flag_reason = action_taken_desc
+    if review.proof_photo:
+        log_entry.proof_photo = review.proof_photo
+    if review.voice_note:
+        log_entry.voice_note = review.voice_note
 
     db.commit()
     db.refresh(log_entry)
+    attach_institution_to_access_logs(db, [log_entry])
     return log_entry

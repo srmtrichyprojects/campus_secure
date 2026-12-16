@@ -84,6 +84,8 @@ export interface SecurityReport {
   flag_label?: string | null;
   flagged_at?: string | null;
   retention_until?: string | null;
+  institution_id?: number | null;
+  institution_name?: string | null;
   created_at: string;
   updated_at?: string | null;
   history: ReportHistoryEntry[];
@@ -168,12 +170,7 @@ export function resolveReportMediaSrc(src?: string | null): string {
   return cleaned;
 }
 
-const KNOWN_REPORT_PHOTO_BY_REG: Record<string, string> = {
-  "23AHS0185": "/faces/mon_crop.jpg",
-  "23MED0412": "/faces/sur_crop.jpg",
-  "22ECE0531": "/faces/mith_crop.jpg",
-  "22CSE0789": "/faces/thiru_crop.jpg",
-};
+const KNOWN_REPORT_PHOTO_BY_REG: Record<string, string> = {};
 
 export function resolveReportScanPhoto(report: SecurityReport): string {
   const details = (report.authorisation_details || {}) as Record<string, any>;
@@ -225,10 +222,19 @@ export function submitDirectActionReport(payload: {
   });
 }
 
-export function recordMaintenanceAction(reportId: string, comments: string): Promise<SecurityReport> {
+export function recordMaintenanceAction(
+  reportId: string,
+  comments: string,
+  proofPhoto?: string,
+  voiceNote?: string,
+): Promise<SecurityReport> {
   return apiRequest<SecurityReport>(`/api/v1/reports/${encodeURIComponent(reportId)}/maintenance`, {
     method: "POST",
-    body: JSON.stringify({ comments }),
+    body: JSON.stringify({
+      comments,
+      proof_photo: proofPhoto || undefined,
+      voice_note: voiceNote || undefined,
+    }),
   });
 }
 
@@ -735,7 +741,7 @@ export function ReportDetailModal({
   onReportUpdated: (updated: SecurityReport) => void;
 }) {
   const { isTamil, tr } = useLanguage();
-  const [actionMode, setActionMode] = useState<"escalate" | "action" | "revoke" | null>(null);
+  const [actionMode, setActionMode] = useState<"escalate" | "action" | "revoke" | "notes" | null>(null);
   const [actionText, setActionText] = useState("");
   const [escalateProofPhoto, setEscalateProofPhoto] = useState<string | null>(null);
   const [escalateVoiceNote, setEscalateVoiceNote] = useState<string | null>(null);
@@ -757,6 +763,7 @@ export function ReportDetailModal({
   const isClosed = isRevoked || isActionTaken;
 
   const canSupervisorEscalate = role === "supervisor" && report.status === "PENDING REVIEW";
+  const canSupervisorAddNotes = role === "supervisor" && report.classification === "AUTHORISED" && !isClosed;
   const canCsoAct = (role === "cso" || role === "manager") && report.status === "ESCALATED TO CSO";
   const canCsoRevoke = (role === "cso" || role === "manager") && (report.status === "PENDING REVIEW" || report.status === "ESCALATED TO CSO");
 
@@ -767,6 +774,8 @@ export function ReportDetailModal({
       setActionError(
         actionMode === "revoke"
           ? tr("A mandatory revocation reason is required.", "ரத்து செய்வதற்கான காரணம் கட்டாயம்.")
+          : actionMode === "notes"
+          ? tr("Please enter notes/comments before saving.", "சேமிக்கும் முன் குறிப்புகளை உள்ளிடவும்.")
           : actionMode === "action"
           ? role === "cso"
             ? tr("Please enter the action taken details.", "எடுக்கப்பட்ட நடவடிக்கை விவரங்களை உள்ளிடவும்.")
@@ -787,6 +796,13 @@ export function ReportDetailModal({
           escalateProofPhoto || undefined,
           escalateVoiceNote || undefined,
         );
+      } else if (actionMode === "notes") {
+        updated = await recordMaintenanceAction(
+          report.report_id,
+          cleaned,
+          escalateProofPhoto || undefined,
+          escalateVoiceNote || undefined,
+        );
       } else if (actionMode === "action") {
         updated = await takeCsoReportAction(report.report_id, cleaned);
       } else {
@@ -794,6 +810,8 @@ export function ReportDetailModal({
       }
       setActionMode(null);
       setActionText("");
+      setEscalateProofPhoto(null);
+      setEscalateVoiceNote(null);
       onReportUpdated(updated);
     } catch (err: any) {
       setActionError(err?.message || tr("Action failed. Please try again.", "செயல் தோல்வியடைந்தது. மீண்டும் முயற்சிக்கவும்."));
@@ -828,6 +846,8 @@ export function ReportDetailModal({
       null,
   );
   const resolvedReportProofPhoto = resolveReportMediaSrc(report.proof_photo);
+  const resolvedSupervisorVoiceNote = resolveReportMediaSrc(authDetails.supervisor_voice_note);
+  const resolvedSupervisorProofPhoto = resolveReportMediaSrc(authDetails.supervisor_proof_photo);
   const showSeparateProofPhoto =
     Boolean(resolvedReportProofPhoto) && resolvedReportProofPhoto !== resolvedScanPhoto;
 
@@ -1038,8 +1058,40 @@ export function ReportDetailModal({
 
           {report.maintenance_comments && (
             <div className="report-section-box report-box-blue">
-              <h4>{tr("Maintenance Query / Comments", "பராமரிப்பு கேள்வி / கருத்துகள்")}</h4>
+              <h4>
+                {isMisbehave
+                  ? tr("Supervisor Notes", "மேற்பார்வையாளர் குறிப்புகள்")
+                  : tr("Maintenance Query / Comments", "பராமரிப்பு கேள்வி / கருத்துகள்")}
+              </h4>
               <p className="report-comment-text">{report.maintenance_comments}</p>
+              {resolvedSupervisorVoiceNote && resolvedSupervisorVoiceNote !== resolvedReportVoiceNote && (
+                <div className="report-sub-block report-voice-note-box">
+                  <strong>
+                    <Mic size={13} />
+                    {tr("Voice Note", "குரல் குறிப்பு")}
+                  </strong>
+                  <audio
+                    controls
+                    preload="metadata"
+                    src={resolvedSupervisorVoiceNote}
+                    className="report-voice-audio"
+                  />
+                </div>
+              )}
+              {resolvedSupervisorProofPhoto && resolvedSupervisorProofPhoto !== resolvedReportProofPhoto && (
+                <div className="report-sub-block">
+                  <span className="report-sub-label">{tr("Attached Image", "இணைக்கப்பட்ட படம்")}</span>
+                  <div className="report-media-grid">
+                    <div className="report-media-item">
+                      <img
+                        src={resolvedSupervisorProofPhoto}
+                        alt="Supervisor attached proof"
+                        className="report-media-img"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
               <small>
                 {report.maintenance_by_name} ({report.maintenance_by_id}) · {formatReportTimestamp(report.maintenance_at)}
               </small>
@@ -1117,6 +1169,8 @@ export function ReportDetailModal({
                 <span>
                   {actionMode === "escalate"
                     ? tr("Supervisor Escalation Comments", "மேற்பார்வையாளர் மேல்முறையீட்டு கருத்துகள்")
+                    : actionMode === "notes"
+                    ? tr("Supervisor Notes", "மேற்பார்வையாளர் குறிப்புகள்")
                     : actionMode === "action"
                     ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை")
                     : tr("Why is this report / restriction being revoked?", "இந்த அறிக்கை / கட்டுப்பாடு ஏன் ரத்து செய்யப்படுகிறது?")}{" "}
@@ -1133,13 +1187,15 @@ export function ReportDetailModal({
                   placeholder={
                     actionMode === "revoke"
                       ? tr("Enter mandatory revocation reason (English or தமிழ்)...", "ரத்து செய்வதற்கான காரணத்தை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம்)...")
+                      : actionMode === "notes"
+                      ? tr("Enter supervisor notes (English or தமிழ் speech supported)...", "மேற்பார்வையாளர் குறிப்புகளை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம் பேசலாம்)...")
                       : actionMode === "action"
                       ? tr("Enter action taken details (English or தமிழ் speech supported)...", "எடுக்கப்பட்ட நடவடிக்கை விவரங்களை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம் பேசலாம்)...")
                       : tr("Enter mandatory comments (English or தமிழ்)...", "கருத்துகளை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம்)...")
                   }
                 />
               </label>
-              {actionMode === "escalate" && role === "supervisor" && !isMisbehave && (
+              {((actionMode === "escalate" && role === "supervisor" && !isMisbehave) || actionMode === "notes") && (
                 <>
                   <VoiceNoteRecorder
                     value={escalateVoiceNote}
@@ -1188,7 +1244,7 @@ export function ReportDetailModal({
           )}
         </div>
 
-        {!actionMode && (canSupervisorEscalate || canCsoAct || canCsoRevoke) && (
+        {!actionMode && (canSupervisorEscalate || canSupervisorAddNotes || canCsoAct || canCsoRevoke) && (
           <div className="dialog-actions">
             {canSupervisorEscalate && (
               <button
@@ -1201,6 +1257,21 @@ export function ReportDetailModal({
                 }}
               >
                 {tr("ESCALATE TO CSO", "CSO-வுக்கு மேல்முறையீடு செய்")}
+              </button>
+            )}
+            {canSupervisorAddNotes && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setActionMode("notes");
+                  setActionText(report.maintenance_comments || "");
+                  setEscalateProofPhoto(null);
+                  setEscalateVoiceNote(null);
+                  setActionError("");
+                }}
+              >
+                {tr("Add Notes", "குறிப்பு சேர்")}
               </button>
             )}
             {canCsoAct && (
@@ -1359,7 +1430,6 @@ export function ActionReportModal({
   const [proofPhoto, setProofPhoto] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [savedReport, setSavedReport] = useState<SecurityReport | null>(null);
   const [submissionId, setSubmissionId] = useState(generateClientSubmissionId);
 
   const locationOptions = Array.from(
@@ -1377,7 +1447,6 @@ export function ActionReportModal({
     setProofPhoto(null);
     setSubmitError("");
     setIsSubmitting(false);
-    setSavedReport(null);
     setSubmissionId(generateClientSubmissionId());
   }, [isOpen, initialPersonName, initialRegisterNumber, initialMobileNumber, defaultLocation]);
 
@@ -1411,8 +1480,11 @@ export function ActionReportModal({
         voice_note: voiceNote || undefined,
         client_submission_id: submissionId,
       });
-      setSavedReport(created);
-      onSubmitted?.(created);
+      if (onSubmitted) {
+        onSubmitted(created);
+      } else {
+        onClose();
+      }
     } catch (err: any) {
       setSubmitError(err?.message || tr("Failed to store action report.", "நடவடிக்கை அறிக்கையை சேமிக்க முடியவில்லை."));
     } finally {
@@ -1457,54 +1529,7 @@ export function ActionReportModal({
         </div>
 
         <div className="report-detail-scroll">
-          {savedReport ? (
-            <div className="report-submit-success">
-              <div className="report-success-banner">
-                <CheckCircle2 size={24} />
-                <div>
-                  <strong>
-                    {tr("Misbehave Report Stored", "தவறான நடத்தை அறிக்கை சேமிக்கப்பட்டது")}
-                  </strong>
-                  <p>
-                    {tr("Your misbehave report has been saved to the system records.", "உங்கள் தவறான நடத்தை அறிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.")}
-                  </p>
-                </div>
-              </div>
-              <dl className="report-kv-grid">
-                <div>
-                  <dt>{tr("Report ID", "அறிக்கை எண்")}</dt>
-                  <dd><strong>{savedReport.report_id}</strong></dd>
-                </div>
-                <div>
-                  <dt>{tr("Status", "நிலை")}</dt>
-                  <dd><span className="status green">{savedReport.status}</span></dd>
-                </div>
-                <div className="full-span">
-                  <dt>{tr("Location", "இடம்")}</dt>
-                  <dd>{savedReport.location_block}</dd>
-                </div>
-                <div className="full-span">
-                  <dt>{role === "cso" ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை") : tr("Report", "அறிக்கை")}</dt>
-                  <dd>{savedReport.cso_comments || savedReport.supervisor_comments}</dd>
-                </div>
-              </dl>
-              {savedReport.voice_note && (
-                <div className="report-voice-note-box">
-                  <strong>
-                    <Mic size={13} />
-                    {tr("Shared Voice Note", "பகிரப்பட்ட குரல் குறிப்பு")}
-                  </strong>
-                  <audio controls preload="metadata" src={savedReport.voice_note} className="report-voice-audio" />
-                </div>
-              )}
-              <div className="dialog-actions" style={{ marginTop: 12 }}>
-                <button type="button" className="btn btn-primary" onClick={onClose}>
-                  {tr("Done", "முடிந்தது")}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <form id={`action-report-form-${role}`} onSubmit={handleSubmit} className="report-form-body">
+          <form id={`action-report-form-${role}`} onSubmit={handleSubmit} className="report-form-body">
               <div className="report-fields-stack">
                 <label className="field">
                   <span>{tr("Location / Gate", "இடம் / வாயில்")}</span>
@@ -1560,27 +1585,24 @@ export function ActionReportModal({
                 </div>
               )}
             </form>
-          )}
         </div>
 
-        {!savedReport && (
-          <div className="dialog-actions">
-            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSubmitting}>
-              {tr("Cancel", "ரத்து செய்")}
-            </button>
-            <button
-              type="submit"
-              form={`action-report-form-${role}`}
-              className="btn btn-report-red"
-              disabled={isSubmitting}
-            >
-              <Send size={15} />
-              {isSubmitting
-                ? tr("Submitting...", "சமர்ப்பிக்கப்படுகிறது...")
-                : tr("Confirm", "உறுதி செய்")}
-            </button>
-          </div>
-        )}
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSubmitting}>
+            {tr("Cancel", "ரத்து செய்")}
+          </button>
+          <button
+            type="submit"
+            form={`action-report-form-${role}`}
+            className="btn btn-report-red"
+            disabled={isSubmitting}
+          >
+            <Send size={15} />
+            {isSubmitting
+              ? tr("Submitting...", "சமர்ப்பிக்கப்படுகிறது...")
+              : tr("Confirm", "உறுதி செய்")}
+          </button>
+        </div>
       </section>
     </div>
   );

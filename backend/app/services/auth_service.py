@@ -7,6 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.models.user import User
 from app.models.user_device import UserDeviceSession
+from app.core.institutions import get_institution_name_by_id
 from app.core.security import verify_password, create_access_token, create_refresh_token
 from app.schemas.auth import DeviceCountOut, Token
 
@@ -95,6 +96,9 @@ def record_device_logout(db: Session, user_id: int, device_id: Optional[str] = N
 
 
 def get_active_device_counts(db: Session) -> List[DeviceCountOut]:
+    from sqlalchemy import case
+
+    active_sum = func.sum(case((UserDeviceSession.is_active.is_(True), 1), else_=0))
     rows = (
         db.query(
             User.id,
@@ -103,13 +107,15 @@ def get_active_device_counts(db: Session) -> List[DeviceCountOut]:
             User.role,
             User.phone,
             User.institution_id,
-            func.count(UserDeviceSession.id).label("device_count"),
+            active_sum.label("active_devices"),
+            func.count(UserDeviceSession.id).label("total_sessions"),
             func.min(UserDeviceSession.first_login_at).label("first_login_at"),
             func.max(UserDeviceSession.last_login_at).label("last_login_at"),
+            func.max(UserDeviceSession.logged_out_at).label("logged_out_at"),
         )
         .join(UserDeviceSession, UserDeviceSession.user_id == User.id)
-        .filter(UserDeviceSession.is_active.is_(True))
         .group_by(User.id)
+        .order_by(func.max(UserDeviceSession.last_login_at).desc())
         .all()
     )
     return [
@@ -120,9 +126,11 @@ def get_active_device_counts(db: Session) -> List[DeviceCountOut]:
             role=r.role,
             phone=r.phone,
             institution_id=r.institution_id,
-            device_count=int(r.device_count or 0),
+            device_count=int(r.active_devices or 0) or int(r.total_sessions or 0),
+            is_active=bool((r.active_devices or 0) > 0),
             first_login_at=r.first_login_at,
             last_login_at=r.last_login_at,
+            logged_out_at=None if (r.active_devices or 0) > 0 else r.logged_out_at,
         )
         for r in rows
     ]
@@ -193,5 +201,11 @@ def generate_user_tokens(user: User, device_id: Optional[str] = None) -> Token:
         email=user.email,
         phone=user.phone,
         full_name=user.full_name,
+        institution_id=user.institution_id,
+        institution_name=(
+            get_institution_name_by_id(user.institution_id)
+            if user.institution_id is not None
+            else None
+        ),
         device_id=device_id,
     )

@@ -6,6 +6,7 @@ from app.models.notification import Notification
 from app.services.notification_service import list_notifications, mark_notification_read
 from app.api.deps import get_current_user
 from app.models.user import User
+from app.services.institution_scope import effective_cso_institution_id
 
 router = APIRouter(prefix="/notifications", tags=["Notifications"])
 
@@ -22,6 +23,15 @@ def get_user_notifications(
         username=current_user.username,
         unread_only=unread_only,
     )
+    cso_inst_id = effective_cso_institution_id(current_user)
+    if cso_inst_id is not None:
+        notifs = [
+            n
+            for n in notifs
+            if not isinstance(n.metadata_json, dict)
+            or n.metadata_json.get("institution_id") is None
+            or int(n.metadata_json.get("institution_id")) == int(cso_inst_id)
+        ]
     return [
         {
             "id": n.id,

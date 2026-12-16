@@ -5,13 +5,15 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.database import Base, engine
 import app.models.user_device  # noqa: F401
 import app.models.admin_setting  # noqa: F401
+import app.models.location  # noqa: F401
 from app.api.v1.api import api_router
 
 # Ensure local storage directory exists
@@ -90,6 +92,14 @@ def ensure_accommodation_columns():
                     if sup_cols and col_name not in sup_cols:
                         conn.exec_driver_sql(f"ALTER TABLE supervisors ADD COLUMN {col_name} {col_type}")
 
+                usr_cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(users)").fetchall()}
+                for col_name, col_type in [
+                    ("department", "VARCHAR(150)"),
+                    ("notes", "TEXT"),
+                ]:
+                    if usr_cols and col_name not in usr_cols:
+                        conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN {col_name} {col_type}")
+
                 phone_seeds = {
                     "23MED0412": "+91 98765 12041",
                     "23AHS0185": "+91 98765 12185",
@@ -107,6 +117,12 @@ def ensure_accommodation_columns():
                     )
                 conn.commit()
             elif "postgres" in engine.url.drivername:
+                if os.environ.get("VERCEL"):
+                    has_latest = conn.exec_driver_sql(
+                        "SELECT 1 FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'department' LIMIT 1"
+                    ).fetchone()
+                    if has_latest:
+                        return
                 for col_name, col_type in new_cols:
                     try:
                         conn.exec_driver_sql(f"ALTER TABLE students ADD COLUMN IF NOT EXISTS {col_name} {col_type}")
@@ -134,6 +150,23 @@ def ensure_accommodation_columns():
                 ]:
                     try:
                         conn.exec_driver_sql(f"ALTER TABLE access_logs ADD COLUMN IF NOT EXISTS {col_name} {col_type}")
+                    except Exception:
+                        pass
+                for col_name, col_type in [
+                    ("institution", "VARCHAR(150) DEFAULT 'SRM Institute of Science and Technology'"),
+                    ("is_active", "BOOLEAN DEFAULT TRUE"),
+                ]:
+                    for tbl in ("security_guards", "supervisors"):
+                        try:
+                            conn.exec_driver_sql(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS {col_name} {col_type}")
+                        except Exception:
+                            pass
+                for col_name, col_type in [
+                    ("department", "VARCHAR(150)"),
+                    ("notes", "TEXT"),
+                ]:
+                    try:
+                        conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col_name} {col_type}")
                     except Exception:
                         pass
                 phone_seeds = {
@@ -232,7 +265,7 @@ def seed_default_users_if_empty():
             created = 0
             hp = get_password_hash("12345")
             for u_name, f_name, r, em, ph in demo_users:
-                user_inst_id = None if r in ("admin", "cso") else inst.id
+                user_inst_id = None if r == "admin" else inst.id
                 if u_name not in existing_users:
                     u = User(
                         username=u_name,
@@ -252,9 +285,11 @@ def seed_default_users_if_empty():
                     if not existing_user.phone or existing_user.phone.startswith("98765432"):
                         existing_user.phone = ph
                         changed = True
-                    if r == "cso" and existing_user.institution_id is not None:
-                        # Single CSO covers all institutions (not bound to one institution)
+                    if r == "admin" and existing_user.institution_id is not None:
                         existing_user.institution_id = None
+                        changed = True
+                    if r == "cso" and existing_user.institution_id is None:
+                        existing_user.institution_id = inst.id
                         changed = True
                     if changed:
                         db.commit()
@@ -262,19 +297,17 @@ def seed_default_users_if_empty():
                 db.commit()
                 print(f"[Seed] Created {created} default role accounts.")
 
-            from app.models.staff import Staff
-            if not db.query(Staff).filter(Staff.employee_id == "EMP-B-1042").first():
-                db.add(
-                    Staff(
-                        employee_id="EMP-B-1042",
-                        name="Pranav Sharma",
-                        department="Mechanical Engineering",
-                        designation="Professor",
-                        institution_id=inst.id,
-                        is_active=True,
-                    )
-                )
-                db.commit()
+            try:
+                from app.services.guard_sync_service import sync_all_users_to_roster
+                sync_all_users_to_roster(db)
+            except Exception as sync_err:
+                print(f"[Seed] Guard roster sync check: {sync_err}")
+
+            try:
+                from app.services.starter_seed_service import seed_starter_students_if_empty
+                seed_starter_students_if_empty(db)
+            except Exception as ss_err:
+                print(f"[Seed] Starter students seed check: {ss_err}")
 
             try:
                 from app.services.face_enrollment_service import backfill_missing_student_embeddings
@@ -313,6 +346,14 @@ app.mount("/media", StaticFiles(directory=settings.LOCAL_STORAGE_DIR), name="med
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={"detail": f"{type(exc).__name__}: {exc}"},
+    )
+
+
 @app.get("/health", tags=["Health"])
 def health_check():
     return {
@@ -320,6 +361,8 @@ def health_check():
         "service": settings.PROJECT_NAME,
         "database": "connected",
         "storage": settings.STORAGE_BACKEND,
+        "yunet_exists": os.path.exists(settings.FACE_DETECTION_MODEL_PATH),
+        "sface_exists": os.path.exists(settings.FACE_RECOGNITION_MODEL_PATH),
     }
 
 

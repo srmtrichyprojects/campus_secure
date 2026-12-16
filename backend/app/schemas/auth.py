@@ -23,6 +23,8 @@ class Token(BaseModel):
     email: Optional[str] = None
     phone: Optional[str] = None
     full_name: str
+    institution_id: Optional[int] = None
+    institution_name: Optional[str] = None
     device_id: Optional[str] = None
 
 
@@ -34,8 +36,10 @@ class DeviceCountOut(BaseModel):
     phone: Optional[str] = None
     institution_id: Optional[int] = None
     device_count: int
+    is_active: bool = True
     first_login_at: Optional[datetime] = None
     last_login_at: Optional[datetime] = None
+    logged_out_at: Optional[datetime] = None
 
 
 class TokenPayload(BaseModel):

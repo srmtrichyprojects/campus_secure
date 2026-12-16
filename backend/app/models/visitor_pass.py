@@ -11,9 +11,9 @@ class VisitorPass(Base):
     pass_number = Column(String(50), unique=True, index=True, nullable=False)
     visitor_name = Column(String(255), nullable=False, index=True)
     visitor_phone = Column(String(50), nullable=False)
-    photo_url = Column(String(500), nullable=True)
+    photo_url = Column(Text, nullable=True)
     purpose = Column(String(255), nullable=False)
-    proof_document_url = Column(String(500), nullable=True)
+    proof_document_url = Column(Text, nullable=True)
 
     # Event / Access Scope
     event_name = Column(String(255), nullable=True)

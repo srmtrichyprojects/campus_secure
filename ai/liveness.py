@@ -11,7 +11,7 @@ class LivenessEvaluator:
     3. Facial Landmark Geometry: Check face aspect ratio and symmetry.
     """
 
-    def __init__(self, blur_threshold: float = 65.0, texture_threshold: float = 0.55):
+    def __init__(self, blur_threshold: float = 35.0, texture_threshold: float = 0.55):
         self.blur_threshold = blur_threshold
         self.texture_threshold = texture_threshold
 
@@ -35,7 +35,7 @@ class LivenessEvaluator:
         val_std = float(np.std(hsv[:, :, 2]))
 
         # Screen replay detection: screens often exhibit suppressed saturation or unnatural glare
-        screen_spoof_risk = sat_mean < 25.0 or val_std < 18.0
+        screen_spoof_risk = sat_mean < 12.0 or val_std < 12.0
 
         # Calculate combined liveness confidence score
         confidence = 0.5

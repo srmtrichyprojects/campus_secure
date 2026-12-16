@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from app.core.database import Base
 
@@ -14,6 +14,8 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
     role = Column(String(50), nullable=False, index=True)  # security, warden, staff, supervisor, access-supervisor, etc.
     phone = Column(String(50), nullable=True)
+    department = Column(String(150), nullable=True)
+    notes = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
     institution_id = Column(Integer, ForeignKey("institutions.id", ondelete="SET NULL"), nullable=True)
     last_login_at = Column(DateTime, nullable=True)

@@ -7,6 +7,8 @@ export interface StoredSession {
   email?: string;
   phoneNumber?: string;
   fullName: string;
+  institutionId?: number | null;
+  institutionName?: string;
   token?: string;
   refreshToken?: string;
   deviceId?: string;

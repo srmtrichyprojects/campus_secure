@@ -20,6 +20,7 @@ import {
   Users,
 } from "lucide-react";
 import type { StoredSession } from "./authSession";
+import { DEFAULT_INSTITUTION, getSessionInstitution } from "./institutions";
 import type { Role, Screen } from "./App";
 
 export type WebAlertNotification = {
@@ -53,7 +54,7 @@ const WEB_ROLE_META: Record<WebPortalRole, { label: string; name: string; initia
     label: "Chief Security Officer",
     name: "Rohan Mehta",
     initials: "RM",
-    scope: "All 3 Institutions",
+    scope: DEFAULT_INSTITUTION,
   },
   manager: {
     label: "Institute Manager",
@@ -94,21 +95,24 @@ function getWebNavItems(role: WebPortalRole, alertCount: number): WebNavItem[] {
   return [
     { screen: "home", label: "Dashboard", icon: <BarChart3 size={18} /> },
     { screen: "users", label: "Portal Users", icon: <Users size={18} /> },
+    { screen: "admin-locations", label: "Blocks/Locations", icon: <MapPin size={18} /> },
     { screen: "campus-entries", label: "Campus Records", icon: <DoorOpen size={18} /> },
     { screen: "admin-bulk-students", label: "Bulk Student Import", icon: <UploadCloud size={18} /> },
     { screen: "admin-audit-logs", label: "Audit Logs History", icon: <History size={18} /> },
     { screen: "admin-access-settings", label: "Access & Field Settings", icon: <SlidersHorizontal size={18} /> },
     { screen: "login-logs", label: "User Worklog", icon: <FileClock size={18} /> },
-    { screen: "alerts", label: "Notifications", icon: <Bell size={18} />, badge: alertCount > 0 ? alertCount : undefined },
+    { screen: "alerts", label: "Alerts", icon: <Bell size={18} />, badge: alertCount > 0 ? alertCount : undefined },
   ];
 }
 
-function getWebScreenHeading(role: WebPortalRole, active: Screen): { title: string; scope: string } {
+function getWebScreenHeading(
+  role: WebPortalRole,
+  active: Screen,
+  session?: StoredSession | null,
+): { title: string; scope: string } {
   const scope =
-    role === "manager"
-      ? "SRM Institute of Science and Technology"
-      : role === "cso"
-      ? "All 3 Institutions"
+    role === "manager" || role === "cso"
+      ? getSessionInstitution(session)
       : "All Institutions";
   const titles: Partial<Record<Screen, string>> = {
     home: role === "cso" ? "CSO Dashboard" : "Dashboard",
@@ -117,17 +121,18 @@ function getWebScreenHeading(role: WebPortalRole, active: Screen): { title: stri
     unrecognized: "Unrecognized Face",
     unauthorised: "Unauthorized Event",
     success: "Entry Confirmed",
-    alerts: role === "admin" ? "Notifications" : "Security Alerts",
+    alerts: role === "admin" ? "Alerts" : "Security Alerts",
     "campus-entries": role === "manager" ? "Entry Logs" : role === "cso" ? "Entries & Incident Records" : "Campus Records",
-    "login-logs": role === "cso" ? "Worklog - All Institutions" : "User Worklog",
+    "login-logs": role === "cso" ? "Worklog" : "User Worklog",
     "create-guard": "Securities & Supervisors",
-    "create-supervisor": "Create Supervisor",
+    "create-supervisor": "Create Campus Supervisor",
     assignments: "Assignments",
     "manager-students": "Student Directory",
     "add-student": "Add Student",
     "institution-users": "Institution Users",
     "admin-audit-logs": role === "manager" ? "Audit Logs" : "Audit Logs History",
     users: "Portal Users",
+    "admin-locations": "Blocks/Locations",
     "admin-bulk-students": "Bulk Student Import",
     "admin-access-settings": "Access & Field Settings",
     profile: "Account Profile",
@@ -168,7 +173,7 @@ export default function WebPortalLayout({
       .slice(0, 2)
       .toUpperCase() || meta.initials;
   const navItems = getWebNavItems(role, alertCount);
-  const heading = getWebScreenHeading(role, active);
+  const heading = getWebScreenHeading(role, active, session);
 
   useEffect(() => {
     if (!notifOpen) return;
@@ -312,7 +317,7 @@ export default function WebPortalLayout({
                   <div className="web-notif-head">
                     <div>
                       <strong>Security Alerts</strong>
-                      <span>{alertCount} pending review</span>
+                      <span>{alertCount} {alertCount === 1 ? "alert" : "alerts"}</span>
                     </div>
                     <button
                       type="button"

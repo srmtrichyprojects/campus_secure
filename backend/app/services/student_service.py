@@ -260,7 +260,7 @@ def get_student_accommodation(db: Session, register_number: str) -> Optional[Dic
         "year_roman": student.year_roman or "II Year",
         "batch": student.batch or "2023–2028",
         "program": f"{student.department} · {student.year_roman or 'II Year'}",
-        "photo_url": student.photo_url or "/faces/sur_crop.jpg",
+        "photo_url": student.photo_url,
         "residence_type": norm_type,
         "hostel_name": student.hostel_name,
         "hostel_block": student.hostel_block,

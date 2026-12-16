@@ -49,7 +49,7 @@ class Student(Base):
     residence_updated_by = Column(String(100), nullable=True)
 
     # Biometric / Photo
-    photo_url = Column(String(500), nullable=True)
+    photo_url = Column(Text, nullable=True)
     face_embedding = Column(Text, nullable=True)  # JSON-serialized embedding vector
 
     is_active = Column(Boolean, default=True)

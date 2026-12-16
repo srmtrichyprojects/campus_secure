@@ -23,7 +23,11 @@ class Settings(BaseSettings):
 
     # Storage
     STORAGE_BACKEND: str = "local"  # "local" or "minio"
-    LOCAL_STORAGE_DIR: str = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../uploads"))
+    LOCAL_STORAGE_DIR: str = (
+        "/tmp/campus_secure_uploads"
+        if os.environ.get("VERCEL")
+        else os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../uploads"))
+    )
     MINIO_ENDPOINT: str = "http://localhost:9000"
     MINIO_ACCESS_KEY: str = "minioadmin"
     MINIO_SECRET_KEY: str = "minioadmin"
@@ -39,7 +43,7 @@ class Settings(BaseSettings):
     FACE_RECOGNITION_MODEL_PATH: str = os.path.abspath(
         os.path.join(os.path.dirname(__file__), "../../../ai/models/face_recognition_sface_2021dec.onnx")
     )
-    FACE_MATCH_THRESHOLD: float = 0.65
+    FACE_MATCH_THRESHOLD: float = 0.85
     LIVENESS_THRESHOLD: float = 0.75
 
     # CORS

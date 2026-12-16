@@ -13,10 +13,19 @@ from app.schemas.guard import (
     SupervisorUpdate,
     SupervisorBulkImportResponse,
 )
-from app.api.deps import get_current_user, get_current_user_optional, require_roles
+from app.api.deps import get_current_user_optional, require_roles
+from app.core.institutions import normalize_institution_name
 from app.models.user import User
+from app.services.guard_sync_service import _resolve_default_supervisor
+from app.services.institution_scope import effective_cso_institution_name
 
 router = APIRouter(prefix="/guards", tags=["Guards & Supervisors"])
+
+
+def _require_cso_institution(current_user: Optional[User]) -> Optional[str]:
+    if current_user and current_user.role == "cso":
+        return effective_cso_institution_name(current_user)
+    return None
 
 
 @router.get("/", response_model=List[GuardOut])
@@ -43,7 +52,12 @@ def list_guards(
 
     if status:
         q = q.filter(SecurityGuard.status == status)
-    return q.all()
+
+    rows = q.all()
+    cso_inst = _require_cso_institution(current_user)
+    if cso_inst:
+        rows = [g for g in rows if normalize_institution_name(g.institution) == cso_inst]
+    return rows
 
 
 @router.get("/assigned", response_model=List[GuardOut])
@@ -71,6 +85,9 @@ def list_assigned_guards(
     )
     if not guards:
         guards = db.query(SecurityGuard).order_by(SecurityGuard.id).all()
+    cso_inst = _require_cso_institution(current_user)
+    if cso_inst:
+        guards = [g for g in guards if normalize_institution_name(g.institution) == cso_inst]
     return guards
 
 
@@ -84,7 +101,24 @@ def create_guard(
     if existing:
         raise HTTPException(status_code=400, detail="Guard code already registered.")
 
-    guard = SecurityGuard(**guard_in.model_dump())
+    payload = guard_in.model_dump()
+    cso_inst = _require_cso_institution(current_user)
+    if cso_inst:
+        raw_inst = (payload.get("institution") or "").strip()
+        if raw_inst and normalize_institution_name(raw_inst) != cso_inst:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"CSO can only create guards for {cso_inst}.",
+            )
+        payload["institution"] = cso_inst
+    else:
+        payload["institution"] = normalize_institution_name(payload.get("institution"))
+
+    if payload.get("assigned_supervisor_id") is None:
+        sup = _resolve_default_supervisor(db, payload["institution"])
+        if sup:
+            payload["assigned_supervisor_id"] = sup.id
+    guard = SecurityGuard(**payload)
     db.add(guard)
     db.commit()
     db.refresh(guard)
@@ -102,7 +136,25 @@ def update_guard(
     if not guard:
         raise HTTPException(status_code=404, detail="Guard not found.")
 
+    cso_inst = _require_cso_institution(current_user)
+    if cso_inst and normalize_institution_name(guard.institution) != cso_inst:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Guard belongs to another institution.",
+        )
+
     update_data = guard_update.model_dump(exclude_unset=True)
+    if cso_inst and "institution" in update_data:
+        raw_inst = (update_data.get("institution") or "").strip()
+        if raw_inst and normalize_institution_name(raw_inst) != cso_inst:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"CSO cannot reassign guard to another institution ({cso_inst} only).",
+            )
+        update_data["institution"] = cso_inst
+    elif "institution" in update_data and update_data["institution"]:
+        update_data["institution"] = normalize_institution_name(update_data["institution"])
+
     if "guard_code" in update_data and update_data["guard_code"] != guard.guard_code:
         duplicate = db.query(SecurityGuard).filter(
             SecurityGuard.guard_code == update_data["guard_code"],
@@ -124,7 +176,11 @@ def list_supervisors(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
-    return db.query(Supervisor).order_by(Supervisor.id).all()
+    rows = db.query(Supervisor).order_by(Supervisor.id).all()
+    cso_inst = _require_cso_institution(current_user)
+    if cso_inst:
+        rows = [s for s in rows if normalize_institution_name(s.institution) == cso_inst]
+    return rows
 
 
 @router.post("/supervisors", response_model=SupervisorOut)
@@ -139,91 +195,24 @@ def create_supervisor(
     if existing:
         raise HTTPException(status_code=400, detail="Supervisor code already registered.")
 
-    supervisor = Supervisor(**supervisor_in.model_dump())
+    payload = supervisor_in.model_dump()
+    cso_inst = _require_cso_institution(current_user)
+    if cso_inst:
+        raw_inst = (payload.get("institution") or "").strip()
+        if raw_inst and normalize_institution_name(raw_inst) != cso_inst:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"CSO can only create supervisors for {cso_inst}.",
+            )
+        payload["institution"] = cso_inst
+    else:
+        payload["institution"] = normalize_institution_name(payload.get("institution"))
+
+    supervisor = Supervisor(**payload)
     db.add(supervisor)
     db.commit()
     db.refresh(supervisor)
     return supervisor
-
-
-@router.post("/bulk", response_model=GuardBulkImportResponse)
-def bulk_create_guards(
-    records: List[GuardCreate],
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(["cso", "admin"])),
-):
-    existing_codes = {
-        row[0].strip().upper()
-        for row in db.query(SecurityGuard.guard_code).all()
-        if row[0]
-    }
-    created_objs: List[SecurityGuard] = []
-    skipped_codes: List[str] = []
-
-    for rec in records:
-        code = (rec.guard_code or "").strip()
-        if not code or code.upper() in existing_codes:
-            if code:
-                skipped_codes.append(code)
-            continue
-        existing_codes.add(code.upper())
-        payload = rec.model_dump()
-        payload["guard_code"] = code
-        guard = SecurityGuard(**payload)
-        db.add(guard)
-        created_objs.append(guard)
-
-    if created_objs:
-        db.commit()
-        for guard in created_objs:
-            db.refresh(guard)
-
-    return GuardBulkImportResponse(
-        created_count=len(created_objs),
-        skipped_count=len(skipped_codes),
-        skipped_codes=skipped_codes,
-        created_records=created_objs,
-    )
-
-
-@router.post("/supervisors/bulk", response_model=SupervisorBulkImportResponse)
-def bulk_create_supervisors(
-    records: List[SupervisorCreate],
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(["cso", "admin"])),
-):
-    existing_codes = {
-        row[0].strip().upper()
-        for row in db.query(Supervisor.supervisor_code).all()
-        if row[0]
-    }
-    created_objs: List[Supervisor] = []
-    skipped_codes: List[str] = []
-
-    for rec in records:
-        code = (rec.supervisor_code or "").strip()
-        if not code or code.upper() in existing_codes:
-            if code:
-                skipped_codes.append(code)
-            continue
-        existing_codes.add(code.upper())
-        payload = rec.model_dump()
-        payload["supervisor_code"] = code
-        sup = Supervisor(**payload)
-        db.add(sup)
-        created_objs.append(sup)
-
-    if created_objs:
-        db.commit()
-        for sup in created_objs:
-            db.refresh(sup)
-
-    return SupervisorBulkImportResponse(
-        created_count=len(created_objs),
-        skipped_count=len(skipped_codes),
-        skipped_codes=skipped_codes,
-        created_records=created_objs,
-    )
 
 
 @router.patch("/supervisors/{supervisor_id}", response_model=SupervisorOut)
@@ -237,7 +226,25 @@ def update_supervisor(
     if not supervisor:
         raise HTTPException(status_code=404, detail="Supervisor not found.")
 
+    cso_inst = _require_cso_institution(current_user)
+    if cso_inst and normalize_institution_name(supervisor.institution) != cso_inst:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied: Supervisor belongs to another institution.",
+        )
+
     update_data = supervisor_update.model_dump(exclude_unset=True)
+    if cso_inst and "institution" in update_data:
+        raw_inst = (update_data.get("institution") or "").strip()
+        if raw_inst and normalize_institution_name(raw_inst) != cso_inst:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"CSO cannot reassign supervisor to another institution ({cso_inst} only).",
+            )
+        update_data["institution"] = cso_inst
+    elif "institution" in update_data and update_data["institution"]:
+        update_data["institution"] = normalize_institution_name(update_data["institution"])
+
     if "supervisor_code" in update_data and update_data["supervisor_code"] != supervisor.supervisor_code:
         duplicate = db.query(Supervisor).filter(
             Supervisor.supervisor_code == update_data["supervisor_code"],
@@ -265,6 +272,7 @@ def bulk_create_guards(
         for row in db.query(SecurityGuard.guard_code).all()
         if row[0]
     }
+    cso_inst = _require_cso_institution(current_user)
     created_objs: List[SecurityGuard] = []
     skipped_codes: List[str] = []
 
@@ -274,9 +282,22 @@ def bulk_create_guards(
             if code:
                 skipped_codes.append(code)
             continue
-        existing_codes.add(code.upper())
         payload = rec.model_dump()
+        if cso_inst:
+            raw_inst = (payload.get("institution") or "").strip()
+            if raw_inst and normalize_institution_name(raw_inst) != cso_inst:
+                skipped_codes.append(code)
+                continue
+            payload["institution"] = cso_inst
+        else:
+            payload["institution"] = normalize_institution_name(payload.get("institution"))
+
+        existing_codes.add(code.upper())
         payload["guard_code"] = code
+        if payload.get("assigned_supervisor_id") is None:
+            sup = _resolve_default_supervisor(db, payload["institution"])
+            if sup:
+                payload["assigned_supervisor_id"] = sup.id
         guard = SecurityGuard(**payload)
         db.add(guard)
         created_objs.append(guard)
@@ -305,6 +326,7 @@ def bulk_create_supervisors(
         for row in db.query(Supervisor.supervisor_code).all()
         if row[0]
     }
+    cso_inst = _require_cso_institution(current_user)
     created_objs: List[Supervisor] = []
     skipped_codes: List[str] = []
 
@@ -314,8 +336,17 @@ def bulk_create_supervisors(
             if code:
                 skipped_codes.append(code)
             continue
-        existing_codes.add(code.upper())
         payload = rec.model_dump()
+        if cso_inst:
+            raw_inst = (payload.get("institution") or "").strip()
+            if raw_inst and normalize_institution_name(raw_inst) != cso_inst:
+                skipped_codes.append(code)
+                continue
+            payload["institution"] = cso_inst
+        else:
+            payload["institution"] = normalize_institution_name(payload.get("institution"))
+
+        existing_codes.add(code.upper())
         payload["supervisor_code"] = code
         sup = Supervisor(**payload)
         db.add(sup)
