@@ -68,20 +68,29 @@ def _decode_image_bytes(img_bytes: bytes) -> Optional[np.ndarray]:
         return None
 
 
-def _rewrite_remote_image_url(url: str) -> str:
-    """Convert common share links (e.g. Google Drive view links) to direct downloadable URLs."""
+def _extract_google_drive_file_id(url: str) -> Optional[str]:
     raw = url.strip()
     drive_match = re.search(r"drive\.google\.com/file/d/([^/?#]+)", raw, re.IGNORECASE)
     if drive_match:
-        file_id = drive_match.group(1)
-        return f"https://drive.google.com/uc?export=download&id={file_id}"
+        return drive_match.group(1)
     parsed = urllib.parse.urlparse(raw)
     if "drive.google.com" in parsed.netloc.lower() and parsed.path in ("/open", "/uc"):
         qs = urllib.parse.parse_qs(parsed.query)
-        file_id = (qs.get("id") or [None])[0]
-        if file_id:
-            return f"https://drive.google.com/uc?export=download&id={file_id}"
-    return raw
+        return (qs.get("id") or [None])[0]
+    return None
+
+
+def _candidate_remote_image_urls(url: str) -> List[str]:
+    """Return ordered remote URLs, expanding Google Drive share links into direct download candidates."""
+    raw = url.strip()
+    file_id = _extract_google_drive_file_id(raw)
+    if file_id:
+        return [
+            f"https://drive.google.com/uc?export=download&confirm=t&id={file_id}",
+            f"https://lh3.googleusercontent.com/d/{file_id}=s1024",
+            f"https://drive.google.com/uc?export=download&id={file_id}",
+        ]
+    return [raw]
 
 
 def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
@@ -101,23 +110,25 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
 
     # 1. Remote HTTP(S) image URLs (from bulk spreadsheet Photo URL column)
     if raw.lower().startswith(("http://", "https://")):
-        fetch_url = _rewrite_remote_image_url(raw)
-        try:
-            req = urllib.request.Request(
-                fetch_url,
-                headers={
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CampusSecure/1.0",
-                    "Accept": "image/*,*/*;q=0.8",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=15) as resp:
-                img_bytes = resp.read(15 * 1024 * 1024 + 1)
-                if len(img_bytes) > 15 * 1024 * 1024:
-                    return None
-                return _decode_image_bytes(img_bytes)
-        except Exception as exc:
-            print(f"[FaceEnrollment] Failed downloading remote photo '{raw}': {exc}")
-            return None
+        for fetch_url in _candidate_remote_image_urls(raw):
+            try:
+                req = urllib.request.Request(
+                    fetch_url,
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CampusSecure/1.0",
+                        "Accept": "image/*,*/*;q=0.8",
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    img_bytes = resp.read(15 * 1024 * 1024 + 1)
+                    if len(img_bytes) > 15 * 1024 * 1024:
+                        continue
+                    decoded = _decode_image_bytes(img_bytes)
+                    if decoded is not None:
+                        return decoded
+            except Exception as exc:
+                print(f"[FaceEnrollment] Failed downloading remote photo '{fetch_url}': {exc}")
+        return None
 
     # 2. Local /faces/... or /media/... relative asset paths
     if raw.startswith("/faces/"):

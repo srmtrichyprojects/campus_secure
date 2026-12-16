@@ -886,7 +886,6 @@ export function ReportDetailModal({
     if (hasRealDetailValue(authDetails.room_number)) personDetailRows.push({ label: tr("Room Number", "அறை எண்"), value: String(authDetails.room_number) });
     if (hasRealDetailValue(authDetails.bus_route)) personDetailRows.push({ label: tr("Bus Route", "பேருந்து வழி"), value: String(authDetails.bus_route) });
     if (hasRealDetailValue(authDetails.bus_boarding_point)) personDetailRows.push({ label: tr("Boarding Point", "ஏறும் இடம்"), value: String(authDetails.bus_boarding_point) });
-    if (hasRealDetailValue(authDetails.vehicle_number)) personDetailRows.push({ label: tr("Vehicle Number", "வாகன எண்"), value: String(authDetails.vehicle_number) });
   } else {
     if (hasRealDetailValue(report.person_name)) personDetailRows.push({ label: tr("Person's Name", "நபரின் பெயர்"), value: report.person_name, bold: true });
     if (hasRealDetailValue(report.mobile_number)) personDetailRows.push({ label: tr("Mobile Number", "கைபேசி எண்"), value: report.mobile_number });

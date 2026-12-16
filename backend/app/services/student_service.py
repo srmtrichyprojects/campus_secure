@@ -47,6 +47,21 @@ def _normalize_residence_type(raw_type: Optional[str]) -> str:
     raise ValueError("Invalid residence type. Must be Hosteller, PG, or Day Scholar.")
 
 
+def _auto_batch_from_year(year_roman: Optional[str]) -> str:
+    cleaned = re.sub(r"year", "", year_roman or "", flags=re.IGNORECASE).strip().upper()
+    mapping = {
+        "1": "2026-2030",
+        "I": "2026-2030",
+        "2": "2025-2029",
+        "II": "2025-2029",
+        "3": "2024-2028",
+        "III": "2024-2028",
+        "4": "2023-2027",
+        "IV": "2023-2027",
+    }
+    return mapping.get(cleaned, "2026-2030")
+
+
 def _clean_opt(val: Optional[str]) -> Optional[str]:
     if val is None:
         return None
@@ -115,7 +130,8 @@ def _apply_residence_details(
         student.pg_address = None
         student.pg_contact = None
         student.distance_from_campus = None
-        student.residential_address = None
+        if _clean_opt(residential_address) is not None:
+            student.residential_address = _clean_opt(residential_address)
         student.transportation_type = None
         student.bus_route = None
         student.bus_boarding_point = None
@@ -131,7 +147,8 @@ def _apply_residence_details(
         student.hostel_block = None
         student.room_number = None
         student.hostel_address = None
-        student.residential_address = None
+        if _clean_opt(residential_address) is not None:
+            student.residential_address = _clean_opt(residential_address)
         student.transportation_type = None
         student.bus_route = None
         student.bus_boarding_point = None
@@ -159,9 +176,15 @@ def _apply_residence_details(
         clean_vnum = _clean_opt(vehicle_number)
         clean_tdesc = _clean_opt(transport_description)
 
-        if not clean_transport:
+        if clean_transport:
+            low_transport = clean_transport.lower()
+            if low_transport in {"transport", "bus", "college bus", "college transport", "transporter", "shuttle"}:
+                clean_transport = "Transport"
+            elif low_transport in {"own vehicle", "self", "two wheeler", "four wheeler", "bike", "car"}:
+                clean_transport = "Own Vehicle"
+        else:
             if clean_route or clean_boarding:
-                clean_transport = "College Bus"
+                clean_transport = "Transport"
             elif clean_vnum or clean_vtype:
                 clean_transport = "Own Vehicle"
             elif clean_tdesc:
@@ -174,7 +197,7 @@ def _apply_residence_details(
             student.bus_route = None
             student.bus_boarding_point = None
             student.transport_description = None
-        elif clean_transport == "College Bus":
+        elif clean_transport in {"College Bus", "Transport"}:
             student.bus_route = clean_route
             student.bus_boarding_point = clean_boarding
             student.vehicle_type = None
@@ -560,8 +583,8 @@ def bulk_import_students_with_training(
                 if getattr(item, "initials", None):
                     student.initials = str(item.initials).strip()
                 student.department = (getattr(item, "department", None) or student.department or "General").strip()
-                student.year_roman = (getattr(item, "year_roman", None) or student.year_roman or "I Year").strip()
-                student.batch = (getattr(item, "batch", None) or student.batch or "2023-2027").strip()
+                student.year_roman = (getattr(item, "year_roman", None) or student.year_roman or "I").strip()
+                student.batch = (getattr(item, "batch", None) or "").strip() or _auto_batch_from_year(student.year_roman)
                 student.institution_id = inst_id
                 if getattr(item, "local_address", None):
                     student.local_address = item.local_address
@@ -582,8 +605,8 @@ def bulk_import_students_with_training(
                     initials=initials,
                     date_of_birth=getattr(item, "date_of_birth", None),
                     department=(getattr(item, "department", None) or "General").strip(),
-                    year_roman=(getattr(item, "year_roman", None) or "I Year").strip(),
-                    batch=(getattr(item, "batch", None) or "2023-2027").strip(),
+                    year_roman=(getattr(item, "year_roman", None) or "I").strip(),
+                    batch=(getattr(item, "batch", None) or "").strip() or _auto_batch_from_year(getattr(item, "year_roman", None)),
                     institution_id=inst_id,
                     local_address=getattr(item, "local_address", None),
                     permanent_address=getattr(item, "permanent_address", None),

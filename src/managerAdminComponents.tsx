@@ -10,11 +10,13 @@ import {
   CANONICAL_INSTITUTIONS,
   DEFAULT_INSTITUTION,
   INSTITUTION_BLOCKS,
+  INSTITUTION_DEPARTMENTS,
   institutionIdFromName,
   institutionNameFromId,
   isManagerInstitution,
   normalizeInstitutionName,
   type CampusLocationItem,
+  type CanonicalInstitution,
 } from "./institutions";
 import {
   AlertTriangle,
@@ -110,7 +112,6 @@ export type LogFieldVisibility = {
   roomNumber: boolean;
   transportationType: boolean;
   location: boolean;
-  vehicleNumber: boolean;
   boardingPoint: boolean;
   routeNumber: boolean;
 };
@@ -128,7 +129,6 @@ export const DEFAULT_LOG_FIELD_VISIBILITY: LogFieldVisibility = {
   roomNumber: true,
   transportationType: true,
   location: true,
-  vehicleNumber: true,
   boardingPoint: true,
   routeNumber: true,
 };
@@ -144,7 +144,6 @@ export type ManagerEditPermissions = {
   roomNumber: boolean;
   transportationType: boolean;
   residentialLocation: boolean;
-  vehicleNumber: boolean;
   boardingPoint: boolean;
   routeNumber: boolean;
 };
@@ -160,12 +159,21 @@ export const DEFAULT_MANAGER_EDIT_PERMISSIONS: ManagerEditPermissions = {
   roomNumber: true,
   transportationType: true,
   residentialLocation: true,
-  vehicleNumber: true,
   boardingPoint: true,
   routeNumber: true,
 };
 
 export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [];
+
+// Helper: auto-compute academic batch from Year of study
+export function computeBatchFromYear(yr?: string): string {
+  const norm = (yr || "I").replace(/year/gi, "").trim().toUpperCase();
+  if (norm === "1" || norm === "I" || norm === "FIRST") return "2026-2030";
+  if (norm === "2" || norm === "II" || norm === "SECOND") return "2025-2029";
+  if (norm === "3" || norm === "III" || norm === "THIRD") return "2024-2028";
+  if (norm === "4" || norm === "IV" || norm === "FOURTH") return "2023-2027";
+  return "2026-2030";
+}
 
 // Helper: dynamic class code formatter
 export function computeClassCode(dept: string, yr: string, sec: string, reg?: string): string {
@@ -224,17 +232,21 @@ export function ManualAddStudent({
 }) {
   const [name, setName] = useState("");
   const [registerNumber, setRegisterNumber] = useState("");
-  const [department, setDepartment] = useState("Information Technology");
-  const [year, setYear] = useState("II");
-  const [batch, setBatch] = useState("2023–2027");
-  const [section, setSection] = useState("C");
   const [institute, setInstitute] = useState<string>(DEFAULT_INSTITUTION);
+  const availableDepartments =
+    INSTITUTION_DEPARTMENTS[normalizeInstitutionName(institute) as CanonicalInstitution] ||
+    INSTITUTION_DEPARTMENTS[DEFAULT_INSTITUTION];
+  const [department, setDepartment] = useState<string>(
+    INSTITUTION_DEPARTMENTS[DEFAULT_INSTITUTION]?.[0] || "B.Tech Computer Science and Engineering",
+  );
+  const [year, setYear] = useState("I");
+  const [batch, setBatch] = useState("2026-2030");
+  const [section, setSection] = useState("A");
   const [accommodationType, setAccommodationType] = useState<"Day Scholar" | "Hosteller">("Day Scholar");
-  const [hostelName, setHostelName] = useState("");
+  const [hostelName, setHostelName] = useState("Bharathi Hostel");
   const [roomNumber, setRoomNumber] = useState("");
-  const [transportationType, setTransportationType] = useState<"Own Vehicle" | "College Bus">("Own Vehicle");
+  const [transportationType, setTransportationType] = useState<"Own Vehicle" | "Transport">("Own Vehicle");
   const [residentialLocation, setResidentialLocation] = useState("");
-  const [vehicleNumber, setVehicleNumber] = useState("");
   const [boardingPoint, setBoardingPoint] = useState("");
   const [routeNumber, setRouteNumber] = useState("");
   const [localAddress, setLocalAddress] = useState("");
@@ -350,6 +362,7 @@ export function ManualAddStudent({
         .slice(0, 2)
         .toUpperCase() || "ST";
 
+      const resolvedAddress = residentialLocation.trim() || localAddress.trim() || undefined;
       const newStudent: StudentMatch = {
         initials,
         name: name.trim(),
@@ -366,12 +379,12 @@ export function ManualAddStudent({
         roomNumber: accommodationType === "Hosteller" ? roomNumber : undefined,
         transportationType: accommodationType === "Day Scholar" ? transportationType : undefined,
         transport: accommodationType === "Day Scholar" ? transportationType : undefined,
-        residentialLocation: accommodationType === "Day Scholar" && transportationType === "Own Vehicle" ? residentialLocation : undefined,
-        location: accommodationType === "Day Scholar" && transportationType === "Own Vehicle" ? residentialLocation : undefined,
-        vehicleNumber: accommodationType === "Day Scholar" && transportationType === "Own Vehicle" ? vehicleNumber : undefined,
-        boardingPoint: accommodationType === "Day Scholar" && transportationType === "College Bus" ? boardingPoint : undefined,
-        routeNumber: accommodationType === "Day Scholar" && transportationType === "College Bus" ? routeNumber : undefined,
-        localAddress: localAddress.trim() || undefined,
+        residentialAddress: resolvedAddress,
+        residentialLocation: resolvedAddress,
+        location: resolvedAddress,
+        boardingPoint: accommodationType === "Day Scholar" && transportationType === "Transport" ? boardingPoint : undefined,
+        routeNumber: accommodationType === "Day Scholar" && transportationType === "Transport" ? routeNumber : undefined,
+        localAddress: localAddress.trim() || resolvedAddress || undefined,
         permanentAddress: (sameAsLocalAddress ? localAddress : permanentAddress).trim() || undefined,
         photo: finalPhoto,
       };
@@ -392,27 +405,26 @@ export function ManualAddStudent({
         changes: [
           { field: "Full Name", oldVal: "(New Record)", newVal: newStudent.name },
           { field: "Register Number", oldVal: "(New Record)", newVal: newStudent.registerNumber },
+          { field: "Institution", oldVal: "(New Record)", newVal: newStudent.institute },
           { field: "Class", oldVal: "(New Record)", newVal: classCode },
           { field: "Department", oldVal: "(New Record)", newVal: department },
           { field: "Year", oldVal: "(New Record)", newVal: year },
+          { field: "Batch", oldVal: "(New Record)", newVal: batch },
           { field: "Section", oldVal: "(New Record)", newVal: section },
           { field: "Accommodation", oldVal: "(New Record)", newVal: accommodationType },
+          ...(resolvedAddress ? [{ field: "Residential Address", oldVal: "(New Record)", newVal: resolvedAddress }] : []),
           ...(accommodationType === "Day Scholar" && transportationType === "Own Vehicle"
-            ? [
-                { field: "Mode of Transport", oldVal: "(New Record)", newVal: "Own Vehicle" },
-                { field: "Location", oldVal: "(New Record)", newVal: residentialLocation },
-                { field: "Vehicle Number", oldVal: "(New Record)", newVal: vehicleNumber },
-              ]
+            ? [{ field: "Mode of Transport", oldVal: "(New Record)", newVal: "Own Vehicle" }]
             : accommodationType === "Day Scholar"
             ? [
-                { field: "Mode of Transport", oldVal: "(New Record)", newVal: "College Bus" },
+                { field: "Mode of Transport", oldVal: "(New Record)", newVal: "Transport" },
                 { field: "Boarding Point", oldVal: "(New Record)", newVal: boardingPoint },
                 { field: "Route Number", oldVal: "(New Record)", newVal: routeNumber },
               ]
-              : [
-                  { field: "Hostel Name", oldVal: "(New Record)", newVal: hostelName },
-                  { field: "Room Number", oldVal: "(New Record)", newVal: roomNumber },
-                ]),
+            : [
+                { field: "Hostel Name", oldVal: "(New Record)", newVal: hostelName },
+                { field: "Room Number", oldVal: "(New Record)", newVal: roomNumber },
+              ]),
           ...(localAddress.trim() ? [{ field: "Local Address", oldVal: "(New Record)", newVal: localAddress.trim() }] : []),
           ...((sameAsLocalAddress ? localAddress : permanentAddress).trim()
             ? [{ field: "Permanent Address", oldVal: "(New Record)", newVal: (sameAsLocalAddress ? localAddress : permanentAddress).trim() }]
@@ -477,13 +489,14 @@ export function ManualAddStudent({
               {createdStudent.transportationType === "Own Vehicle" && (
                 <>
                   <div><span>Transport</span><strong>Own Vehicle</strong></div>
-                  <div><span>Location</span><strong>{createdStudent.location}</strong></div>
-                  {createdStudent.vehicleNumber && <div><span>Vehicle</span><strong>{createdStudent.vehicleNumber}</strong></div>}
+                  {(createdStudent.residentialAddress || createdStudent.location) && (
+                    <div><span>Residential Address</span><strong>{createdStudent.residentialAddress || createdStudent.location}</strong></div>
+                  )}
                 </>
               )}
-              {createdStudent.transportationType === "College Bus" && (
+              {(createdStudent.transportationType === "College Bus" || createdStudent.transportationType === "Transport") && (
                 <>
-                  <div><span>Transport</span><strong>College Bus</strong></div>
+                  <div><span>Transport</span><strong>{createdStudent.transportationType}</strong></div>
                   <div><span>Boarding</span><strong>{createdStudent.boardingPoint}</strong></div>
                   <div><span>Route</span><strong>{createdStudent.routeNumber}</strong></div>
                 </>
@@ -566,21 +579,48 @@ export function ManualAddStudent({
           </label>
 
           <label className="field">
+            <span>Institution</span>
+            {editorRole === "Institute Manager" ? (
+              <input readOnly value={DEFAULT_INSTITUTION} className="locked-input" />
+            ) : (
+              <select
+                value={institute}
+                onChange={e => {
+                  const nextInst = e.target.value;
+                  setInstitute(nextInst);
+                  const nextDepts = INSTITUTION_DEPARTMENTS[normalizeInstitutionName(nextInst) as CanonicalInstitution] || [];
+                  if (nextDepts.length > 0 && !nextDepts.includes(department)) {
+                    setDepartment(nextDepts[0]);
+                  }
+                }}
+              >
+                {CANONICAL_INSTITUTIONS.map(inst => (
+                  <option key={inst} value={inst}>{inst}</option>
+                ))}
+              </select>
+            )}
+          </label>
+
+          <label className="field">
             <span>Department <b>*</b></span>
             <select value={department} onChange={e => setDepartment(e.target.value)}>
-              <option value="Information Technology">Information Technology (IT)</option>
-              <option value="Computer Science & Engineering">Computer Science & Engineering (CSE)</option>
-              <option value="Electronics & Communication">Electronics & Communication (ECE)</option>
-              <option value="General Medicine & Surgery">General Medicine & Surgery (MED)</option>
-              <option value="Medical Laboratory Technology">Medical Laboratory Technology (MLT)</option>
-              <option value="Mechanical Engineering">Mechanical Engineering (MECH)</option>
+              {availableDepartments.map(dept => (
+                <option key={dept} value={dept}>{dept}</option>
+              ))}
             </select>
           </label>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "8px" }}>
             <label className="field">
               <span>Year</span>
-              <select value={year} onChange={e => setYear(e.target.value)}>
+              <select
+                value={year}
+                onChange={e => {
+                  const nextYear = e.target.value;
+                  setYear(nextYear);
+                  setBatch(computeBatchFromYear(nextYear));
+                }}
+              >
                 <option value="I">I Year</option>
                 <option value="II">II Year</option>
                 <option value="III">III Year</option>
@@ -591,31 +631,17 @@ export function ManualAddStudent({
             <label className="field">
               <span>Section</span>
               <select value={section} onChange={e => setSection(e.target.value)}>
-                <option value="A">Sec A</option>
-                <option value="B">Sec B</option>
-                <option value="C">Sec C</option>
-                <option value="D">Sec D</option>
+                {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"].map(sec => (
+                  <option key={sec} value={sec}>Sec {sec}</option>
+                ))}
               </select>
             </label>
 
             <label className="field">
               <span>Batch</span>
-              <input value={batch} onChange={e => setBatch(e.target.value)} placeholder="2023–2027" />
+              <input value={batch} onChange={e => setBatch(e.target.value)} placeholder="2026-2030" />
             </label>
           </div>
-
-          <label className="field">
-            <span>Institution</span>
-            {editorRole === "Institute Manager" ? (
-              <input readOnly value={DEFAULT_INSTITUTION} className="locked-input" />
-            ) : (
-              <select value={institute} onChange={e => setInstitute(e.target.value)}>
-                {CANONICAL_INSTITUTIONS.map(inst => (
-                  <option key={inst} value={inst}>{inst}</option>
-                ))}
-              </select>
-            )}
-          </label>
 
           <label className="field">
             <span>Accommodation Type</span>
@@ -623,8 +649,8 @@ export function ManualAddStudent({
               value={accommodationType}
               onChange={e => setAccommodationType(e.target.value as "Day Scholar" | "Hosteller")}
             >
-              <option value="Day Scholar">Day Scholar</option>
               <option value="Hosteller">Hosteller</option>
+              <option value="Day Scholar">Day Scholar</option>
             </select>
           </label>
 
@@ -641,7 +667,14 @@ export function ManualAddStudent({
 
               <label className="field">
                 <span>Room Number</span>
-                <input value={roomNumber} onChange={e => setRoomNumber(e.target.value)} placeholder="e.g. B-204" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={roomNumber}
+                  onChange={e => setRoomNumber(e.target.value.replace(/\D/g, ""))}
+                  placeholder="e.g. 204"
+                />
               </label>
             </>
           )}
@@ -652,38 +685,14 @@ export function ManualAddStudent({
                 <span>Mode of Transport</span>
                 <select
                   value={transportationType}
-                  onChange={e => setTransportationType(e.target.value as "Own Vehicle" | "College Bus")}
+                  onChange={e => setTransportationType(e.target.value as "Own Vehicle" | "Transport")}
                 >
                   <option value="Own Vehicle">Own Vehicle</option>
-                  <option value="College Bus">College Bus</option>
+                  <option value="Transport">Transport</option>
                 </select>
               </label>
 
-              {transportationType === "Own Vehicle" && (
-                <>
-                  <label className="field">
-                    <span>Location (Residential Area) <b>*</b></span>
-                    <input
-                      required
-                      value={residentialLocation}
-                      onChange={e => setResidentialLocation(e.target.value)}
-                      placeholder="e.g. Thillai Nagar, Trichy"
-                    />
-                  </label>
-
-                  <label className="field">
-                    <span>Vehicle Registration Number</span>
-                    <input
-                      value={vehicleNumber}
-                      onChange={e => setVehicleNumber(e.target.value)}
-                      placeholder="e.g. TN-45-AZ-9988"
-                      autoCapitalize="characters"
-                    />
-                  </label>
-                </>
-              )}
-
-              {transportationType === "College Bus" && (
+              {transportationType === "Transport" && (
                 <>
                   <label className="field">
                     <span>Boarding Point</span>
@@ -706,6 +715,15 @@ export function ManualAddStudent({
               )}
             </>
           )}
+
+          <label className="field">
+            <span>Residential Address</span>
+            <input
+              value={residentialLocation}
+              onChange={e => setResidentialLocation(e.target.value)}
+              placeholder="e.g. No. 12, Thillai Nagar, Trichy"
+            />
+          </label>
 
           <label className="field">
             <span>Local Address</span>
@@ -798,7 +816,7 @@ export function ManualAddStudent({
                       className={`photo-preview-img ${getPhotoDeviationClass({
                         accommodationType,
                         transportationType: accommodationType === "Day Scholar" ? transportationType : undefined,
-                        routeNumber: accommodationType === "Day Scholar" && transportationType === "College Bus" ? routeNumber : undefined,
+                        routeNumber: accommodationType === "Day Scholar" && transportationType === "Transport" ? routeNumber : undefined,
                       })}`}
                     />
                     <button type="button" className="text-action" onClick={() => setPhotoUrl(null)}>
@@ -835,7 +853,7 @@ export function ManualAddStudent({
                       className={`photo-preview-img ${getPhotoDeviationClass({
                         accommodationType,
                         transportationType: accommodationType === "Day Scholar" ? transportationType : undefined,
-                        routeNumber: accommodationType === "Day Scholar" && transportationType === "College Bus" ? routeNumber : undefined,
+                        routeNumber: accommodationType === "Day Scholar" && transportationType === "Transport" ? routeNumber : undefined,
                       })}`}
                     />
                     <button
@@ -1170,8 +1188,7 @@ export function ManagerStudentDirectory({
     checkField("Hostel Name", editingStudent.hostelName, draft.hostelName);
     checkField("Room Number", editingStudent.roomNumber, draft.roomNumber);
     checkField("Mode of Transport", editingStudent.transportationType, draft.transportationType);
-    checkField("Location", editingStudent.residentialLocation || editingStudent.location, draft.residentialLocation || draft.location);
-    checkField("Vehicle Number", editingStudent.vehicleNumber, draft.vehicleNumber);
+    checkField("Residential Address", editingStudent.residentialAddress || editingStudent.residentialLocation || editingStudent.location, draft.residentialAddress || draft.residentialLocation || draft.location);
     checkField("Boarding Point", editingStudent.boardingPoint, draft.boardingPoint);
     checkField("Route Number", editingStudent.routeNumber, draft.routeNumber);
     checkField("Local Address", editingStudent.localAddress, draft.localAddress);
@@ -1184,6 +1201,7 @@ export function ManagerStudentDirectory({
       nextAccomm === "Day Scholar"
         ? (draft.transportationType || draft.transport || "Own Vehicle")
         : undefined;
+    const resolvedAddr = draft.residentialAddress || draft.residentialLocation || draft.location || draft.localAddress;
     const updatedStudent: StudentMatch = {
       ...draft,
       classCode: updatedClass,
@@ -1192,13 +1210,12 @@ export function ManagerStudentDirectory({
       roomNumber: nextAccomm === "Hosteller" ? draft.roomNumber : undefined,
       hostelAddress: nextAccomm === "Hosteller" ? draft.hostelAddress : undefined,
       transportationType: resolvedTransport,
-      transport: resolvedTransport === "Own Vehicle" || resolvedTransport === "College Bus" ? resolvedTransport : undefined,
-      location: nextAccomm === "Day Scholar" ? (draft.residentialLocation || draft.location) : undefined,
-      residentialLocation: nextAccomm === "Day Scholar" ? (draft.residentialLocation || draft.location) : undefined,
-      residentialAddress: nextAccomm === "Day Scholar" ? (draft.residentialAddress || draft.residentialLocation || draft.location || draft.localAddress) : undefined,
-      vehicleNumber: nextAccomm === "Day Scholar" && resolvedTransport === "Own Vehicle" ? draft.vehicleNumber : undefined,
-      routeNumber: nextAccomm === "Day Scholar" && resolvedTransport === "College Bus" ? draft.routeNumber : undefined,
-      boardingPoint: nextAccomm === "Day Scholar" && resolvedTransport === "College Bus" ? draft.boardingPoint : undefined,
+      transport: resolvedTransport === "Own Vehicle" || resolvedTransport === "College Bus" || resolvedTransport === "Transport" ? resolvedTransport : undefined,
+      location: resolvedAddr,
+      residentialLocation: resolvedAddr,
+      residentialAddress: resolvedAddr,
+      routeNumber: nextAccomm === "Day Scholar" && (resolvedTransport === "College Bus" || resolvedTransport === "Transport") ? draft.routeNumber : undefined,
+      boardingPoint: nextAccomm === "Day Scholar" && (resolvedTransport === "College Bus" || resolvedTransport === "Transport") ? draft.boardingPoint : undefined,
     };
 
     const { timestamp: timeStr, dateTime: isoDateTime } = nowLocalAuditTimestamps();
@@ -1841,20 +1858,7 @@ export function ManagerStudentDirectory({
                           />
                         </label>
                       </div>
-                    ) : (
-                      <label className="field">
-                        <span>
-                          Vehicle Registration Number
-                          {!permissions.vehicleNumber && <span className="lock-tag"><Lock size={12} /> Locked</span>}
-                        </span>
-                        <input
-                          disabled={!permissions.vehicleNumber}
-                          className={!permissions.vehicleNumber ? "locked-input" : ""}
-                          value={draft.vehicleNumber || ""}
-                          onChange={e => setDraft({ ...draft, vehicleNumber: e.target.value })}
-                        />
-                      </label>
-                    )}
+                    ) : null}
                   </>
                 )}
 
@@ -2140,19 +2144,18 @@ export function AdminBulkStudentImport({
   // Template download function (Styled bold headers, larger font, spacious single-cell columns)
   const downloadTemplate = () => {
     const headers = [
-      "Full Name",
+      "Name",
       "Register Number",
+      "Institution",
       "Department",
       "Year",
       "Batch",
       "Section",
-      "Institution",
       "Accommodation Type",
       "Hostel Name",
       "Room Number",
       "Mode of Transport",
-      "Residential Location",
-      "Vehicle Number",
+      "Residential Address",
       "Boarding Point",
       "Route Number",
       "Photo URL",
@@ -2160,22 +2163,21 @@ export function AdminBulkStudentImport({
 
     const instructionsRows = [
       ["Column", "Requirement", "Accepted Format / Example"],
-      ["Full Name", "Required", "Student legal name (min 2 letters), e.g. Arun Kumar"],
-      ["Register Number", "Required", "Unique alphanumeric ID containing digits, e.g. 23IT1080"],
-      ["Department", "Required", "e.g. Information Technology, General Medicine & Surgery"],
-      ["Year", "Required", "I, II, III, IV (or 1, 2, 3, 4)"],
-      ["Batch", "Optional", "e.g. 2023-2027"],
-      ["Section", "Required", "Single or short code, e.g. A, B, C"],
-      ["Institution", "Required", "SRM Institute of Science and Technology, SRM TRP Engineering College, or TSRMMCHRC"],
-      ["Accommodation Type", "Required", "Hosteller, Day Scholar, or PG"],
+      ["Name", "Required", "Student legal name (min 2 letters), e.g. Arun Kumar"],
+      ["Register Number", "Required", "Unique alphanumeric ID containing digits, e.g. 26IT1080"],
+      ["Institution", "Required", `One of: ${CANONICAL_INSTITUTIONS.join(", ")}`],
+      ["Department", "Required", "Department matching the chosen Institution"],
+      ["Year", "Required", "I, II, III, or IV"],
+      ["Batch", "Auto / Optional", "Auto-filled from Year (I->2026-2030, II->2025-2029, III->2024-2028, IV->2023-2027)"],
+      ["Section", "Required", "Single letter A through J"],
+      ["Accommodation Type", "Required", "Hosteller or Day Scholar"],
       ["Hostel Name", "Required if Hosteller", "e.g. Bharathi Hostel"],
-      ["Room Number", "Required if Hosteller", "e.g. B-310"],
-      ["Mode of Transport", "Required if Day Scholar", "Own Vehicle or College Bus"],
-      ["Residential Location", "Required if Own Vehicle", "e.g. Thillai Nagar, Trichy"],
-      ["Vehicle Number", "Required if Own Vehicle", "e.g. TN-45-AZ-1122"],
-      ["Boarding Point", "Required if College Bus", "e.g. Trichy Central Junction"],
-      ["Route Number", "Required if College Bus", "e.g. Route M-14"],
-      ["Photo URL", "Required", "Valid image URL/path or data URI (https://..., /faces/..., data:image/...)"],
+      ["Room Number", "Required if Hosteller", "Numbers only, e.g. 310"],
+      ["Mode of Transport", "Required if Day Scholar", "Own Vehicle or Transport"],
+      ["Residential Address", "Required (Both)", "Residential home address for both Hosteller and Day Scholar"],
+      ["Boarding Point", "Required if Transport", "e.g. Trichy Central Junction"],
+      ["Route Number", "Required if Transport", "e.g. Route M-14"],
+      ["Photo URL", "Required", "Google Drive link or HTTPS image URL (https://...)"],
     ];
 
     const wsStudents = XLSX.utils.aoa_to_sheet([headers]);
@@ -2376,40 +2378,41 @@ export function AdminBulkStudentImport({
 
         const findCol = (aliases: string[]): number =>
           rawHeaders.findIndex(h => aliases.includes(h));
+        const findCols = (aliases: string[]): number[] =>
+          rawHeaders.reduce<number[]>((acc, h, i) => (aliases.includes(h) ? [...acc, i] : acc), []);
 
         const colIdx = {
-          name: findCol(["full name", "name", "student name"]),
+          name: findCol(["name", "full name", "student name"]),
           regNo: findCol(["register number", "register no", "reg no", "reg number"]),
-          dept: findCol(["department", "dept"]),
+          institution: findCol(["institution", "institute"]),
+          deptCols: findCols(["department", "dept"]),
           year: findCol(["year", "year of study", "academic year"]),
           batch: findCol(["batch"]),
           section: findCol(["section", "sec"]),
-          institution: findCol(["institution", "institute"]),
           accommodation: findCol(["accommodation type", "accommodation", "residence type", "residence"]),
           hostelName: findCol(["hostel name", "hostel"]),
           roomNumber: findCol(["room number", "room no", "room"]),
           transport: findCol(["mode of transport", "transportation type", "transport mode", "transport"]),
-          location: findCol(["residential location", "location", "residential address", "area"]),
-          vehicleNumber: findCol(["vehicle number", "vehicle registration number", "vehicle no"]),
+          locationCols: findCols(["residential address", "residential location", "location", "address", "area"]),
           boardingPoint: findCol(["boarding point", "bus boarding point"]),
           routeNumber: findCol(["route number", "bus route", "route no"]),
           photo: findCol(["photo url", "photo", "image url", "image"]),
         };
 
         const missingHeaders: string[] = [];
-        if (colIdx.name === -1) missingHeaders.push("Full Name");
+        if (colIdx.name === -1) missingHeaders.push("Name");
         if (colIdx.regNo === -1) missingHeaders.push("Register Number");
-        if (colIdx.dept === -1) missingHeaders.push("Department");
+        if (colIdx.institution === -1) missingHeaders.push("Institution");
+        if (colIdx.deptCols.length === 0) missingHeaders.push("Department");
         if (colIdx.year === -1) missingHeaders.push("Year");
         if (colIdx.section === -1) missingHeaders.push("Section");
-        if (colIdx.institution === -1) missingHeaders.push("Institution");
         if (colIdx.accommodation === -1) missingHeaders.push("Accommodation Type");
         if (colIdx.photo === -1) missingHeaders.push("Photo URL");
 
         if (missingHeaders.length > 0) {
           setParsedRows([]);
           setUploadError(
-            `Invalid spreadsheet format — missing required column header(s): ${missingHeaders.join(", ")}. Please download and fill the official template.`
+            `Invalid spreadsheet format — missing required column header(s): ${missingHeaders.join(", ")}. Please download and fill the official template or export responses from the Google Form.`
           );
           return;
         }
@@ -2428,12 +2431,18 @@ export function AdminBulkStudentImport({
         dataEntries.forEach(({ row: r, rIdx }, idx) => {
           const excelRowNum = idx + 2;
           const cell = (cIdx: number) => (cIdx >= 0 ? String(r[cIdx] ?? "").trim() : "");
+          const firstNonEmptyCell = (cols: number[]) => {
+            for (const cIdx of cols) {
+              const v = cell(cIdx);
+              if (v) return v;
+            }
+            return "";
+          };
 
           const name = cell(colIdx.name);
           const registerNumber = cell(colIdx.regNo).toUpperCase();
-          const department = cell(colIdx.dept);
+          const department = firstNonEmptyCell(colIdx.deptCols);
           const rawYear = cell(colIdx.year);
-          const batch = cell(colIdx.batch) || "2023–2027";
           const section = cell(colIdx.section).toUpperCase();
           const rawInst = cell(colIdx.institution);
           const institute = normalizeInstitutionName(rawInst);
@@ -2441,8 +2450,7 @@ export function AdminBulkStudentImport({
           const hostelName = cell(colIdx.hostelName);
           const roomNumber = cell(colIdx.roomNumber);
           const transportRaw = cell(colIdx.transport);
-          const residentialLocation = cell(colIdx.location);
-          const vehicleNumber = cell(colIdx.vehicleNumber);
+          const residentialAddress = firstNonEmptyCell(colIdx.locationCols);
           const boardingPoint = cell(colIdx.boardingPoint);
           const routeNumber = cell(colIdx.routeNumber);
           const photo = cell(colIdx.photo) || embeddedRowPhotos[String(rIdx)] || "";
@@ -2450,7 +2458,7 @@ export function AdminBulkStudentImport({
           const rowErrs: string[] = [];
 
           if (!name || !/[a-zA-Z]{2,}/.test(name)) {
-            rowErrs.push("invalid Full Name");
+            rowErrs.push("invalid Name");
           }
           if (!registerNumber || !/^[A-Z0-9\-\/]{4,20}$/.test(registerNumber) || !/\d/.test(registerNumber)) {
             rowErrs.push("invalid Register Number (must contain alphanumeric ID with digits)");
@@ -2467,6 +2475,7 @@ export function AdminBulkStudentImport({
           if (!year) {
             rowErrs.push(`invalid Year ('${rawYear || "empty"}', expected I/II/III/IV)`);
           }
+          const batch = cell(colIdx.batch) || computeBatchFromYear(year || "I");
 
           if (!section || !/^[A-Z0-9]{1,4}$/.test(section)) {
             rowErrs.push("missing/invalid Section");
@@ -2475,7 +2484,7 @@ export function AdminBulkStudentImport({
             rowErrs.push("missing Institution");
           } else if (
             !CANONICAL_INSTITUTIONS.some(ci => ci.toLowerCase() === rawInst.toLowerCase()) &&
-            !/srm|trp|tsrm|mchrc|institution|easwari/i.test(rawInst)
+            !/srm|trp|tsrm|mchrc|flabs|engineering|management|physiotherapy|occupational|allied|hotel|nursing|arts|institution/i.test(rawInst)
           ) {
             rowErrs.push(
               `invalid Institution ('${rawInst}', allowed: ${CANONICAL_INSTITUTIONS.join(", ")})`,
@@ -2489,23 +2498,26 @@ export function AdminBulkStudentImport({
           else if (accLower === "pg") accommodationType = "PG";
           else rowErrs.push(`invalid Accommodation Type ('${accRaw || "empty"}')`);
 
-          let transportationType: "College Bus" | "Own Vehicle" | undefined = undefined;
+          let transportationType: "Transport" | "College Bus" | "Own Vehicle" | undefined = undefined;
           if (accommodationType === "Hosteller") {
             if (!hostelName) rowErrs.push("missing Hostel Name");
             if (!roomNumber) rowErrs.push("missing Room Number");
+            else if (!/^\d+$/.test(roomNumber)) rowErrs.push(`invalid Room Number ('${roomNumber}', numbers only)`);
           } else if (accommodationType === "Day Scholar") {
             const trLower = transportRaw.toLowerCase();
-            if (trLower.includes("bus")) {
-              transportationType = "College Bus";
+            if (trLower.includes("bus") || trLower.includes("transport")) {
+              transportationType = "Transport";
               if (!boardingPoint) rowErrs.push("missing Boarding Point");
               if (!routeNumber) rowErrs.push("missing Route Number");
             } else if (trLower.includes("own") || trLower.includes("vehicle")) {
               transportationType = "Own Vehicle";
-              if (!residentialLocation) rowErrs.push("missing Residential Location");
-              if (!vehicleNumber) rowErrs.push("missing Vehicle Number");
             } else {
-              rowErrs.push(`invalid Mode of Transport ('${transportRaw || "empty"}', expected 'Own Vehicle' or 'College Bus')`);
+              rowErrs.push(`invalid Mode of Transport ('${transportRaw || "empty"}', expected 'Own Vehicle' or 'Transport')`);
             }
+          }
+
+          if (!residentialAddress) {
+            rowErrs.push("missing Residential Address");
           }
 
           const isValidPhoto =
@@ -2516,7 +2528,7 @@ export function AdminBulkStudentImport({
               photo.startsWith("/faces/") ||
               /\.(jpe?g|png|webp)$/i.test(photo));
           if (!isValidPhoto) {
-            rowErrs.push("missing or invalid Photo URL (expected http(s)://, /faces/..., data:image/..., or image filename)");
+            rowErrs.push("missing or invalid Photo URL (expected http(s)://, Google Drive link, /faces/..., data:image/..., or image filename)");
           }
 
           if (rowErrs.length > 0) {
@@ -2543,11 +2555,12 @@ export function AdminBulkStudentImport({
             hostelName: accommodationType === "Hosteller" ? hostelName : undefined,
             roomNumber: accommodationType === "Hosteller" ? roomNumber : undefined,
             transportationType,
-            residentialLocation: accommodationType === "Day Scholar" && transportationType === "Own Vehicle" ? residentialLocation : undefined,
-            location: accommodationType === "Day Scholar" && transportationType === "Own Vehicle" ? residentialLocation : undefined,
-            vehicleNumber: vehicleNumber || undefined,
-            boardingPoint: boardingPoint || undefined,
-            routeNumber: routeNumber || undefined,
+            transport: transportationType,
+            residentialAddress: residentialAddress || undefined,
+            residentialLocation: residentialAddress || undefined,
+            location: residentialAddress || undefined,
+            boardingPoint: accommodationType === "Day Scholar" && transportationType === "Transport" ? boardingPoint : undefined,
+            routeNumber: accommodationType === "Day Scholar" && transportationType === "Transport" ? routeNumber : undefined,
             photo,
           });
         });
@@ -2828,10 +2841,10 @@ export function AdminBulkStudentImport({
                       <td>{s.department}</td>
                       <td>
                         {s.accommodationType === "Hosteller"
-                          ? `Hostel (${s.roomNumber || "B-204"})`
+                          ? `Hostel (${s.roomNumber || "310"})`
                           : s.transportationType === "Own Vehicle"
-                          ? `Own Vehicle · ${s.residentialLocation || s.location || "Trichy"}`
-                          : "College Bus"}
+                          ? `Own Vehicle · ${s.residentialAddress || s.residentialLocation || s.location || "Trichy"}`
+                          : s.transportationType || "Transport"}
                       </td>
                     </tr>
                   ))}
@@ -3343,7 +3356,7 @@ export function AdminAccessSettings({
   const fieldLabels: Record<keyof LogFieldVisibility, string> = {
     name: "Student Name",
     registerNumber: "Register Number",
-    class: "Class Code (e.g. IT-II-C)",
+    class: "Class Code (e.g. IT-I-A)",
     department: "Department",
     year: "Year of Study",
     batch: "Batch",
@@ -3352,8 +3365,7 @@ export function AdminAccessSettings({
     hostelName: "Hostel Name",
     roomNumber: "Room Number",
     transportationType: "Mode of Transport",
-    location: "Location (Residential Area)",
-    vehicleNumber: "Vehicle Registration Number",
+    location: "Residential Address",
     boardingPoint: "Bus Boarding Point",
     routeNumber: "Bus Route Number",
   };
@@ -3368,8 +3380,7 @@ export function AdminAccessSettings({
     hostelName: "Hostel Name",
     roomNumber: "Room Number",
     transportationType: "Mode of Transport",
-    residentialLocation: "Residential Location / Area",
-    vehicleNumber: "Vehicle Registration Number",
+    residentialLocation: "Residential Address",
     boardingPoint: "Bus Boarding Point",
     routeNumber: "Bus Route Number",
   };

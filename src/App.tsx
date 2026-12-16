@@ -255,8 +255,8 @@ export type StudentMatch = {
   permanentAddress?: string;
   contactNumber?: string;
   phoneNumber?: string;
-  transportationType?: "College Bus" | "Own Vehicle" | "Other";
-  transport?: "College Bus" | "Own Vehicle";
+  transportationType?: "Transport" | "College Bus" | "Own Vehicle" | "Other";
+  transport?: "Transport" | "College Bus" | "Own Vehicle";
   boardingPoint?: string;
   routeNumber?: string;
   vehicleType?: string;
@@ -330,7 +330,7 @@ const roleMeta: Record<Role, { label: string; name: string; initials: string; sc
   "access-supervisor": { label: "Access Supervisor", name: "Arun Sharma", initials: "AS", scope: "Main Gate · SRM Institute of Science and Technology", supervisorNumber: "ACS-B-0012", phoneNumber: "1234567897" },
   students: { label: "Student Affairs", name: "Daniel Thomas", initials: "DT", scope: "SRM Institute of Science and Technology · Students", phoneNumber: "1234567898" },
   welfare: { label: "Student Welfare", name: "Dr. Kavitha Rao", initials: "KR", scope: "SRM Institute of Science and Technology · Blockwise student logs", phoneNumber: "1234567899" },
-  admin: { label: "Super admin", name: "Avery Williams", initials: "AW", scope: "All 3 Institutions", phoneNumber: "1234567894" },
+  admin: { label: "Super admin", name: "Avery Williams", initials: "AW", scope: "All 12 Institutions", phoneNumber: "1234567894" },
   cso: { label: "Chief Security Officer", name: "Rohan Mehta", initials: "RM", scope: DEFAULT_INSTITUTION, supervisorNumber: "CSO-0001", phoneNumber: "1234567892" },
   manager: { label: "Institute Manager", name: "Priya Raman", initials: "PR", scope: "SRM Institute of Science and Technology", phoneNumber: "1234567893" },
 };
@@ -1894,8 +1894,8 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
   const profileYear = formatRomanYearWithSuffix(activeStudent.year);
   const studentClass = getStudentClass(activeStudent);
   const modeOfTransport = activeStudent.transportationType || activeStudent.transport;
-  const isOwnVehicle = modeOfTransport === "Own Vehicle" || Boolean(activeStudent.vehicleNumber);
-  const studentLocation = activeStudent.residentialLocation || activeStudent.location || activeStudent.areaOfResidence || (isTrichySRM ? "Thillai Nagar, Trichy" : "Ramapuram, Chennai");
+  const isOwnVehicle = modeOfTransport === "Own Vehicle";
+  const studentLocation = activeStudent.residentialAddress || activeStudent.residentialLocation || activeStudent.location || activeStudent.areaOfResidence || (isTrichySRM ? "Thillai Nagar, Trichy" : "Ramapuram, Chennai");
   const photoCategory = staff
     ? "neutral"
     : resolvePhotoDeviationCategory({
@@ -1990,18 +1990,19 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
               <>
                 {fieldVisibility.hostelName && <div><dt>{tr("Hostel Name", "விடுதி பெயர்")}</dt><dd>{activeStudent.hostelName}</dd></div>}
                 {fieldVisibility.roomNumber && <div><dt>{tr("Room Number", "அறை எண்")}</dt><dd>{activeStudent.roomNumber}</dd></div>}
+                {fieldVisibility.location && activeStudent.residentialAddress && <div><dt>{tr("Residential Address", "குடியிருப்பு முகவரி")}</dt><dd>{activeStudent.residentialAddress}</dd></div>}
               </>
             )}
             {(activeStudent.accommodationType === "Day Scholar" || isOwnVehicle) && (
               <>
-                {fieldVisibility.transportationType && <div><dt>{tr("Mode of Transport", "போக்குவரத்து வகை")}</dt><dd>{modeOfTransport || (isOwnVehicle ? "Own Vehicle" : "College Bus")}</dd></div>}
+                {fieldVisibility.transportationType && <div><dt>{tr("Mode of Transport", "போக்குவரத்து வகை")}</dt><dd>{modeOfTransport || (isOwnVehicle ? "Own Vehicle" : "Transport")}</dd></div>}
                 {isOwnVehicle ? (
                   <>
-                    {fieldVisibility.location && <div><dt>{tr("Location", "இடம்")}</dt><dd>{studentLocation}</dd></div>}
-                    {fieldVisibility.vehicleNumber && activeStudent.vehicleNumber && <div><dt>{tr("Vehicle Number", "வாகன எண்")}</dt><dd>{activeStudent.vehicleNumber}</dd></div>}
+                    {fieldVisibility.location && <div><dt>{tr("Residential Address", "குடியிருப்பு முகவரி")}</dt><dd>{studentLocation}</dd></div>}
                   </>
                 ) : (
                   <>
+                    {fieldVisibility.location && activeStudent.residentialAddress && <div><dt>{tr("Residential Address", "குடியிருப்பு முகவரி")}</dt><dd>{studentLocation}</dd></div>}
                     {fieldVisibility.boardingPoint && <div><dt>{tr("Boarding Point", "ஏறும் இடம்")}</dt><dd>{activeStudent.boardingPoint ?? "N/A"}</dd></div>}
                     {fieldVisibility.routeNumber && <div><dt>{tr("Route Number", "வழி எண்")}</dt><dd>{activeStudent.routeNumber ?? "N/A"}</dd></div>}
                   </>
@@ -7645,9 +7646,6 @@ function UnauthorizedEntryDetailModal({
   if (addrVal && addrVal !== "Not Available") {
     personDetailRows.push({ label: tr("Address", "முகவரி"), value: addrVal });
   }
-  if (row.vehicleNumber) {
-    personDetailRows.push({ label: tr("Vehicle Number", "வாகன எண்"), value: row.vehicleNumber });
-  }
   if (isCsoEntries) {
     const supervisorNote =
       actionNote !== "Not Available"
@@ -11340,6 +11338,7 @@ function StudentAffairsHome({ go, logs = [] }: { go: (screen: Screen) => void; l
 function AdminHome({
   logs,
   reviews = {},
+  liveLocations = [],
 }: {
   go: (screen: Screen) => void;
   logs?: LogRecord[];
@@ -11350,8 +11349,7 @@ function AdminHome({
   const [accessRows, setAccessRows] = useState<any[] | null>(null);
   const [loadingStats, setLoadingStats] = useState(true);
   const [selectedInstitution, setSelectedInstitution] = useState("All Institutions");
-  const [selectedBlock, setSelectedBlock] = useState("All Blocks");
-  const [selectedLocation, setSelectedLocation] = useState("All Locations");
+  const [selectedBlockLocation, setSelectedBlockLocation] = useState("All Blocks / Locations");
   const [adminFromDate, setAdminFromDate] = useState("");
   const [adminToDate, setAdminToDate] = useState("");
 
@@ -11430,52 +11428,21 @@ function AdminHome({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [currentLogs, accessRows, reportsList]);
 
-  const blockOptions = useMemo(() => {
+  const blockLocationOptions = useMemo(() => {
     const set = new Set<string>();
-    const matchesInst = (inst: string) =>
-      selectedInstitution === "All Institutions" || inst === selectedInstitution;
-    currentLogs.forEach(r => {
-      const inst = normalizeInstitutionName(r.institution || DEFAULT_INSTITUTION);
-      const blk = (r.block || "Main Gate").trim();
-      if (matchesInst(inst) && blk) set.add(blk);
-    });
-    if (Array.isArray(accessRows)) {
-      accessRows.forEach(item => {
-        const { inst, blk } = getAccessRowMeta(item);
-        if (matchesInst(inst) && blk) set.add(blk);
+    (liveLocations || [])
+      .filter(loc => loc.is_active !== false)
+      .forEach(loc => {
+        const locInst = normalizeInstitutionName(
+          loc.institution_name || institutionNameFromId(loc.institution_id),
+        );
+        if (selectedInstitution === "All Institutions" || locInst === selectedInstitution) {
+          const cleanName = (loc.name || "").trim();
+          if (cleanName) set.add(cleanName);
+        }
       });
-    }
-    reportsList.forEach(r => {
-      const { inst, blk } = getReportMeta(r);
-      if (matchesInst(inst) && blk) set.add(blk);
-    });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [currentLogs, accessRows, reportsList, selectedInstitution]);
-
-  const locationOptions = useMemo(() => {
-    const set = new Set<string>();
-    const matchesInstAndBlock = (inst: string, blk: string) => {
-      if (selectedInstitution !== "All Institutions" && inst !== selectedInstitution) return false;
-      if (selectedBlock !== "All Blocks" && blk !== selectedBlock) return false;
-      return true;
-    };
-    currentLogs.forEach(r => {
-      const inst = normalizeInstitutionName(r.institution || DEFAULT_INSTITUTION);
-      const blk = (r.block || "Main Gate").trim();
-      if (matchesInstAndBlock(inst, blk) && blk) set.add(blk);
-    });
-    if (Array.isArray(accessRows)) {
-      accessRows.forEach(item => {
-        const { inst, blk } = getAccessRowMeta(item);
-        if (matchesInstAndBlock(inst, blk) && blk) set.add(blk);
-      });
-    }
-    reportsList.forEach(r => {
-      const { inst, blk } = getReportMeta(r);
-      if (matchesInstAndBlock(inst, blk) && blk) set.add(blk);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [currentLogs, accessRows, reportsList, selectedInstitution, selectedBlock]);
+  }, [liveLocations, selectedInstitution]);
 
   const filteredLogs = useMemo(
     () =>
@@ -11483,11 +11450,10 @@ function AdminHome({
         const inst = normalizeInstitutionName(r.institution || DEFAULT_INSTITUTION);
         const blk = (r.block || "Main Gate").trim();
         if (selectedInstitution !== "All Institutions" && inst !== selectedInstitution) return false;
-        if (selectedBlock !== "All Blocks" && blk !== selectedBlock) return false;
-        if (selectedLocation !== "All Locations" && blk !== selectedLocation) return false;
+        if (selectedBlockLocation !== "All Blocks / Locations" && blk !== selectedBlockLocation) return false;
         return true;
       }),
-    [currentLogs, selectedInstitution, selectedBlock, selectedLocation],
+    [currentLogs, selectedInstitution, selectedBlockLocation],
   );
 
   const filteredAccessRows = useMemo(() => {
@@ -11495,28 +11461,25 @@ function AdminHome({
     return accessRows.filter(item => {
       const { inst, blk } = getAccessRowMeta(item);
       if (selectedInstitution !== "All Institutions" && inst !== selectedInstitution) return false;
-      if (selectedBlock !== "All Blocks" && blk !== selectedBlock) return false;
-      if (selectedLocation !== "All Locations" && blk !== selectedLocation) return false;
+      if (selectedBlockLocation !== "All Blocks / Locations" && blk !== selectedBlockLocation) return false;
       return true;
     });
-  }, [accessRows, selectedInstitution, selectedBlock, selectedLocation]);
+  }, [accessRows, selectedInstitution, selectedBlockLocation]);
 
   const filteredReportsList = useMemo(
     () =>
       reportsList.filter(r => {
         const { inst, blk } = getReportMeta(r);
         if (selectedInstitution !== "All Institutions" && inst !== selectedInstitution) return false;
-        if (selectedBlock !== "All Blocks" && blk !== selectedBlock) return false;
-        if (selectedLocation !== "All Locations" && blk !== selectedLocation) return false;
+        if (selectedBlockLocation !== "All Blocks / Locations" && blk !== selectedBlockLocation) return false;
         return true;
       }),
-    [reportsList, selectedInstitution, selectedBlock, selectedLocation],
+    [reportsList, selectedInstitution, selectedBlockLocation],
   );
 
   const hasActiveScopeFilter =
     selectedInstitution !== "All Institutions" ||
-    selectedBlock !== "All Blocks" ||
-    selectedLocation !== "All Locations" ||
+    selectedBlockLocation !== "All Blocks / Locations" ||
     Boolean(adminFromDate || adminToDate);
 
   const matchesAdminDateRange = (dateIso: string) => {
@@ -11639,8 +11602,7 @@ function AdminHome({
                 value={selectedInstitution}
                 onChange={e => {
                   setSelectedInstitution(e.target.value);
-                  setSelectedBlock("All Blocks");
-                  setSelectedLocation("All Locations");
+                  setSelectedBlockLocation("All Blocks / Locations");
                 }}
                 aria-label="Filter by Institution"
               >
@@ -11654,33 +11616,14 @@ function AdminHome({
             </label>
 
             <label className="admin-dashboard-filter-field">
-              <span>Block</span>
+              <span>Block / Location</span>
               <select
-                value={selectedBlock}
-                onChange={e => {
-                  setSelectedBlock(e.target.value);
-                  setSelectedLocation("All Locations");
-                }}
-                aria-label="Filter by Block"
+                value={selectedBlockLocation}
+                onChange={e => setSelectedBlockLocation(e.target.value)}
+                aria-label="Filter by Block or Location"
               >
-                <option value="All Blocks">All Blocks</option>
-                {blockOptions.map(blk => (
-                  <option key={blk} value={blk}>
-                    {blk}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="admin-dashboard-filter-field">
-              <span>Location</span>
-              <select
-                value={selectedLocation}
-                onChange={e => setSelectedLocation(e.target.value)}
-                aria-label="Filter by Location"
-              >
-                <option value="All Locations">All Locations</option>
-                {locationOptions.map(loc => (
+                <option value="All Blocks / Locations">All Blocks / Locations</option>
+                {blockLocationOptions.map(loc => (
                   <option key={loc} value={loc}>
                     {loc}
                   </option>
@@ -11709,8 +11652,7 @@ function AdminHome({
                 className="cso-clear-pill-btn admin-dashboard-filter-reset"
                 onClick={() => {
                   setSelectedInstitution("All Institutions");
-                  setSelectedBlock("All Blocks");
-                  setSelectedLocation("All Locations");
+                  setSelectedBlockLocation("All Blocks / Locations");
                   setAdminFromDate("");
                   setAdminToDate("");
                 }}
@@ -13347,7 +13289,7 @@ function CampusEntries({
   return <>
     <TopBar
       title={isCsoScope ? "Campus entries" : "Campus records"}
-      subtitle={isCsoScope ? `${institution} · Misbehaviour & Unauthorised` : "All 3 Institutions · Read-only"}
+      subtitle={isCsoScope ? `${institution} · Misbehaviour & Unauthorised` : "All 12 Institutions · Read-only"}
       back={() => go("home")}
       action={
         <div className="header-actions">
@@ -13919,7 +13861,6 @@ function AccommodationDetails({
         if (!boardingPoint.trim()) errs.boardingPoint = "Boarding point is required.";
       } else if (transportationType === "Own Vehicle") {
         if (!vehicleType.trim()) errs.vehicleType = "Vehicle type is required.";
-        if (!vehicleNumber.trim()) errs.vehicleNumber = "Vehicle registration number is required.";
       } else if (transportationType === "Other") {
         if (!transportDescription.trim()) errs.transportDescription = "Description of travel mode is required.";
       }
@@ -14347,10 +14288,6 @@ function AccommodationDetails({
                           <span>Vehicle Type</span>
                           <strong>{student.vehicleType || "Two-Wheeler"}</strong>
                         </div>
-                        <div className="residence-detail-row">
-                          <span>Vehicle Registration Number</span>
-                          <strong>{student.vehicleNumber || "TN 45 AB 1234"}</strong>
-                        </div>
                       </>
                     )}
                     {student.transportationType === "Other" && (
@@ -14643,20 +14580,6 @@ function AccommodationDetails({
                         />
                         {errors.vehicleType && <small className="field-error">{errors.vehicleType}</small>}
                       </label>
-
-                      <label className="field">
-                        <span>Vehicle Registration Number *</span>
-                        <input
-                          type="text"
-                          value={vehicleNumber}
-                          onChange={e => {
-                            setVehicleNumber(e.target.value);
-                            if (e.target.value.trim()) setErrors(prev => ({ ...prev, vehicleNumber: "" }));
-                          }}
-                          placeholder="e.g. TN 45 AZ 1234"
-                        />
-                        {errors.vehicleNumber && <small className="field-error">{errors.vehicleNumber}</small>}
-                      </label>
                     </>
                   )}
 
@@ -14748,8 +14671,9 @@ function AccommodationDetails({
   );
 }
 
-function Profile({ role, session, back, onLogout }: { role: Role; session: StoredSession | null; back: () => void; onLogout: () => void }) {
+function Profile({ role, session, back, onLogout }: { role: Role; session: StoredSession | null; back: () => void; onLogout: () => void | Promise<void> }) {
   const { isTamil, tr } = useLanguage();
+  const [loggingOut, setLoggingOut] = useState(false);
   const meta = roleMeta[role];
   const displayName = session?.fullName || meta.name;
   const initials = displayName
@@ -14759,6 +14683,13 @@ function Profile({ role, session, back, onLogout }: { role: Role; session: Store
     .join("")
     .slice(0, 2)
     .toUpperCase() || meta.initials;
+  const triggerLogout = () => {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    Promise.resolve(onLogout()).finally(() => {
+      setLoggingOut(false);
+    });
+  };
   return <>
     <TopBar title={tr("Profile", "சுயவிவரம்")} subtitle={tr("Account & access tools", "கணக்கு & அணுகல் கருவிகள்")} back={back} />
     <div className="page-content">
@@ -14777,7 +14708,7 @@ function Profile({ role, session, back, onLogout }: { role: Role; session: Store
       {(role === "security" || role === "warden" || role === "staff") && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
       {role === "supervisor" && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
       {(role === "students" || role === "welfare" || role === "admin" || role === "cso" || role === "manager" || role === "access-supervisor") && <div className="profile-detail-row"><span>Phone Number</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
-      <Button variant="danger" onClick={onLogout} icon={<LogOut size={17} />}>{tr("Log out", "வெளியேறு")}</Button>
+      <Button variant="danger" onClick={triggerLogout} disabled={loggingOut} icon={<LogOut size={17} />}>{loggingOut ? tr("Logging out...", "வெளியேறுகிறது...") : tr("Log out", "வெளியேறு")}</Button>
     </div>
   </>;
 }
@@ -15099,8 +15030,7 @@ export default function App() {
           transportation_type: newStudent.accommodationType === "Day Scholar" ? (newStudent.transportationType || newStudent.transport || null) : null,
           bus_route: newStudent.accommodationType === "Day Scholar" ? newStudent.routeNumber : null,
           bus_boarding_point: newStudent.accommodationType === "Day Scholar" ? newStudent.boardingPoint : null,
-          vehicle_number: newStudent.accommodationType === "Day Scholar" ? newStudent.vehicleNumber : null,
-          residential_address: newStudent.accommodationType === "Day Scholar" ? (newStudent.residentialAddress || newStudent.residentialLocation || newStudent.location || newStudent.localAddress) : null,
+          residential_address: newStudent.residentialAddress || newStudent.residentialLocation || newStudent.location || newStudent.localAddress || null,
           photo_url: newStudent.photo,
           institution_id: institutionIdFromName(newStudent.institute),
           phone_number: newStudent.phoneNumber || newStudent.contactNumber || null,
@@ -15156,7 +15086,7 @@ export default function App() {
     const normAccomm = normalizeAccommodationType(updatedStudent.accommodationType);
     const cleanedTransport =
       normAccomm === "Day Scholar"
-        ? (updatedStudent.transportationType || updatedStudent.transport || (updatedStudent.routeNumber || updatedStudent.boardingPoint ? "College Bus" : updatedStudent.vehicleNumber ? "Own Vehicle" : undefined))
+        ? (updatedStudent.transportationType || updatedStudent.transport || (updatedStudent.routeNumber || updatedStudent.boardingPoint ? "Transport" : undefined))
         : undefined;
     const normalizedStudent: StudentMatch = {
       ...updatedStudent,
@@ -15170,14 +15100,13 @@ export default function App() {
       pgContact: normAccomm === "PG" ? updatedStudent.pgContact : undefined,
       distanceFromCampus: normAccomm === "PG" ? updatedStudent.distanceFromCampus : undefined,
       transportationType: cleanedTransport,
-      transport: cleanedTransport === "College Bus" || cleanedTransport === "Own Vehicle" ? cleanedTransport : undefined,
+      transport: cleanedTransport === "College Bus" || cleanedTransport === "Transport" || cleanedTransport === "Own Vehicle" ? cleanedTransport : undefined,
       routeNumber: normAccomm === "Day Scholar" ? updatedStudent.routeNumber : undefined,
       boardingPoint: normAccomm === "Day Scholar" ? updatedStudent.boardingPoint : undefined,
       vehicleType: normAccomm === "Day Scholar" ? updatedStudent.vehicleType : undefined,
-      vehicleNumber: normAccomm === "Day Scholar" ? updatedStudent.vehicleNumber : undefined,
-      residentialAddress: normAccomm === "Day Scholar" ? (updatedStudent.residentialAddress || updatedStudent.residentialLocation || updatedStudent.location || updatedStudent.localAddress) : undefined,
-      residentialLocation: normAccomm === "Day Scholar" ? (updatedStudent.residentialLocation || updatedStudent.location || updatedStudent.residentialAddress) : undefined,
-      location: normAccomm === "Day Scholar" ? (updatedStudent.location || updatedStudent.residentialLocation) : undefined,
+      residentialAddress: updatedStudent.residentialAddress || updatedStudent.residentialLocation || updatedStudent.location || updatedStudent.localAddress,
+      residentialLocation: updatedStudent.residentialLocation || updatedStudent.location || updatedStudent.residentialAddress,
+      location: updatedStudent.location || updatedStudent.residentialLocation || updatedStudent.residentialAddress,
     };
 
     const targetRegUpper = normalizedStudent.registerNumber.trim().toUpperCase();
@@ -15225,7 +15154,6 @@ export default function App() {
         bus_route: normalizedStudent.routeNumber || null,
         bus_boarding_point: normalizedStudent.boardingPoint || null,
         vehicle_type: normalizedStudent.vehicleType || null,
-        vehicle_number: normalizedStudent.vehicleNumber || null,
         transport_description: normalizedStudent.transportDescription || null,
         local_address: normalizedStudent.localAddress || null,
         permanent_address: normalizedStudent.permanentAddress || null,
@@ -15258,7 +15186,6 @@ export default function App() {
             transportation_type: normalizedStudent.transportationType || null,
             bus_route: normalizedStudent.routeNumber || null,
             bus_boarding_point: normalizedStudent.boardingPoint || null,
-            vehicle_number: normalizedStudent.vehicleNumber || null,
             residential_address: normalizedStudent.residentialAddress || null,
             local_address: normalizedStudent.localAddress || null,
             permanent_address: normalizedStudent.permanentAddress || null,
@@ -15315,7 +15242,7 @@ export default function App() {
           initials: st.initials,
           department: st.department || "General",
           year_roman: st.year || "I Year",
-          batch: st.batch || "2023–2027",
+          batch: st.batch || "2026-2030",
           institution: normalizeInstitutionName(st.institute),
           institution_id: institutionIdFromName(st.institute),
           residence_type: st.accommodationType || "Day Scholar",
@@ -15324,8 +15251,7 @@ export default function App() {
           transportation_type: st.accommodationType === "Day Scholar" ? (st.transportationType || st.transport || null) : null,
           bus_route: st.accommodationType === "Day Scholar" ? st.routeNumber : null,
           bus_boarding_point: st.accommodationType === "Day Scholar" ? st.boardingPoint : null,
-          vehicle_number: st.accommodationType === "Day Scholar" ? st.vehicleNumber : null,
-          residential_address: st.accommodationType === "Day Scholar" ? (st.residentialAddress || st.residentialLocation || st.location) : null,
+          residential_address: st.residentialAddress || st.residentialLocation || st.location || null,
           photo_url: st.photo,
           phone_number: st.phoneNumber || st.contactNumber,
           contact_number: st.contactNumber || st.phoneNumber,
@@ -15370,8 +15296,9 @@ export default function App() {
             transport: nextAccomm === "Day Scholar" ? (item.transportation_type || orig?.transport) : undefined,
             routeNumber: nextAccomm === "Day Scholar" ? (item.bus_route || undefined) : undefined,
             boardingPoint: nextAccomm === "Day Scholar" ? (item.bus_boarding_point || undefined) : undefined,
-            vehicleNumber: nextAccomm === "Day Scholar" ? (item.vehicle_number || undefined) : undefined,
-            residentialLocation: nextAccomm === "Day Scholar" ? (item.residential_address || orig?.residentialLocation) : undefined,
+            residentialAddress: item.residential_address || orig?.residentialAddress || orig?.residentialLocation,
+            residentialLocation: item.residential_address || orig?.residentialLocation,
+            location: item.residential_address || orig?.location,
             photo: item.photo_url || orig?.photo,
           };
         })
@@ -15712,24 +15639,25 @@ export default function App() {
     go("login");
   };
   const handleLogout = async () => {
-    const activeToken = session?.token;
+    const activeToken = session?.token || (() => {
+      try { return localStorage.getItem("campus_token") || undefined; } catch { return undefined; }
+    })();
     const deviceId = session?.deviceId || getOrCreateDeviceId();
-    try {
-      await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
-        },
-        body: JSON.stringify({ device_id: deviceId }),
-      });
-    } catch {
-      // Proceed with local sign-out even if server unreachable
-    }
+    const logoutFetch = fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
+      method: "POST",
+      keepalive: true,
+      headers: {
+        "Content-Type": "application/json",
+        ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
+      },
+      body: JSON.stringify({ device_id: deviceId }),
+    }).catch(() => {});
+    await Promise.race([logoutFetch, new Promise(resolve => setTimeout(resolve, 1800))]);
     await clearSession();
     setSession(null);
     setStack([]);
-    go("login");
+    setLoginNotice("");
+    setScreen("login");
   };
   const appendScanAccessLog = (opts: {
     logId?: string;

@@ -125,8 +125,6 @@ def lookup_authorised_person(db: Session, identifier: str) -> Tuple[str, str, st
             details["bus_route"] = student.bus_route
         if student.bus_boarding_point:
             details["bus_boarding_point"] = student.bus_boarding_point
-        if student.vehicle_number:
-            details["vehicle_number"] = student.vehicle_number
         if student.residential_address:
             details["residential_address"] = student.residential_address
         if student.photo_url:

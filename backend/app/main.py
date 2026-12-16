@@ -230,8 +230,9 @@ def seed_default_users_if_empty():
 
             inst = db.query(Institution).filter(Institution.id == 1).first()
 
-            # Remove any stale extra institutions beyond the 3 canonical ones
-            extra_insts = db.query(Institution).filter(Institution.id.notin_([1, 2, 3])).all()
+            # Remove any stale extra institutions beyond the canonical list
+            canonical_ids = [int(c["id"]) for c in CANONICAL_INSTITUTIONS]
+            extra_insts = db.query(Institution).filter(Institution.id.notin_(canonical_ids)).all()
             if extra_insts:
                 for ex in extra_insts:
                     db.delete(ex)
