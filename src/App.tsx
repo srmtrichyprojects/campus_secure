@@ -10359,6 +10359,7 @@ function CsoOverviewDashboard({
   viewerRole = "cso",
   topBarContent,
   authorizedLogs,
+  blockLocationOptions,
   externalCumulative,
   externalFromDateProp,
   externalToDateProp,
@@ -10374,6 +10375,7 @@ function CsoOverviewDashboard({
   viewerRole?: "cso" | "manager" | "admin";
   topBarContent?: ReactNode;
   authorizedLogs?: LogRecord[];
+  blockLocationOptions?: string[];
   externalCumulative?: "ON" | "OFF";
   externalFromDateProp?: string;
   externalToDateProp?: string;
@@ -10385,6 +10387,7 @@ function CsoOverviewDashboard({
   const [selectedAccessRow, setSelectedAccessRow] = useState<LogRecord | null>(null);
   const [distributionMode, setDistributionMode] = useState<"cumulative" | "today">("cumulative");
   const [distFilterOpen, setDistFilterOpen] = useState(false);
+  const [drilldownLocationFilter, setDrilldownLocationFilter] = useState("all");
   const [internalFromDate, setInternalFromDate] = useState("");
   const [internalToDate, setInternalToDate] = useState("");
   const fromDate = externalFromDateProp !== undefined ? externalFromDateProp : internalFromDate;
@@ -10722,13 +10725,19 @@ function CsoOverviewDashboard({
               : selectedSector === "tertiary" && authorizedLogs
               ? filteredAuthRows
               : filteredAllRows;
-          const selectedRows = hasSelection
+          const dateFilteredSelectedRows = hasSelection
             ? selectedDayIso
               ? sectorRows.filter(r =>
                   selectedDayIso.length === 7 ? r.dateIso.startsWith(selectedDayIso) : r.dateIso === selectedDayIso,
                 )
               : sectorRows
             : [];
+          const selectedRows =
+            drilldownLocationFilter === "all"
+              ? dateFilteredSelectedRows
+              : dateFilteredSelectedRows.filter(
+                  r => r.location.trim().toLowerCase() === drilldownLocationFilter.trim().toLowerCase(),
+                );
           const tableTitle =
             selectedSector === "primary"
               ? "Unauthorised Records"
@@ -10760,6 +10769,23 @@ function CsoOverviewDashboard({
                   )}
                 </div>
                 <div className="cso-drilldown-actions">
+                  {Array.isArray(blockLocationOptions) && (
+                    <label className="cso-drilldown-location-filter">
+                      <MapPin size={13} />
+                      <select
+                        aria-label="Filter by Block or Location"
+                        value={drilldownLocationFilter}
+                        onChange={e => setDrilldownLocationFilter(e.target.value)}
+                      >
+                        <option value="all">All Blocks / Locations</option>
+                        {blockLocationOptions.map(loc => (
+                          <option key={loc} value={loc}>
+                            {loc}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   {!isAdminOrCso && (
                     <>
                       <CalendarDateButton
@@ -10782,13 +10808,14 @@ function CsoOverviewDashboard({
                       />
                     </>
                   )}
-                  {(selectedSector || selectedDayIso || fromDate || toDate) && (
+                  {(selectedSector || selectedDayIso || fromDate || toDate || drilldownLocationFilter !== "all") && (
                     <button
                       type="button"
                       className="cso-bulk-toggle-btn"
                       onClick={() => {
                         setFromDate("");
                         setToDate("");
+                        setDrilldownLocationFilter("all");
                         clearAll();
                       }}
                     >
@@ -10975,15 +11002,33 @@ function OversightHome({
   logs,
   reviews = {},
   institutionName,
+  liveLocations = [],
 }: {
   role: "cso" | "manager";
   go: (screen: Screen) => void;
   logs?: LogRecord[];
   reviews?: Record<string, ReviewRecord>;
   institutionName?: string;
+  liveLocations?: CampusLocationItem[];
 }) {
   const cso = role === "cso";
   const scopedInstitution = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
+  const csoBlockLocationOptions = useMemo(() => {
+    const liveForInst = (liveLocations || [])
+      .filter(loc => {
+        if (loc.is_active === false) return false;
+        const locInst = normalizeInstitutionName(
+          loc.institution_name || institutionNameFromId(loc.institution_id),
+        );
+        return locInst === scopedInstitution;
+      })
+      .map(loc => (loc.name || "").trim())
+      .filter(Boolean);
+    const fallback = INSTITUTION_BLOCKS[scopedInstitution as keyof typeof INSTITUTION_BLOCKS] || [];
+    return Array.from(new Set(liveForInst.length > 0 ? liveForInst : fallback)).sort((a, b) =>
+      a.localeCompare(b),
+    );
+  }, [liveLocations, scopedInstitution]);
   const [reportsList, setReportsList] = useState<SecurityReport[]>([]);
   const [accessRows, setAccessRows] = useState<any[] | null>(null);
   const [loadingStats, setLoadingStats] = useState(true);
@@ -11050,6 +11095,7 @@ function OversightHome({
         logs={csoScopedLogs}
         reviews={reviews}
         loading={loadingStats}
+        blockLocationOptions={csoBlockLocationOptions}
         onOpenScan={() => go("scan")}
       />
     );
@@ -12628,10 +12674,12 @@ function CsoEntries({
   reviews,
   logs,
   institutionName,
+  liveLocations = [],
 }: {
   reviews: Record<string, ReviewRecord>;
   logs?: LogRecord[];
   institutionName?: string;
+  liveLocations?: CampusLocationItem[];
 }) {
   const csoInstitution = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
   const [reports, setReports] = useState<SecurityReport[]>([]);
@@ -12731,13 +12779,21 @@ function CsoEntries({
     [allIncidentRows, fromDate, toDate]
   );
 
-  const locationOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(allIncidentRows.map(item => item.location.trim()).filter(loc => loc && loc !== "—"))
-      ).sort((a, b) => a.localeCompare(b)),
-    [allIncidentRows]
-  );
+  const locationOptions = useMemo(() => {
+    const liveForInst = (liveLocations || [])
+      .filter(loc => {
+        if (loc.is_active === false) return false;
+        const locInst = normalizeInstitutionName(
+          loc.institution_name || institutionNameFromId(loc.institution_id),
+        );
+        return locInst === csoInstitution;
+      })
+      .map(loc => (loc.name || "").trim())
+      .filter(Boolean);
+    const fallback = INSTITUTION_BLOCKS[csoInstitution as keyof typeof INSTITUTION_BLOCKS] || [];
+    const scopedSource = liveForInst.length > 0 ? liveForInst : fallback;
+    return Array.from(new Set(scopedSource)).sort((a, b) => a.localeCompare(b));
+  }, [liveLocations, csoInstitution]);
 
   const locationFilteredRows = useMemo(
     () =>
@@ -16050,10 +16106,10 @@ export default function App() {
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} />;
     else if (screen === "create-guard") content = <CreateGuard accountType="security" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} />;
     else if (screen === "create-supervisor") content = <CreateGuard accountType="supervisor" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} />;
-    else if (screen === "campus-entries") content = <CsoEntries reviews={reviews} logs={logs} institutionName={csoInst} />;
+    else if (screen === "campus-entries") content = <CsoEntries reviews={reviews} logs={logs} institutionName={csoInst} liveLocations={liveLocations} />;
     else if (screen === "audit" || screen === "logs" || screen === "manager-students" || screen === "add-student") content = <AccessDenied role={role} go={go} />;
     else if (screen === "login-logs") content = <Worklog go={go} scope="cso" session={session} logs={logs} institutionName={csoInst} />;
-    else content = <OversightHome role="cso" go={go} logs={logs} reviews={reviews} institutionName={csoInst} />;
+    else content = <OversightHome role="cso" go={go} logs={logs} reviews={reviews} institutionName={csoInst} liveLocations={liveLocations} />;
   } else if (role === "welfare") {
     if (screen === "welfare-logs") content = <WelfareBlockLogs reviews={reviews} logs={logs} />;
     else if (screen === "accommodation-details") content = (

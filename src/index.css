@@ -6701,6 +6701,38 @@ h1, h2, h3, p, dl, dd { margin: 0; }
   gap: 8px;
 }
 
+.cso-drilldown-location-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid #dbe2eb;
+  border-radius: 9px;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cso-drilldown-location-filter:hover,
+.cso-drilldown-location-filter:focus-within {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #0b5ed7;
+}
+
+.cso-drilldown-location-filter select {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+  max-width: 210px;
+}
+
 @keyframes csoFadeIn {
   from {
     opacity: 0;

@@ -3869,33 +3869,6 @@ export function AdminLocationsDirectory({
 
   return (
     <div className="page-content cso-web-page">
-      <div className="cso-kpi-grid four admin-locations-kpi-grid" aria-label="Blocks and Locations summary">
-        <button
-          type="button"
-          className={`cso-kpi-card blue admin-locations-kpi-btn ${instFilter === "All Institutions" ? "selected" : ""}`}
-          onClick={() => setInstFilter("All Institutions")}
-        >
-          <span className="cso-kpi-label">Total Blocks / Locations</span>
-          <strong>{locations.length}</strong>
-          <small>Across all 3 institutions</small>
-        </button>
-        {CANONICAL_INSTITUTIONS.map(inst => {
-          const cnt = locations.filter(l => normalizeInstitutionName(l.institution_name) === inst).length;
-          return (
-            <button
-              type="button"
-              key={inst}
-              className={`cso-kpi-card admin-locations-kpi-btn ${instFilter === inst ? "selected" : ""}`}
-              onClick={() => setInstFilter(prev => (prev === inst ? "All Institutions" : inst))}
-            >
-              <span className="cso-kpi-label">{inst}</span>
-              <strong>{cnt}</strong>
-              <small>Assigned blocks &amp; gates</small>
-            </button>
-          );
-        })}
-      </div>
-
       <section className="cso-web-filter-card admin-locations-filter-card">
         <div className="admin-locations-toolbar">
           <div className="cso-inline-search admin-locations-search">
@@ -3918,7 +3891,7 @@ export function AdminLocationsDirectory({
             onChange={e => setInstFilter(e.target.value)}
             aria-label="Filter by institution"
           >
-            <option value="All Institutions">All 3 Institutions</option>
+            <option value="All Institutions">All 12 Institutions</option>
             {CANONICAL_INSTITUTIONS.map(inst => (
               <option key={inst} value={inst}>{inst}</option>
             ))}
