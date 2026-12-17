@@ -169,6 +169,8 @@ type ReviewAction = {
   incident_date?: string;
   incident_time?: string;
   incident_datetime?: string;
+  actor_role?: string;
+  is_final_decision?: boolean;
 };
 
 type IncidentData = {
@@ -3776,9 +3778,47 @@ function getDedupedPortalReports(reports: SecurityReport[], role: Role): Securit
   });
   return role === "manager" ? deduped.filter(r => r.classification === "AUTHORISED") : deduped;
 }
+const isCsoFinalReviewAction = (action: ReviewAction): boolean => {
+  const actorRole = String(action.actor_role || "").toLowerCase();
+  const actorNum = String(action.actorNumber || action.supervisor_id || "").toUpperCase();
+  return (
+    Boolean(action.is_final_decision) ||
+    action.type === "Revoked" ||
+    actorRole === "cso" ||
+    actorRole === "admin" ||
+    actorNum.startsWith("CSO-") ||
+    actorNum.startsWith("ADM-")
+  );
+};
+
+const hasCsoFinalDecision = (review: ReviewRecord): boolean =>
+  review.status === "Revoked" || review.actions.some(isCsoFinalReviewAction);
+
+const hasSupervisorReviewDecision = (review: ReviewRecord): boolean =>
+  review.actions.some(action => {
+    if (isCsoFinalReviewAction(action)) return false;
+    if (action.actorNumber === "GUARD-AUTO") return false;
+    const actorRole = String(action.actor_role || "").toLowerCase();
+    const actorNum = String(action.actorNumber || action.supervisor_id || "").toUpperCase();
+    const isSupervisor = actorRole === "supervisor" || actorNum.startsWith("SUP-");
+    return (
+      isSupervisor &&
+      (action.type === "Unauthorised" || action.type === "Authorised" || action.type === "Verified")
+    );
+  });
+
 const deduplicateReviewActions = (actions?: ReviewAction[]): ReviewAction[] => {
   if (!Array.isArray(actions) || actions.length === 0) return [];
-  return [actions[actions.length - 1]];
+  const byRoleAndType = new Map<string, ReviewAction>();
+  actions.forEach(action => {
+    const roleTag = isCsoFinalReviewAction(action)
+      ? "cso"
+      : action.actorNumber === "GUARD-AUTO"
+      ? "guard-auto"
+      : "supervisor";
+    byRoleAndType.set(`${roleTag}:${action.type}`, action);
+  });
+  return Array.from(byRoleAndType.values());
 };
 
 const reviewFor = (reviews: Record<string, ReviewRecord>, row: LogRecord): ReviewRecord => {
@@ -7681,7 +7721,6 @@ function UnifiedIncidentTable({
               <th>{tr("Contact", "தொலைபேசி")}</th>
               <th>{tr("Location", "இடம்")}</th>
               <th>{tr("Reported By", "அறிக்கை அளித்தவர்")}</th>
-              <th>{tr("Details", "விவரம்")}</th>
               <th>{tr("Status", "நிலை")}</th>
               <th>{tr("Date & Time", "தேதி & நேரம்")}</th>
               <th>{tr("Action", "செயல்")}</th>
@@ -7709,7 +7748,6 @@ function UnifiedIncidentTable({
                 <td>{item.contact}</td>
                 <td>{item.location}</td>
                 <td>{item.reportedBy}</td>
-                <td className="action-taken-cell" title={item.details}>{item.details}</td>
                 <td>
                   <Status tone={item.statusTone}>{translateStatusText(isTamil, item.statusLabel)}</Status>
                 </td>
@@ -8320,17 +8358,14 @@ function Audit({
               <div className="cso-kpi-card">
                 <span className="cso-kpi-label">{tr("TOTAL USERS", "மொத்த பயனர்கள்")}</span>
                 <strong>{worklogRows.length}</strong>
-                <small>{tr("Filtered shift entries", "வடிகட்டப்பட்ட ஷிஃப்ட் பதிவுகள்")}</small>
               </div>
               <div className="cso-kpi-card auth">
                 <span className="cso-kpi-label">{tr("TOTAL LOGGED TIME", "மொத்த பதிவு நேரம்")}</span>
                 <strong>{formatDuration(totalMinutes)}</strong>
-                <small>{tr("Cumulative active hours", "மொத்த செயல்பாட்டு நேரம்")}</small>
               </div>
               <div className="cso-kpi-card pending">
                 <span className="cso-kpi-label">{tr("ACTIVE SHIFT", "செயலில் உள்ள ஷிஃப்ட்")}</span>
                 <strong>{activeShiftCount}</strong>
-                <small>{tr("Currently active on shift", "தற்போது பணியில் உள்ளவர்கள்")}</small>
               </div>
             </div>
             <div className="cso-entries-result-bar" style={{ marginBottom: "8px" }}>
@@ -8592,15 +8627,19 @@ function Alerts({
 
   const openIncidentDialog = (nextDialog: "unauthorised" | "revoke") => {
     if (!selected) return;
-    setUnauthFullName(
-      selected.name && !missingValues.includes(selected.name.trim().toLowerCase()) && !/unrecogni[sz]ed|unknown person|external visitor/i.test(selected.name)
+    const latestIncident = [...reviewFor(reviews, selected).actions]
+      .reverse()
+      .find(a => a.full_name || a.address || a.contact_number || a.purpose || a.vehicle_number);
+    const defaultName =
+      latestIncident?.full_name ||
+      (selected.name && !missingValues.includes(selected.name.trim().toLowerCase()) && !/unrecogni[sz]ed|unknown person|external visitor/i.test(selected.name)
         ? selected.name
-        : ""
-    );
-    setUnauthAddress("");
-    setUnauthContactNumber(selected.phoneNumber || "");
-    setUnauthVehicleNumber(selected.vehicleNumber || "");
-    setUnauthPurpose("");
+        : "");
+    setUnauthFullName(defaultName);
+    setUnauthAddress(latestIncident?.address || "");
+    setUnauthContactNumber(latestIncident?.contact_number || selected.phoneNumber || "");
+    setUnauthVehicleNumber(latestIncident?.vehicle_number || selected.vehicleNumber || "");
+    setUnauthPurpose(latestIncident?.purpose || "");
     setActionTaken("");
     setUnauthProofPhoto(null);
     setUnauthVoiceNote(null);
@@ -8979,27 +9018,36 @@ function Alerts({
             <section className="info-card action-history"><div className="card-kicker"><History size={15} />{tr("ACTION HISTORY", "நடவடிக்கை வரலாறு")}</div><div className="history-list">{role !== "security" && <div><i><Shield size={13} /></i><p><strong>{tr("Original event recorded", "அசல் நிகழ்வு பதிவு செய்யப்பட்டது")}</strong><span>{selected.guard} · {selected.guardNumber}</span><small>{selected.dateTime.replace("T", " ")} · {selected.block}</small></p></div>}{visibleActions.map((action, index) => <div key={`${action.timestamp}${index}`}><i className={action.type === "Unauthorised" ? "danger-history" : ""}>{action.type === "Verified" || action.type === "Authorised" || action.type === "Revoked" ? <Check size={13} /> : <ShieldAlert size={13} />}</i><p><strong>{translateStatusText(isTamil, action.type)}</strong><span>{action.actor} · {action.actorNumber}</span><small>{action.timestamp}{action.reason ? ` · ${action.reason}` : ""}</small>{action.full_name && <small className="action-history-details">{tr("Name", "பெயர்")}: {action.full_name} · {tr("Contact", "தொடர்பு")}: {action.contact_number || "N/A"} · {tr("Location", "இடம்")}: {action.location || "N/A"}{action.purpose ? ` · ${tr("Purpose", "நோக்கம்")}: ${action.purpose}` : ""}</small>}</p></div>)}</div></section>
           );
         })()}
-        {(role === "cso" || role === "manager" || role === "supervisor") && (
-          <div className={`review-actions ${role === "cso" || role === "manager" ? "two-actions" : ""}`}>
-            <Button
-              variant="warning"
-              onClick={() => openIncidentDialog("unauthorised")}
-              icon={<ShieldAlert size={16} />}
-              disabled={review.status === "Unauthorised" || review.status === "Revoked"}
-            >
-              {tr("Unauthorized", "அனுமதியற்றது")}
-            </Button>
-            {(role === "cso" || role === "manager") && (
+        {(role === "cso" || role === "manager" || role === "supervisor") && (() => {
+          const csoFinalized = hasCsoFinalDecision(review);
+          const supervisorSubmitted = hasSupervisorReviewDecision(review);
+          const unauthDisabled =
+            role === "cso" || role === "manager"
+              ? csoFinalized
+              : csoFinalized || supervisorSubmitted || (review.status === "Unauthorised" && review.actions.length === 0);
+          const revokeDisabled = csoFinalized || review.status === "Revoked";
+          return (
+            <div className={`review-actions ${role === "cso" || role === "manager" ? "two-actions" : ""}`}>
               <Button
-                onClick={() => openIncidentDialog("revoke")}
-                icon={<ShieldCheck size={16} />}
-                disabled={review.status === "Revoked"}
+                variant="warning"
+                onClick={() => openIncidentDialog("unauthorised")}
+                icon={<ShieldAlert size={16} />}
+                disabled={unauthDisabled}
               >
-                {tr("Revoke", "ரத்து செய்")}
+                {tr("Unauthorized", "அனுமதியற்றது")}
               </Button>
-            )}
-          </div>
-        )}
+              {(role === "cso" || role === "manager") && (
+                <Button
+                  onClick={() => openIncidentDialog("revoke")}
+                  icon={<ShieldCheck size={16} />}
+                  disabled={revokeDisabled}
+                >
+                  {tr("Revoke", "ரத்து செய்")}
+                </Button>
+              )}
+            </div>
+          );
+        })()}
       </div>
       {dialog && (
         <div className="dialog-backdrop">
@@ -9434,7 +9482,10 @@ function Alerts({
               .filter((row): row is LogRecord => Boolean(row))
               .forEach(row => {
                 const rev = reviewFor(reviews, row);
-                const isPending = rev.status === "Pending Verification";
+                const isPending =
+                  role === "cso"
+                    ? !hasCsoFinalDecision(rev)
+                    : rev.status === "Pending Verification";
                 const parsedTs = Date.parse((row.dateTime || "").replace(" ", "T")) || 0;
                 entries.push({
                   kind: "log",
@@ -12671,17 +12722,14 @@ function Worklog({
             <div className="cso-kpi-card">
               <span className="cso-kpi-label">TOTAL USERS</span>
               <strong>{rows.length}</strong>
-              <small>Filtered shift entries</small>
             </div>
             <div className="cso-kpi-card auth">
               <span className="cso-kpi-label">TOTAL LOGGED TIME</span>
               <strong>{formatDuration(totalMinutes)}</strong>
-              <small>Cumulative active hours</small>
             </div>
             <div className="cso-kpi-card pending">
               <span className="cso-kpi-label">ACTIVE SHIFT</span>
               <strong>{activeShiftCount}</strong>
-              <small>Currently active on shift</small>
             </div>
           </div>
         ) : !isAdminWebWorklog ? (
@@ -13011,7 +13059,6 @@ function CsoEntries({
       "Contact",
       "Location",
       "Reported By",
-      "Details",
       "Status",
       "Date & Time",
     ];
@@ -13026,7 +13073,6 @@ function CsoEntries({
           esc(item.contact),
           esc(item.location),
           esc(item.reportedBy),
-          esc(item.details),
           esc(formatCsoStatusLabel(item.statusLabel)),
           esc(item.displayDateTime),
         ].join(",")
@@ -16071,8 +16117,11 @@ export default function App() {
     incidentData?: IncidentData
   ) => {
     const key = recordKey(row);
-    const actorName = roleMeta[role].name;
-    const actorNumber = roleMeta[role].supervisorNumber ?? "SUP-B-0004";
+    const isCsoActor = role === "cso" || role === "admin";
+    const actorName = session?.fullName || roleMeta[role].name;
+    const actorNumber = isCsoActor
+      ? (roleMeta.cso.supervisorNumber || "CSO-0001")
+      : (roleMeta[role].supervisorNumber ?? "SUP-B-0004");
     const timestamp = new Date().toLocaleString("en-GB", { hour12: false }).replace(",", "");
     const incDate = incidentData?.dateTime ? incidentData.dateTime.split("T")[0] : undefined;
     const incTime = incidentData?.dateTime ? incidentData.dateTime.split("T")[1] : undefined;
@@ -16083,6 +16132,8 @@ export default function App() {
       type,
       actor: actorName,
       actorNumber: actorNumber,
+      actor_role: role,
+      is_final_decision: isCsoActor,
       timestamp,
       reason: actionReason,
       event_id: row.logId || key,
@@ -16107,12 +16158,20 @@ export default function App() {
       const existing = reviewFor(current, row);
       if (
         existing.status === "Revoked" ||
-        (type === "Unauthorised" && existing.status === "Unauthorised") ||
+        hasCsoFinalDecision(existing) ||
+        (!isCsoActor && type === "Unauthorised" && hasSupervisorReviewDecision(existing)) ||
         (type === "Authorised" && (existing.status === "Authorised" || existing.status === "Verified"))
       ) {
         return current;
       }
-      return { ...current, [key]: { status: type, actions: [action] } };
+      const retainedActions = existing.actions.filter(
+        a =>
+          a.actorNumber !== "GUARD-AUTO" &&
+          !(isCsoActor
+            ? isCsoFinalReviewAction(a)
+            : (!isCsoFinalReviewAction(a) && a.type === type)),
+      );
+      return { ...current, [key]: { status: type, actions: [...retainedActions, action] } };
     });
     setLogs(current =>
       current.map(l => {
@@ -16163,9 +16222,22 @@ export default function App() {
         proof_photo: incidentData?.proofPhoto,
         voice_note: incidentData?.voiceNote,
       }),
-    }).catch(err => {
-      console.warn("Could not sync supervisor review to backend:", err);
-    });
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(saved => {
+        if (saved && Array.isArray(saved.review_actions) && saved.review_actions.length > 0) {
+          setReviews(current => ({
+            ...current,
+            [key]: {
+              status: (saved.review_status as ReviewStatus) || type,
+              actions: saved.review_actions,
+            },
+          }));
+        }
+      })
+      .catch(err => {
+        console.warn("Could not sync supervisor review to backend:", err);
+      });
   };
   const createVisitorPass = (draft: VisitorPassDraft) => {
     const pass: VisitorPass = {

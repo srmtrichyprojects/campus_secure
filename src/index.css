@@ -5752,7 +5752,7 @@ h1, h2, h3, p, dl, dd { margin: 0; }
   color: #ca8a04;
 }
 
-/* Entries Table: fit all 9 columns cleanly inside desktop viewport without clipping */
+/* Entries Table: fit all 8 columns cleanly inside desktop viewport without clipping */
 .web-portal-shell .cso-entries-table {
   width: 100%;
   min-width: 0 !important;
@@ -5805,31 +5805,24 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 }
 
 .web-portal-shell .cso-entries-table td:nth-child(6) {
-  max-width: 165px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.web-portal-shell .cso-entries-table td:nth-child(7) {
   white-space: nowrap;
 }
 
-.web-portal-shell .cso-entries-table td:nth-child(7) .status {
+.web-portal-shell .cso-entries-table td:nth-child(6) .status {
   font-size: 10.5px;
   padding: 3px 9px;
   white-space: nowrap;
 }
 
-.web-portal-shell .cso-entries-table td:nth-child(8) {
+.web-portal-shell .cso-entries-table td:nth-child(7) {
   white-space: normal;
   min-width: 92px;
   max-width: 110px;
   font-size: 11.5px;
 }
 
-.web-portal-shell .cso-entries-table th:nth-child(9),
-.web-portal-shell .cso-entries-table td:nth-child(9) {
+.web-portal-shell .cso-entries-table th:nth-child(8),
+.web-portal-shell .cso-entries-table td:nth-child(8) {
   width: 56px;
   padding-right: 10px;
   text-align: center;

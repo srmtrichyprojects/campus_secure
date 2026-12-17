@@ -131,12 +131,24 @@ def list_access_logs(
     return attach_institution_to_access_logs(db, rows)
 
 
+def _is_cso_final_action(act: Dict[str, Any]) -> bool:
+    actor_role = str(act.get("actor_role") or "").lower()
+    actor_num = str(act.get("actorNumber") or act.get("supervisor_id") or "").upper()
+    return (
+        bool(act.get("is_final_decision"))
+        or act.get("type") == "Revoked"
+        or actor_role in ("cso", "admin")
+        or actor_num.startswith(("CSO-", "ADM-"))
+    )
+
+
 def review_access_log(
     db: Session,
     log_id: Any,
     review: AccessLogReviewRequest,
     actor_name: str,
     actor_number: str,
+    actor_role: str = "supervisor",
     effective_sup_id: Optional[int] = None,
     cso_institution_id: Optional[int] = None,
 ) -> AccessLog:
@@ -189,17 +201,19 @@ def review_access_log(
             if guard and guard.assigned_supervisor_id and guard.assigned_supervisor_id != effective_sup_id:
                 raise PermissionError("Access denied: Event is outside supervisor's assigned institutional scope.")
 
-    # 3. Prevent duplicate or conflicting decisions
+    # 3. Only CSO has the final decision; Supervisor actions escalate/record without locking CSO out
     current_actions = list(log_entry.review_actions or [])
     prev_status = log_entry.review_status
+    is_cso_actor = actor_role in ("cso", "admin") or str(actor_number).upper().startswith(("CSO-", "ADM-"))
+    has_cso_final = (prev_status == "Revoked") or any(_is_cso_final_action(a) for a in current_actions)
 
-    # If already revoked, cannot transition
-    if prev_status == "Revoked":
+    # Once CSO has taken the final decision, neither Supervisor nor CSO can overwrite it
+    if has_cso_final:
         return log_entry
 
-    # If already in the target state, check for duplicate action to prevent redundant review entries
-    if prev_status == review.action_type:
-        if current_actions and current_actions[-1].get("type") == review.action_type:
+    # Prevent duplicate Supervisor decision for the same status
+    if not is_cso_actor and prev_status == review.action_type:
+        if any(not _is_cso_final_action(a) and str(a.get("actorNumber") or "") != "GUARD-AUTO" and a.get("type") == review.action_type for a in current_actions):
             return log_entry
 
     # If already Authorised/Verified and requesting Authorised/Verified
@@ -223,6 +237,8 @@ def review_access_log(
         "type": review.action_type,
         "actor": actor_name,
         "actorNumber": actor_number,
+        "actor_role": actor_role,
+        "is_final_decision": is_cso_actor,
         "timestamp": decision_timestamp,
         "reason": action_taken_desc,
         "event_id": event_id,
@@ -245,8 +261,14 @@ def review_access_log(
         "incident_datetime": review.incident_datetime,
     }
 
-    # Store only the latest unique action so Action History never shows duplicate/repeating entries
-    log_entry.review_actions = [action_entry]
+    # Preserve non-auto human history (e.g. Supervisor's report) when CSO adds final decision, without duplicate same-role entries
+    retained_actions = [
+        a for a in current_actions
+        if str(a.get("actorNumber") or "") != "GUARD-AUTO"
+        and not (is_cso_actor and _is_cso_final_action(a))
+        and not (not is_cso_actor and not _is_cso_final_action(a) and a.get("type") == review.action_type)
+    ]
+    log_entry.review_actions = retained_actions + [action_entry]
     log_entry.review_status = review.action_type
     log_entry.verification_status = norm_status
     if review.action_type == "Unauthorised" and action_taken_desc:
