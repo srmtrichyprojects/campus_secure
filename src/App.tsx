@@ -4366,9 +4366,16 @@ function AuditTable({
         pushDetail(tr("Date & Time", "தேதி & நேரம்"), selected.dateTime?.replace("T", " "));
         pushDetail(tr("Recorded By", "பதிவு செய்தவர்"), selected.guard);
         const notes = realText(selected.guardNotes);
-        pushDetail(tr("Notes", "குறிப்புகள்"), notes);
-        if (rawAction && rawAction !== notes) {
-          pushDetail(tr("Action Taken", "எடுத்த நடவடிக்கை"), rawAction);
+        if (!selectedIsUnauth && !selectedIsMisbehave) {
+          const photoMatch = (notes || rawAction || "").match(/(\d+(?:\.\d+)?)\s*%/)?.[1];
+          if (photoMatch) {
+            pushDetail(tr("Photo Match", "புகைப்படப் பொருத்தம்"), `${photoMatch}%`);
+          }
+        } else {
+          pushDetail(tr("Notes", "குறிப்புகள்"), notes);
+          if (rawAction && rawAction !== notes) {
+            pushDetail(tr("Action Taken", "எடுத்த நடவடிக்கை"), rawAction);
+          }
         }
         if (isRevoked && revocation?.reason) {
           pushDetail(tr("Revocation Reason", "ரத்து காரணம்"), revocation.reason);
@@ -8610,16 +8617,38 @@ function UnauthorizedEntryDetailModal({
               </div>
             </dl>
 
-            {notesText && (
-              <div className="report-sub-block">
-                <span className="report-sub-label">
-                  {showCsoActionLabel
-                    ? tr("Notes / Action Taken", "குறிப்புகள் / எடுக்கப்பட்ட நடவடிக்கை")
-                    : tr("Notes / Report", "குறிப்புகள் / அறிக்கை")}
-                </span>
-                <p className="report-comment-text">{notesText}</p>
-              </div>
-            )}
+            {notesText && (() => {
+              if (!isUnauth) {
+                const photoMatch = notesText.match(/(\d+(?:\.\d+)?)\s*%/)?.[1];
+                if (photoMatch) {
+                  return (
+                    <div className="report-sub-block">
+                      <span className="report-sub-label">{tr("Photo Match", "புகைப்படப் பொருத்தம்")}</span>
+                      <p className="report-comment-text">{`${photoMatch}%`}</p>
+                    </div>
+                  );
+                }
+                if (/register/i.test(notesText)) {
+                  return (
+                    <div className="report-sub-block">
+                      <span className="report-sub-label">{tr("Verification", "சரிபார்ப்பு")}</span>
+                      <p className="report-comment-text">{tr("Verified via Register No", "பதிவு எண் மூலம் சரிபார்க்கப்பட்டது")}</p>
+                    </div>
+                  );
+                }
+                return null;
+              }
+              return (
+                <div className="report-sub-block">
+                  <span className="report-sub-label">
+                    {showCsoActionLabel
+                      ? tr("Notes / Action Taken", "குறிப்புகள் / எடுக்கப்பட்ட நடவடிக்கை")
+                      : tr("Notes / Report", "குறிப்புகள் / அறிக்கை")}
+                  </span>
+                  <p className="report-comment-text">{notesText}</p>
+                </div>
+              );
+            })()}
 
             {isCsoEntries ? (
               <div className="report-sub-block report-voice-note-box">
