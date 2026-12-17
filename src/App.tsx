@@ -8238,7 +8238,6 @@ function UnifiedIncidentTable({
             <tr>
               <th>{tr("S.No", "வ.எண்")}</th>
               <th>{tr("Name", "பெயர்")}</th>
-              <th>{tr("Contact", "தொலைபேசி")}</th>
               <th>{tr("Location", "இடம்")}</th>
               <th>{tr("Reported By", "அறிக்கை அளித்தவர்")}</th>
               <th>{tr("Status", "நிலை")}</th>
@@ -8276,7 +8275,6 @@ function UnifiedIncidentTable({
                     )}
                   </div>
                 </td>
-                <td>{item.contact}</td>
                 <td>{item.location}</td>
                 <td>{item.reportedBy}</td>
                 <td>
@@ -13843,7 +13841,6 @@ function CsoEntries({
       "Type",
       "Severity / Flag",
       "Name",
-      "Contact",
       "Location",
       "Reported By",
       "Status",
@@ -13858,7 +13855,6 @@ function CsoEntries({
           esc(item.recordType === "unauthorised" ? "Unauthorised" : "Misbehave"),
           esc(item.kind === "report" && item.isFlagged ? "Severe" : "Normal"),
           esc(item.name),
-          esc(item.contact),
           esc(item.location),
           esc(item.reportedBy),
           esc(normalizeCsoEntryStatus(item.statusLabel)),
