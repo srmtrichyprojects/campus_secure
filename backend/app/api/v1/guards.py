@@ -18,6 +18,11 @@ from app.core.institutions import normalize_institution_name
 from app.models.user import User
 from app.services.guard_sync_service import _resolve_default_supervisor
 from app.services.institution_scope import effective_cso_institution_name
+from app.api.v1.admin_settings import (
+    DEFAULT_CSO_EDIT_PERMISSIONS,
+    KEY_CSO_PERMISSIONS,
+    get_permission_config,
+)
 
 router = APIRouter(prefix="/guards", tags=["Guards & Supervisors"])
 
@@ -144,6 +149,27 @@ def update_guard(
         )
 
     update_data = guard_update.model_dump(exclude_unset=True)
+    if current_user.role == "cso":
+        cso_perms, _ = get_permission_config(db, KEY_CSO_PERMISSIONS, DEFAULT_CSO_EDIT_PERMISSIONS)
+        guard_perm_map = (
+            ("name", "name", "Officer Name"),
+            ("employeeId", "guard_code", "Employee ID"),
+            ("phone", "phone", "Mobile Number"),
+            ("currentGate", "current_gate", "Assigned Block / Gate"),
+            ("shiftName", "shift_name", "Shift Name"),
+            ("shiftTiming", "shift_start", "Shift Timing"),
+            ("shiftTiming", "shift_end", "Shift Timing"),
+            ("dutyStatus", "status", "Duty Status"),
+            ("accountStatus", "is_active", "Account Status"),
+        )
+        for perm_key, col_name, label in guard_perm_map:
+            if not cso_perms.get(perm_key, True) and col_name in update_data:
+                if update_data[col_name] != getattr(guard, col_name, None):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Editing '{label}' is locked by Super Admin permissions.",
+                    )
+
     if cso_inst and "institution" in update_data:
         raw_inst = (update_data.get("institution") or "").strip()
         if raw_inst and normalize_institution_name(raw_inst) != cso_inst:
@@ -234,6 +260,23 @@ def update_supervisor(
         )
 
     update_data = supervisor_update.model_dump(exclude_unset=True)
+    if current_user.role == "cso":
+        cso_perms, _ = get_permission_config(db, KEY_CSO_PERMISSIONS, DEFAULT_CSO_EDIT_PERMISSIONS)
+        sup_perm_map = (
+            ("name", "name", "Supervisor Name"),
+            ("employeeId", "supervisor_code", "Employee ID"),
+            ("phone", "phone", "Mobile Number"),
+            ("currentGate", "assigned_zone", "Assigned Block / Zone"),
+            ("accountStatus", "is_active", "Account Status"),
+        )
+        for perm_key, col_name, label in sup_perm_map:
+            if not cso_perms.get(perm_key, True) and col_name in update_data:
+                if update_data[col_name] != getattr(supervisor, col_name, None):
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail=f"Editing '{label}' is locked by Super Admin permissions.",
+                    )
+
     if cso_inst and "institution" in update_data:
         raw_inst = (update_data.get("institution") or "").strip()
         if raw_inst and normalize_institution_name(raw_inst) != cso_inst:

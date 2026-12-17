@@ -29,6 +29,7 @@ import {
   ChevronRight,
   CircleUserRound,
   Clock3,
+  Database,
   DoorOpen,
   Download,
   Edit2,
@@ -90,7 +91,9 @@ export type AuditLogItem = {
     | "Action Report Submitted"
     | "Location Created"
     | "Location Updated"
-    | "Location Deleted";
+    | "Location Deleted"
+    | "DB Clearance Executed"
+    | "DB Clearance Policy Updated";
   institution: string;
   block?: string;
   actionDetails: string;
@@ -133,6 +136,37 @@ export const DEFAULT_LOG_FIELD_VISIBILITY: LogFieldVisibility = {
   routeNumber: true,
 };
 
+export type VisibilityRoleKey =
+  | "security"
+  | "supervisor"
+  | "cso"
+  | "manager"
+  | "warden"
+  | "welfare"
+  | "admin";
+
+export const VISIBILITY_ROLE_OPTIONS: Array<{ key: VisibilityRoleKey; label: string }> = [
+  { key: "security", label: "Security" },
+  { key: "supervisor", label: "Campus Supervisor" },
+  { key: "cso", label: "CSO" },
+  { key: "manager", label: "Institute Manager" },
+  { key: "warden", label: "Hostel Warden" },
+  { key: "welfare", label: "Student Welfare" },
+  { key: "admin", label: "Super Admin" },
+];
+
+export type RoleFieldVisibilityMap = Record<VisibilityRoleKey, LogFieldVisibility>;
+
+export const DEFAULT_ROLE_FIELD_VISIBILITY: RoleFieldVisibilityMap = {
+  security: { ...DEFAULT_LOG_FIELD_VISIBILITY },
+  supervisor: { ...DEFAULT_LOG_FIELD_VISIBILITY },
+  cso: { ...DEFAULT_LOG_FIELD_VISIBILITY },
+  manager: { ...DEFAULT_LOG_FIELD_VISIBILITY },
+  warden: { ...DEFAULT_LOG_FIELD_VISIBILITY },
+  welfare: { ...DEFAULT_LOG_FIELD_VISIBILITY },
+  admin: { ...DEFAULT_LOG_FIELD_VISIBILITY },
+};
+
 export type ManagerEditPermissions = {
   name: boolean;
   department: boolean;
@@ -161,6 +195,28 @@ export const DEFAULT_MANAGER_EDIT_PERMISSIONS: ManagerEditPermissions = {
   residentialLocation: true,
   boardingPoint: true,
   routeNumber: true,
+};
+
+export type CsoEditPermissions = {
+  name: boolean;
+  employeeId: boolean;
+  phone: boolean;
+  currentGate: boolean;
+  shiftName: boolean;
+  shiftTiming: boolean;
+  dutyStatus: boolean;
+  accountStatus: boolean;
+};
+
+export const DEFAULT_CSO_EDIT_PERMISSIONS: CsoEditPermissions = {
+  name: true,
+  employeeId: true,
+  phone: true,
+  currentGate: true,
+  shiftName: true,
+  shiftTiming: true,
+  dutyStatus: true,
+  accountStatus: true,
 };
 
 export const DEFAULT_AUDIT_LOGS: AuditLogItem[] = [];
@@ -1771,6 +1827,20 @@ export function ManagerStudentDirectory({
                     />
                   </label>
                 </div>
+
+                <label className="field">
+                  <span>
+                    Batch
+                    {!permissions.batch && <span className="lock-tag"><Lock size={12} /> Locked by Super admin</span>}
+                  </span>
+                  <input
+                    disabled={!permissions.batch}
+                    className={!permissions.batch ? "locked-input" : ""}
+                    value={draft.batch || ""}
+                    onChange={e => setDraft({ ...draft, batch: e.target.value })}
+                    placeholder="e.g. 2024-2028"
+                  />
+                </label>
 
                 <label className="field">
                   <span>
@@ -3463,23 +3533,31 @@ export function AuditLogsTable({
 // 5. ADMIN DYNAMIC ACCESS & VISIBILITY CONTROLS
 // -------------------------------------------------------------
 export function AdminAccessSettings({
-  go,
-  fieldVisibility,
-  onSaveFieldVisibility,
+  roleFieldVisibility,
+  onSaveRoleFieldVisibility,
   permissions,
   onSavePermissions,
+  csoPermissions,
+  onSaveCsoPermissions,
 }: {
   go: (screen: Screen) => void;
-  fieldVisibility: LogFieldVisibility;
-  onSaveFieldVisibility: (next: LogFieldVisibility, comment: string) => Promise<void> | void;
+  fieldVisibility?: LogFieldVisibility;
+  onSaveFieldVisibility?: (next: LogFieldVisibility, comment: string) => Promise<void> | void;
+  roleFieldVisibility: RoleFieldVisibilityMap;
+  onSaveRoleFieldVisibility: (next: RoleFieldVisibilityMap, comment: string) => Promise<void> | void;
   permissions: ManagerEditPermissions;
   onSavePermissions: (next: ManagerEditPermissions, comment: string) => Promise<void> | void;
+  csoPermissions: CsoEditPermissions;
+  onSaveCsoPermissions: (next: CsoEditPermissions, comment: string) => Promise<void> | void;
 }) {
-  const [activeTab, setActiveTab] = useState<"visibility" | "manager">("visibility");
+  const [activeTab, setActiveTab] = useState<"visibility" | "editAccess">("visibility");
+  const [visRole, setVisRole] = useState<VisibilityRoleKey>("security");
+  const [editRole, setEditRole] = useState<"manager" | "cso">("manager");
 
   // Local drafts synced with backend state
-  const [visDraft, setVisDraft] = useState<LogFieldVisibility>({ ...fieldVisibility });
+  const [roleVisDraft, setRoleVisDraft] = useState<RoleFieldVisibilityMap>({ ...roleFieldVisibility });
   const [permDraft, setPermDraft] = useState<ManagerEditPermissions>({ ...permissions });
+  const [csoPermDraft, setCsoPermDraft] = useState<CsoEditPermissions>({ ...csoPermissions });
   const [visComment, setVisComment] = useState("");
   const [permComment, setPermComment] = useState("");
   const [savedNotice, setSavedNotice] = useState("");
@@ -3487,19 +3565,35 @@ export function AdminAccessSettings({
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    setVisDraft({ ...fieldVisibility });
-  }, [fieldVisibility]);
+    setRoleVisDraft({ ...roleFieldVisibility });
+  }, [roleFieldVisibility]);
 
   useEffect(() => {
     setPermDraft({ ...permissions });
   }, [permissions]);
 
+  useEffect(() => {
+    setCsoPermDraft({ ...csoPermissions });
+  }, [csoPermissions]);
+
+  const activeVis = roleVisDraft[visRole] || { ...DEFAULT_LOG_FIELD_VISIBILITY };
+
   const toggleVis = (key: keyof LogFieldVisibility) => {
-    setVisDraft(prev => ({ ...prev, [key]: !prev[key] }));
+    setRoleVisDraft(prev => ({
+      ...prev,
+      [visRole]: {
+        ...(prev[visRole] || DEFAULT_LOG_FIELD_VISIBILITY),
+        [key]: !(prev[visRole]?.[key] ?? true),
+      },
+    }));
   };
 
   const togglePerm = (key: keyof ManagerEditPermissions) => {
     setPermDraft(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleCsoPerm = (key: keyof CsoEditPermissions) => {
+    setCsoPermDraft(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
   const saveVisibility = async () => {
@@ -3507,12 +3601,12 @@ export function AdminAccessSettings({
     setIsSaving(true);
     setSaveError("");
     try {
-      await onSaveFieldVisibility(visDraft, visComment.trim());
+      await onSaveRoleFieldVisibility(roleVisDraft, visComment.trim());
       setVisComment("");
-      setSavedNotice("Log & identity field visibility updated successfully!");
+      setSavedNotice("Field visibility settings saved!");
       setTimeout(() => setSavedNotice(""), 3000);
     } catch (err: any) {
-      setSaveError(err?.message || "Failed to persist field visibility settings to server.");
+      setSaveError(err?.message || "Failed to save field visibility settings.");
     } finally {
       setIsSaving(false);
     }
@@ -3523,12 +3617,17 @@ export function AdminAccessSettings({
     setIsSaving(true);
     setSaveError("");
     try {
-      await onSavePermissions(permDraft, permComment.trim());
+      if (editRole === "cso") {
+        await onSaveCsoPermissions(csoPermDraft, permComment.trim());
+        setSavedNotice("CSO edit access saved!");
+      } else {
+        await onSavePermissions(permDraft, permComment.trim());
+        setSavedNotice("Institute Manager edit access saved!");
+      }
       setPermComment("");
-      setSavedNotice("Institute Manager edit permissions updated successfully!");
       setTimeout(() => setSavedNotice(""), 3000);
     } catch (err: any) {
-      setSaveError(err?.message || "Failed to persist manager edit permissions to server.");
+      setSaveError(err?.message || "Failed to save edit permissions.");
     } finally {
       setIsSaving(false);
     }
@@ -3566,6 +3665,17 @@ export function AdminAccessSettings({
     routeNumber: "Bus Route Number",
   };
 
+  const csoFieldLabels: Record<keyof CsoEditPermissions, string> = {
+    name: "Officer / Supervisor Name",
+    employeeId: "Employee ID",
+    phone: "Mobile Number",
+    currentGate: "Assigned Block / Location",
+    shiftName: "Shift Name",
+    shiftTiming: "Shift Timings",
+    dutyStatus: "Duty Status",
+    accountStatus: "Account Active Status",
+  };
+
   return (
     <div className="page-content cso-web-page">
       <div className="cso-overview-card">
@@ -3574,13 +3684,13 @@ export function AdminAccessSettings({
             className={`photo-tab-btn ${activeTab === "visibility" ? "active" : ""}`}
             onClick={() => setActiveTab("visibility")}
           >
-            <Eye size={15} /> Log Field Visibility
+            <Eye size={15} /> Field Visibility
           </button>
           <button
-            className={`photo-tab-btn ${activeTab === "manager" ? "active" : ""}`}
-            onClick={() => setActiveTab("manager")}
+            className={`photo-tab-btn ${activeTab === "editAccess" ? "active" : ""}`}
+            onClick={() => setActiveTab("editAccess")}
           >
-            <SlidersHorizontal size={15} /> Manager Permissions
+            <SlidersHorizontal size={15} /> Edit Access
           </button>
         </div>
 
@@ -3598,28 +3708,37 @@ export function AdminAccessSettings({
 
         {activeTab === "visibility" && (
           <div>
-            <div style={{ padding: "12px", background: "#eff6ff", borderRadius: "12px", marginBottom: "12px" }}>
-              <strong style={{ fontSize: "12.5px", color: "#1e40af", display: "block" }}>
-                Student Log & Scan Field Visibility
-              </strong>
-              <span style={{ fontSize: "11.5px", color: "#3b82f6" }}>
-                Tap the boxes below to specify which fields appear when viewing student details, log records, or identity scans. Untick unnecessary fields to hide them.
-              </span>
+            <div className="cso-category-tabs" role="tablist" aria-label="Select role for field visibility">
+              {VISIBILITY_ROLE_OPTIONS.map(r => (
+                <button
+                  key={r.key}
+                  type="button"
+                  className={`cso-category-tab${visRole === r.key ? " active" : ""}`}
+                  onClick={() => setVisRole(r.key)}
+                >
+                  <span>{r.label}</span>
+                </button>
+              ))}
             </div>
 
             <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
               <button
                 className="text-action"
                 onClick={() => {
-                  const allTrue = Object.keys(visDraft).reduce((acc, k) => ({ ...acc, [k]: true }), {} as LogFieldVisibility);
-                  setVisDraft(allTrue);
+                  const allTrue = Object.keys(activeVis).reduce(
+                    (acc, k) => ({ ...acc, [k]: true }),
+                    {} as LogFieldVisibility,
+                  );
+                  setRoleVisDraft(prev => ({ ...prev, [visRole]: allTrue }));
                 }}
               >
                 Select All
               </button>
               <button
                 className="text-action"
-                onClick={() => setVisDraft({ ...DEFAULT_LOG_FIELD_VISIBILITY })}
+                onClick={() =>
+                  setRoleVisDraft(prev => ({ ...prev, [visRole]: { ...DEFAULT_LOG_FIELD_VISIBILITY } }))
+                }
               >
                 Reset Default
               </button>
@@ -3627,7 +3746,7 @@ export function AdminAccessSettings({
 
             <div className="permission-grid">
               {(Object.keys(fieldLabels) as (keyof LogFieldVisibility)[]).map(key => {
-                const checked = visDraft[key];
+                const checked = Boolean(activeVis[key]);
                 return (
                   <div
                     key={key}
@@ -3647,65 +3766,111 @@ export function AdminAccessSettings({
                 rows={2}
                 value={visComment}
                 onChange={e => setVisComment(e.target.value)}
-                placeholder="Reason or notes for updating student field visibility..."
+                placeholder="Reason or notes..."
               />
             </label>
 
             <div className="admin-settings-submit-row">
               <button className="cso-primary-toolbar-btn manager-filter-btn" disabled={isSaving} onClick={() => { void saveVisibility(); }}>
-                <Check size={16} /> {isSaving ? "Saving..." : "Save Field Visibility Settings"}
+                <Check size={16} /> {isSaving ? "Saving..." : "Save"}
               </button>
             </div>
           </div>
         )}
 
-        {activeTab === "manager" && (
+        {activeTab === "editAccess" && (
           <div>
-            <div style={{ padding: "12px", background: "#fef3c7", borderRadius: "12px", marginBottom: "12px" }}>
-              <strong style={{ fontSize: "12.5px", color: "#92400e", display: "block" }}>
-                Institute Manager Edit Access
-              </strong>
-              <span style={{ fontSize: "11.5px", color: "#b45309" }}>
-                Specify which fields the Institute Manager can modify when editing students. Unticked fields will be locked and cannot be edited by the manager.
-              </span>
+            <div className="cso-category-tabs" role="tablist" aria-label="Select role for edit access">
+              <button
+                type="button"
+                className={`cso-category-tab${editRole === "manager" ? " active" : ""}`}
+                onClick={() => setEditRole("manager")}
+              >
+                <span>Institute Manager</span>
+              </button>
+              <button
+                type="button"
+                className={`cso-category-tab${editRole === "cso" ? " active" : ""}`}
+                onClick={() => setEditRole("cso")}
+              >
+                <span>CSO</span>
+              </button>
             </div>
 
             <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
               <button
                 className="text-action"
                 onClick={() => {
-                  const allTrue = Object.keys(permDraft).reduce((acc, k) => ({ ...acc, [k]: true }), {} as ManagerEditPermissions);
-                  setPermDraft(allTrue);
+                  if (editRole === "cso") {
+                    const allTrue = Object.keys(csoPermDraft).reduce(
+                      (acc, k) => ({ ...acc, [k]: true }),
+                      {} as CsoEditPermissions,
+                    );
+                    setCsoPermDraft(allTrue);
+                  } else {
+                    const allTrue = Object.keys(permDraft).reduce(
+                      (acc, k) => ({ ...acc, [k]: true }),
+                      {} as ManagerEditPermissions,
+                    );
+                    setPermDraft(allTrue);
+                  }
                 }}
               >
                 Allow All Fields
               </button>
               <button
                 className="text-action"
-                onClick={() => setPermDraft({ ...DEFAULT_MANAGER_EDIT_PERMISSIONS })}
+                onClick={() => {
+                  if (editRole === "cso") {
+                    setCsoPermDraft({ ...DEFAULT_CSO_EDIT_PERMISSIONS });
+                  } else {
+                    setPermDraft({ ...DEFAULT_MANAGER_EDIT_PERMISSIONS });
+                  }
+                }}
               >
                 Reset Default
               </button>
             </div>
 
-            <div className="permission-grid">
-              {(Object.keys(managerFieldLabels) as (keyof ManagerEditPermissions)[]).map(key => {
-                const checked = permDraft[key];
-                return (
-                  <div
-                    key={key}
-                    className={`permission-checkbox-card ${checked ? "checked" : ""}`}
-                    onClick={() => togglePerm(key)}
-                  >
-                    <div>
-                      <span>{managerFieldLabels[key]}</span>
-                      {!checked && <small style={{ color: "#dc2626", display: "block", fontSize: "10px" }}>Locked for Manager</small>}
+            {editRole === "manager" ? (
+              <div className="permission-grid">
+                {(Object.keys(managerFieldLabels) as (keyof ManagerEditPermissions)[]).map(key => {
+                  const checked = permDraft[key];
+                  return (
+                    <div
+                      key={key}
+                      className={`permission-checkbox-card ${checked ? "checked" : ""}`}
+                      onClick={() => togglePerm(key)}
+                    >
+                      <div>
+                        <span>{managerFieldLabels[key]}</span>
+                        {!checked && <small style={{ color: "#dc2626", display: "block", fontSize: "10px" }}>Locked for Institute Manager</small>}
+                      </div>
+                      {checked ? <CheckSquare size={18} color="#16a34a" /> : <Square size={18} color="#94a3b8" />}
                     </div>
-                    {checked ? <CheckSquare size={18} color="#16a34a" /> : <Square size={18} color="#94a3b8" />}
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="permission-grid">
+                {(Object.keys(csoFieldLabels) as (keyof CsoEditPermissions)[]).map(key => {
+                  const checked = csoPermDraft[key];
+                  return (
+                    <div
+                      key={key}
+                      className={`permission-checkbox-card ${checked ? "checked" : ""}`}
+                      onClick={() => toggleCsoPerm(key)}
+                    >
+                      <div>
+                        <span>{csoFieldLabels[key]}</span>
+                        {!checked && <small style={{ color: "#dc2626", display: "block", fontSize: "10px" }}>Locked for CSO</small>}
+                      </div>
+                      {checked ? <CheckSquare size={18} color="#16a34a" /> : <Square size={18} color="#94a3b8" />}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <label className="field" style={{ marginBottom: "10px" }}>
               <span>Comments / Reason</span>
@@ -3713,13 +3878,13 @@ export function AdminAccessSettings({
                 rows={2}
                 value={permComment}
                 onChange={e => setPermComment(e.target.value)}
-                placeholder="Reason or notes for modifying Institute Manager edit permissions..."
+                placeholder="Reason or notes..."
               />
             </label>
 
             <div className="admin-settings-submit-row">
               <button className="cso-primary-toolbar-btn manager-filter-btn" disabled={isSaving} onClick={() => { void savePermissions(); }}>
-                <Check size={16} /> {isSaving ? "Saving..." : "Save Manager Edit Permissions"}
+                <Check size={16} /> {isSaving ? "Saving..." : "Save"}
               </button>
             </div>
           </div>
@@ -4285,6 +4450,435 @@ export function AdminLocationsDirectory({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+type DbClearanceRuleKey =
+  | "all_entry_records"
+  | "normal_records"
+  | "flagged_severe_records"
+  | "unauthorised_records"
+  | "audit_logs";
+
+type DbClearanceUnit = "days" | "weeks" | "months" | "years";
+
+type DbClearanceRule = {
+  enabled: boolean;
+  value: number;
+  unit: DbClearanceUnit;
+};
+
+type DbClearancePolicy = {
+  auto_enabled: boolean;
+  apply_all_including_severe: boolean;
+  rules: Record<DbClearanceRuleKey, DbClearanceRule>;
+  last_run_at?: string | null;
+  last_run_deleted?: Record<string, number>;
+  updated_by?: string | null;
+  updated_at?: string | null;
+};
+
+type DbClearanceStatusResponse = {
+  policy: DbClearancePolicy;
+  counts: {
+    access_logs: number;
+    misbehave_reports: number;
+    unauthorised_reports: number;
+    flagged_reports: number;
+    normal_reports: number;
+    entry_records_total: number;
+    students: number;
+    biometric_templates: number;
+    audit_logs: number;
+    visitor_passes: number;
+  };
+  eligible: {
+    access_logs: number;
+    normal_reports: number;
+    unauthorised_reports: number;
+    flagged_reports: number;
+    audit_logs: number;
+    total: number;
+  };
+};
+
+const DEFAULT_DB_CLEARANCE_POLICY: DbClearancePolicy = {
+  auto_enabled: true,
+  apply_all_including_severe: false,
+  rules: {
+    all_entry_records: { enabled: false, value: 1, unit: "months" },
+    normal_records: { enabled: true, value: 1, unit: "months" },
+    flagged_severe_records: { enabled: true, value: 3, unit: "months" },
+    unauthorised_records: { enabled: true, value: 1, unit: "months" },
+    audit_logs: { enabled: false, value: 3, unit: "months" },
+  },
+};
+
+export function AdminDbClearance({
+  onDataCleared,
+  onAddAuditLog,
+}: {
+  go?: (screen: string) => void;
+  onDataCleared?: (scope: string) => void;
+  onAddAuditLog?: (log: AuditLogItem) => void;
+}) {
+  const [statusData, setStatusData] = useState<DbClearanceStatusResponse | null>(null);
+  const [policyDraft, setPolicyDraft] = useState<DbClearancePolicy>(DEFAULT_DB_CLEARANCE_POLICY);
+  const [loading, setLoading] = useState(true);
+  const [savingPolicy, setSavingPolicy] = useState(false);
+  const [runningScope, setRunningScope] = useState<"non_severe_entries" | "flagged_only" | null>(null);
+  const [confirmScope, setConfirmScope] = useState<"non_severe_entries" | "flagged_only" | null>(null);
+  const [notice, setNotice] = useState<{ tone: "green" | "red"; text: string } | null>(null);
+
+  const authHeaders = async () => {
+    const session = await getStoredSession().catch(() => null);
+    const token = session?.token || localStorage.getItem("campus_token") || "";
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return { headers, session };
+  };
+
+  const loadStatus = async () => {
+    setLoading(true);
+    try {
+      const { headers } = await authHeaders();
+      const res = await fetch(`${API_BASE_URL}/api/v1/admin-settings/db-clearance`, { headers });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.detail || `Failed to load DB status (${res.status}).`);
+      }
+      const data: DbClearanceStatusResponse = await res.json();
+      setStatusData(data);
+      if (data?.policy) {
+        setPolicyDraft(data.policy);
+      }
+    } catch (err: any) {
+      setNotice({ tone: "red", text: err?.message || "Unable to load DB Clearance settings." });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadStatus();
+  }, []);
+
+  const normalRule = policyDraft.rules.normal_records || { enabled: true, value: 1, unit: "months" as DbClearanceUnit };
+  const severeRule = policyDraft.rules.flagged_severe_records || { enabled: true, value: 3, unit: "months" as DbClearanceUnit };
+
+  const updateClearanceRule = (
+    target: "normal_records" | "flagged_severe_records",
+    patch: Partial<DbClearanceRule>,
+  ) => {
+    setPolicyDraft(prev => {
+      const updated = { ...prev.rules[target], ...patch };
+      return {
+        ...prev,
+        rules: {
+          ...prev.rules,
+          [target]: updated,
+          ...(target === "normal_records" ? { unauthorised_records: updated } : {}),
+        },
+      };
+    });
+  };
+
+  const handleSaveSchedule = async () => {
+    setSavingPolicy(true);
+    setNotice(null);
+    try {
+      const { headers, session } = await authHeaders();
+      const nextRules = {
+        ...policyDraft.rules,
+        all_entry_records: { ...policyDraft.rules.all_entry_records, enabled: false },
+        normal_records: { ...normalRule, enabled: true },
+        unauthorised_records: { ...normalRule, enabled: true },
+        flagged_severe_records: { ...severeRule, enabled: true },
+      };
+      const res = await fetch(`${API_BASE_URL}/api/v1/admin-settings/db-clearance`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({
+          auto_enabled: policyDraft.auto_enabled,
+          apply_all_including_severe: false,
+          rules: nextRules,
+          comments: `Normal: ${normalRule.value} ${normalRule.unit}, Severe: ${severeRule.value} ${severeRule.unit}`,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.detail || `Failed to save schedule (${res.status}).`);
+      }
+      const nextStatus: DbClearanceStatusResponse = await res.json();
+      setStatusData(nextStatus);
+      setPolicyDraft(nextStatus.policy);
+      setNotice({ tone: "green", text: "DB Clearance schedule saved." });
+
+      if (onAddAuditLog) {
+        const { timestamp, dateTime } = nowLocalAuditTimestamps();
+        onAddAuditLog({
+          id: `AUD-DBC-POL-${Date.now()}`,
+          timestamp,
+          dateTime,
+          editedBy: session?.fullName || "A. Balaji",
+          editorRole: "Super admin",
+          action: "DB Clearance Policy Updated",
+          institution: "All 12 Institutions",
+          block: "Database Governance",
+          actionDetails: `Normal: ${normalRule.value} ${normalRule.unit} · Severe: ${severeRule.value} ${severeRule.unit}`,
+          comments: nextStatus.policy.auto_enabled ? "Auto-clearance enabled" : "Auto-clearance paused",
+        });
+      }
+    } catch (err: any) {
+      setNotice({ tone: "red", text: err?.message || "Could not save schedule." });
+    } finally {
+      setSavingPolicy(false);
+    }
+  };
+
+  const handleClearNow = async (scope: "non_severe_entries" | "flagged_only") => {
+    setRunningScope(scope);
+    setNotice(null);
+    try {
+      const { headers, session } = await authHeaders();
+      const res = await fetch(`${API_BASE_URL}/api/v1/admin-settings/db-clearance/run`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          mode: "manual",
+          scope,
+          comments: scope === "flagged_only" ? "Manual Severe Clearance" : "Manual Normal Clearance",
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(body?.detail || `Clearance failed (${res.status}).`);
+      }
+      const result = await res.json();
+      if (result?.db_status) {
+        setStatusData(result.db_status);
+        setPolicyDraft(result.db_status.policy);
+      } else {
+        await loadStatus();
+      }
+      setConfirmScope(null);
+
+      const deletedMap: Record<string, number> = result?.deleted || {};
+      const totalDeleted = Object.values(deletedMap).reduce((sum, n) => sum + Number(n || 0), 0);
+      setNotice({
+        tone: "green",
+        text: `${scope === "flagged_only" ? "Severe" : "Normal"} clearance completed: removed ${totalDeleted} record(s).`,
+      });
+      onDataCleared?.(scope);
+
+      if (onAddAuditLog) {
+        const { timestamp, dateTime } = nowLocalAuditTimestamps();
+        onAddAuditLog({
+          id: `AUD-DBC-RUN-${Date.now()}`,
+          timestamp,
+          dateTime,
+          editedBy: session?.fullName || "A. Balaji",
+          editorRole: "Super admin",
+          action: "DB Clearance Executed",
+          institution: "All 12 Institutions",
+          block: "Database Governance",
+          actionDetails: `${scope === "flagged_only" ? "Severe Clearance" : "Normal Clearance"} removed ${totalDeleted} record(s)`,
+          comments: "Executed from DB Clearance page.",
+        });
+      }
+    } catch (err: any) {
+      setNotice({ tone: "red", text: err?.message || "Failed to execute DB clearance." });
+    } finally {
+      setRunningScope(null);
+    }
+  };
+
+  const counts = statusData?.counts;
+  const normalCount = counts ? counts.access_logs + counts.normal_reports : 0;
+  const severeCount = counts ? counts.flagged_reports : 0;
+
+  return (
+    <div className="page-content cso-web-page">
+      {notice && (
+        <div className={`db-clearance-notice ${notice.tone === "green" ? "success" : "error"}`}>
+          {notice.tone === "green" ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
+          <span>{notice.text}</span>
+        </div>
+      )}
+
+      <section className="cso-overview-card db-simple-card">
+        <div className="db-clearance-head">
+          <div>
+            <h3>DB Clearance</h3>
+            <p>Set automatic clearance cycles or clear Normal and Severe entry records immediately.</p>
+          </div>
+          <label className="db-auto-master-toggle">
+            <input
+              type="checkbox"
+              checked={policyDraft.auto_enabled}
+              onChange={e => setPolicyDraft(prev => ({ ...prev, auto_enabled: e.target.checked }))}
+            />
+            <span>{policyDraft.auto_enabled ? "Auto-Clearance On" : "Auto-Clearance Off"}</span>
+          </label>
+        </div>
+
+        <div className="db-simple-grid">
+          <div className="db-simple-tile">
+            <div className="db-simple-tile-top">
+              <div>
+                <strong>Normal Clearance</strong>
+                <p>Clears all routine entry records (scan logs, unauthorised entries &amp; unflagged reports).</p>
+              </div>
+              <span className="db-count-pill">
+                {loading ? "—" : `${normalCount} records`}
+              </span>
+            </div>
+
+            <div className="db-simple-cycle-row">
+              <span>Clear every</span>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                value={normalRule.value}
+                onChange={e =>
+                  updateClearanceRule("normal_records", { value: Math.max(1, Number(e.target.value || 1)) })
+                }
+                aria-label="Normal clearance interval"
+              />
+              <select
+                value={normalRule.unit}
+                onChange={e =>
+                  updateClearanceRule("normal_records", { unit: e.target.value as DbClearanceUnit })
+                }
+                aria-label="Normal clearance unit"
+              >
+                <option value="weeks">Weeks</option>
+                <option value="months">Months</option>
+                <option value="days">Days</option>
+              </select>
+            </div>
+
+            <div className="db-simple-tile-actions">
+              {confirmScope === "non_severe_entries" ? (
+                <>
+                  <button
+                    type="button"
+                    className="cso-bulk-toggle-btn"
+                    disabled={Boolean(runningScope)}
+                    onClick={() => setConfirmScope(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="db-danger-btn"
+                    disabled={Boolean(runningScope)}
+                    onClick={() => void handleClearNow("non_severe_entries")}
+                  >
+                    <Trash2 size={14} />
+                    {runningScope === "non_severe_entries" ? "Clearing..." : "Confirm Clear"}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="cso-bulk-toggle-btn"
+                  disabled={loading || Boolean(runningScope) || normalCount === 0}
+                  onClick={() => setConfirmScope("non_severe_entries")}
+                >
+                  <Trash2 size={14} />
+                  Clear Normal Records Now
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="db-simple-tile severe">
+            <div className="db-simple-tile-top">
+              <div>
+                <strong>Severe Clearance</strong>
+                <p>Clears misbehave entry records marked as Severe (Flagged) by CSO.</p>
+              </div>
+              <span className="db-count-pill severe">
+                {loading ? "—" : `${severeCount} records`}
+              </span>
+            </div>
+
+            <div className="db-simple-cycle-row">
+              <span>Clear every</span>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                value={severeRule.value}
+                onChange={e =>
+                  updateClearanceRule("flagged_severe_records", { value: Math.max(1, Number(e.target.value || 1)) })
+                }
+                aria-label="Severe clearance interval"
+              />
+              <select
+                value={severeRule.unit}
+                onChange={e =>
+                  updateClearanceRule("flagged_severe_records", { unit: e.target.value as DbClearanceUnit })
+                }
+                aria-label="Severe clearance unit"
+              >
+                <option value="weeks">Weeks</option>
+                <option value="months">Months</option>
+                <option value="days">Days</option>
+              </select>
+            </div>
+
+            <div className="db-simple-tile-actions">
+              {confirmScope === "flagged_only" ? (
+                <>
+                  <button
+                    type="button"
+                    className="cso-bulk-toggle-btn"
+                    disabled={Boolean(runningScope)}
+                    onClick={() => setConfirmScope(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="db-danger-btn"
+                    disabled={Boolean(runningScope)}
+                    onClick={() => void handleClearNow("flagged_only")}
+                  >
+                    <Trash2 size={14} />
+                    {runningScope === "flagged_only" ? "Clearing..." : "Confirm Clear"}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="cso-bulk-toggle-btn"
+                  disabled={loading || Boolean(runningScope) || severeCount === 0}
+                  onClick={() => setConfirmScope("flagged_only")}
+                >
+                  <Trash2 size={14} />
+                  Clear Severe Records Now
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="db-simple-footer">
+          <button
+            type="button"
+            className="cso-primary-toolbar-btn manager-filter-btn"
+            disabled={savingPolicy || Boolean(runningScope)}
+            onClick={() => void handleSaveSchedule()}
+          >
+            <Check size={16} />
+            {savingPolicy ? "Saving..." : "Save"}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

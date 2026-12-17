@@ -73,6 +73,7 @@ import {
   FileSpreadsheet,
   FileText,
   Filter,
+  Flag,
   Flashlight,
   FlashlightOff,
   HeartHandshake,
@@ -119,13 +120,19 @@ import {
   AuditLogItem,
   LogFieldVisibility,
   DEFAULT_LOG_FIELD_VISIBILITY,
+  RoleFieldVisibilityMap,
+  DEFAULT_ROLE_FIELD_VISIBILITY,
+  VisibilityRoleKey,
   ManagerEditPermissions,
   DEFAULT_MANAGER_EDIT_PERMISSIONS,
+  CsoEditPermissions,
+  DEFAULT_CSO_EDIT_PERMISSIONS,
   ManualAddStudent,
   ManagerStudentDirectory,
   AdminBulkStudentImport,
   AuditLogsTable,
   AdminAccessSettings,
+  AdminDbClearance,
   AdminLocationsDirectory,
   AdminSecuritiesDirectory,
 } from "./managerAdminComponents";
@@ -230,6 +237,7 @@ export type Screen =
   | "admin-locations"
   | "admin-audit-logs"
   | "admin-access-settings"
+  | "admin-db-clearance"
   | "admin-securities"
   | "accommodation-details";
 
@@ -2132,11 +2140,19 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
         </div>
         <h1>{personName}</h1>
         {staff ? (
-          <p>{tr("Staff", "பணியாளர்")} · <span className={`inst-pill ${isTrichySRM ? "pill-trichy" : "pill-easwari"}`}>{institute}</span></p>
+          <p>{tr("Staff", "பணியாளர்")} · {fieldVisibility.institute && <span className={`inst-pill ${isTrichySRM ? "pill-trichy" : "pill-easwari"}`}>{institute}</span>}</p>
         ) : (
           <>
-            <p>{tr("Student", "மாணவர்")} · {displayYear} · {tr("Batch", "தொகுதி")} {displayBatch}</p>
-            <p><span className={`inst-pill ${isTrichySRM ? "pill-trichy" : "pill-easwari"}`}>{institute}</span></p>
+            <p>
+              {[
+                tr("Student", "மாணவர்"),
+                fieldVisibility.year ? displayYear : "",
+                fieldVisibility.batch ? `${tr("Batch", "தொகுதி")} ${displayBatch}` : "",
+              ].filter(Boolean).join(" · ")}
+            </p>
+            {fieldVisibility.institute && (
+              <p><span className={`inst-pill ${isTrichySRM ? "pill-trichy" : "pill-easwari"}`}>{institute}</span></p>
+            )}
           </>
         )}
       </section>
@@ -2159,15 +2175,20 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
             {fieldVisibility.name && <div><dt>{tr("Name", "பெயர்")}</dt><dd>{activeStudent.name}</dd></div>}
             {fieldVisibility.registerNumber && <div><dt>{tr("Register Number", "பதிவு எண்")}</dt><dd>{activeStudent.registerNumber}</dd></div>}
             {fieldVisibility.class && <div><dt>{tr("Class", "வகுப்பு")}</dt><dd>{studentClass}</dd></div>}
-            {fieldVisibility.department && (
-              role === "security" || role === "supervisor" || role === "cso" ? (
+            {(role === "security" || role === "supervisor" || role === "cso") ? (
+              fieldVisibility.department && fieldVisibility.year ? (
                 <div><dt>{tr("Year & Department", "ஆண்டு & துறை")}</dt><dd>{profileYear} · {activeStudent.department}</dd></div>
               ) : (
                 <>
-                  <div><dt>{tr("Department", "துறை")}</dt><dd>{activeStudent.department}</dd></div>
+                  {fieldVisibility.department && <div><dt>{tr("Department", "துறை")}</dt><dd>{activeStudent.department}</dd></div>}
                   {fieldVisibility.year && <div><dt>{tr("Year", "ஆண்டு")}</dt><dd>{displayYear}</dd></div>}
                 </>
               )
+            ) : (
+              <>
+                {fieldVisibility.department && <div><dt>{tr("Department", "துறை")}</dt><dd>{activeStudent.department}</dd></div>}
+                {fieldVisibility.year && <div><dt>{tr("Year", "ஆண்டு")}</dt><dd>{displayYear}</dd></div>}
+              </>
             )}
             {fieldVisibility.batch && <div><dt>{tr("Batch", "தொகுதி")}</dt><dd>{displayBatch}</dd></div>}
             {fieldVisibility.institute && <div><dt>{tr("Institute", "நிறுவனம்")}</dt><dd>{activeStudent.institute}</dd></div>}
@@ -2176,7 +2197,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
               <>
                 {fieldVisibility.hostelName && <div><dt>{tr("Hostel Name", "விடுதி பெயர்")}</dt><dd>{activeStudent.hostelName}</dd></div>}
                 {fieldVisibility.roomNumber && <div><dt>{tr("Room Number", "அறை எண்")}</dt><dd>{activeStudent.roomNumber}</dd></div>}
-                {fieldVisibility.location && activeStudent.residentialAddress && <div><dt>{tr("Residential Address", "குடியிருப்பு முகவரி")}</dt><dd>{activeStudent.residentialAddress}</dd></div>}
+                {fieldVisibility.location && activeStudent.residentialAddress && <div><dt>{tr("Location", "இடம்")}</dt><dd>{activeStudent.residentialAddress}</dd></div>}
               </>
             )}
             {(activeStudent.accommodationType === "Day Scholar" || isOwnVehicle) && (
@@ -2184,11 +2205,11 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
                 {fieldVisibility.transportationType && <div><dt>{tr("Mode of Transport", "போக்குவரத்து வகை")}</dt><dd>{modeOfTransport || (isOwnVehicle ? "Own Vehicle" : "Transport")}</dd></div>}
                 {isOwnVehicle ? (
                   <>
-                    {fieldVisibility.location && <div><dt>{tr("Residential Address", "குடியிருப்பு முகவரி")}</dt><dd>{studentLocation}</dd></div>}
+                    {fieldVisibility.location && <div><dt>{tr("Location", "இடம்")}</dt><dd>{studentLocation}</dd></div>}
                   </>
                 ) : (
                   <>
-                    {fieldVisibility.location && activeStudent.residentialAddress && <div><dt>{tr("Residential Address", "குடியிருப்பு முகவரி")}</dt><dd>{studentLocation}</dd></div>}
+                    {fieldVisibility.location && activeStudent.residentialAddress && <div><dt>{tr("Location", "இடம்")}</dt><dd>{studentLocation}</dd></div>}
                     {fieldVisibility.boardingPoint && <div><dt>{tr("Boarding Point", "ஏறும் இடம்")}</dt><dd>{activeStudent.boardingPoint ?? "N/A"}</dd></div>}
                     {fieldVisibility.routeNumber && <div><dt>{tr("Route Number", "வழி எண்")}</dt><dd>{activeStudent.routeNumber ?? "N/A"}</dd></div>}
                   </>
@@ -4092,7 +4113,6 @@ function AuditTable({
   rows,
   reviews,
   title = "AUDIT LOG",
-  hideCommonInfo = false,
   plainNames = false,
   fieldVisibility = DEFAULT_LOG_FIELD_VISIBILITY,
   isUnauthorizedOnly = false,
@@ -4109,10 +4129,6 @@ function AuditTable({
 }) {
   const { isTamil, tr } = useLanguage();
   const [selected, setSelected] = useState<LogRecord | null>(null);
-  const personCategory = selected?.personType === "Student" ? "Student" : selected?.personType === "Staff" ? "Staff" : selected?.personType === "Unauthorised" ? "Unauthorized person" : "Visitor";
-  const authorizationStatus = selected?.decision === "Authorised" ? "Authorized" : selected?.decision;
-  const knownInstitution = selected && !["Not identified", "Not available"].includes(selected.institution);
-  const recordedBy = selected ? `${selected.guard} · ${selected.guardNumber}` : "";
   const review = selected ? reviewFor(reviews, selected) : null;
   const revocation = selected ? latestRevocation(reviews, selected) : undefined;
   const isRevoked = review?.status === "Revoked";
@@ -4126,6 +4142,23 @@ function AuditTable({
 
   const isSelectedUnauthorized =
     selected && isRowUnauthorized(selected, reviewFor(reviews, selected));
+
+  const realText = (val?: string | null): string | null => {
+    if (!val) return null;
+    const trimmed = String(val).trim();
+    if (!trimmed) return null;
+    const lower = trimmed.toLowerCase();
+    if (
+      missingValues.includes(lower) ||
+      lower === "not recorded" ||
+      lower === "no action recorded" ||
+      lower === "no action recorded yet" ||
+      lower === "none"
+    ) {
+      return null;
+    }
+    return trimmed;
+  };
 
   return <>
     {title && <div className="list-label">{rows.length} {tr("RECORDS", "பதிவுகள்")} · {title}</div>}
@@ -4171,14 +4204,16 @@ function AuditTable({
               const dateTime = getUnauthorizedDateTime(row, reviews);
 
               return (
-                <tr
-                  key={`${row.logId || row.name}-${row.dateTime}-${index}`}
-                  onClick={() => setSelected(row)}
-                  className="clickable-row"
-                >
+                <tr key={`${row.logId || row.name}-${row.dateTime}-${index}`}>
                   <td>{index + 1}</td>
                   <td>
-                    <strong className="incident-name-text unauthorised">{name}</strong>
+                    <button
+                      type="button"
+                      className="table-name-link unauthorised"
+                      onClick={() => setSelected(row)}
+                    >
+                      {name}
+                    </button>
                   </td>
                   <td title={address}>{address}</td>
                   <td>{contact}</td>
@@ -4218,14 +4253,16 @@ function AuditTable({
               const unauthName = getUnauthorizedName(row, reviews);
 
               return (
-                <tr
-                  key={`${row.logId || row.name}-${row.dateTime || row.time}-${index}`}
-                  onClick={() => setSelected(row)}
-                  className="clickable-row"
-                >
+                <tr key={`${row.logId || row.name}-${row.dateTime || row.time}-${index}`}>
                   <td>{index + 1}</td>
                   <td>
-                    <strong className={`incident-name-text ${nameVariant}`}>{isUnauthRow ? unauthName : logValue(row.name)}</strong>
+                    <button
+                      type="button"
+                      className={`table-name-link ${nameVariant}`}
+                      onClick={() => setSelected(row)}
+                    >
+                      {isUnauthRow ? unauthName : logValue(row.name)}
+                    </button>
                     {!plainNames && (
                       <div className="record-badges">
                         {isUnauthRow ? (
@@ -4254,201 +4291,177 @@ function AuditTable({
         </table>
       )}
     </div>
-    {selected && (
-      <section className="audit-profile log-details-panel">
-        <div className="audit-profile-head">
-          <div className={`captured-photo small-capture ${getPhotoDeviationClass({
-            isUnauthorized: Boolean(isSelectedUnauthorized),
-            residence: selected.residence,
-            transport: selected.transport,
-            routeNumber: selected.routeNumber,
-          })}`}>
-            {selected.photo ? (
-              <img src={selected.photo} alt={selected.name} className="captured-real-photo" />
-            ) : (
-              <CircleUserRound size={38} />
-            )}
-            <span>{isRevoked ? tr("Entry capture", "நுழைவுப் பதிவு") : `${tr("Entry capture", "நுழைவுப் பதிவு")} · ${selected.time}`}</span>
-          </div>
-          <div>
-            <span>{isSelectedUnauthorized ? tr("UNAUTHORIZED RECORD DETAILS", "அனுமதியற்ற பதிவு விவரங்கள்") : `${translatePersonCategory(isTamil, personCategory).toUpperCase()} ${tr("LOG DETAILS", "பதிவு விவரங்கள்")}`}</span>
-            <h2>{isSelectedUnauthorized ? getUnauthorizedName(selected, reviews) : selected.name}</h2>
-            {!isRevoked && !isSelectedUnauthorized && <p>{logValue(selected.id)} · {logValue(selected.institution)}</p>}
-            {isSelectedUnauthorized && <p><span className="status status-red">{tr("Unauthorized", "அனுமதியற்றது")}</span> · {getUnauthorizedLocation(selected, reviews)}</p>}
-          </div>
-          <button onClick={() => setSelected(null)} aria-label={tr("Close log details", "பதிவு விவரங்களை மூடு")}>
-            <X size={18} />
-          </button>
-        </div>
 
-        {!isRevoked && (
-          <div className="audit-detail-section supervisor-review-highlight">
-            <div className="audit-detail-title">{tr("SUPERVISOR / CSO DECISION & REPORT", "மேற்பார்வையாளர் / CSO முடிவு & அறிக்கை")}</div>
-            <dl>
-              <div><dt>{tr("Current Verification Status", "தற்போதைய சரிபார்ப்பு நிலை")}</dt><dd><Status tone={reviewTone(review?.status || (isSelectedUnauthorized ? "Unauthorised" : "Pending Verification"))}>{translateStatusText(isTamil, review?.status || (isSelectedUnauthorized ? "Denied" : "Pending Verification"))}</Status></dd></div>
-              <div><dt>{tr("Report", "அறிக்கை")}</dt><dd className="action-taken-detail"><strong>{isSelectedUnauthorized ? getUnauthorizedAction(reviews, selected) : getActionTaken(reviews, selected)}</strong></dd></div>
-              {(() => {
-                const dec = getDecisionDetails(reviews, selected);
-                if (dec) {
-                  return (
-                    <>
-                      <div><dt>{tr("Decision Made By", "முடிவெடுத்தவர்")}</dt><dd>{dec.actor} ({dec.role} · {dec.actorNumber})</dd></div>
-                      <div><dt>{tr("Decision Date & Time", "முடிவு தேதி & நேரம்")}</dt><dd>{dec.timestamp}</dd></div>
-                    </>
-                  );
-                }
-                return <div><dt>{tr("Decision Status", "முடிவு நிலை")}</dt><dd>{isSelectedUnauthorized ? tr("Logged / Pending Review", "பதிவு செய்யப்பட்டது / மதிப்பாய்வு நிலுவையில்") : tr("Pending Review", "மதிப்பாய்வு நிலுவையில்")}</dd></div>;
-              })()}
-            </dl>
-          </div>
-        )}
+    {selected && (() => {
+      const selectedCat = recordCategory(reviews, selected);
+      const selectedIsUnauth = Boolean(isSelectedUnauthorized);
+      const selectedIsMisbehave = !selectedIsUnauth && (selectedCat === "Misbehaviour" || selectedCat === "Revoked");
+      const displayName = selectedIsUnauth
+        ? realText(getUnauthorizedName(selected, reviews)) || tr("External Visitor", "வெளி பார்வையாளர்")
+        : realText(selected.name) || tr("Student", "மாணவர்");
+      const badgeLabel = selectedIsUnauth
+        ? tr("Unauthorised", "அனுமதியற்றது")
+        : isRevoked
+        ? tr("Revoked", "ரத்து செய்யப்பட்டது")
+        : selectedIsMisbehave
+        ? tr("Misbehave", "தவறான நடத்தை")
+        : tr("Authorised", "அனுமதிக்கப்பட்டது");
+      const badgeTone = selectedIsUnauth || selectedIsMisbehave ? "red" : "green";
 
-        {isRevoked && (
-          <>
-            <div className="audit-detail-section">
-              <div className="audit-detail-title">{tr("VISIT DETAILS", "வருகை விவரங்கள்")}</div>
-              <dl>
-                <div><dt>{tr("Reason to visit", "வருகையின் காரணம்")}</dt><dd>{selected.visitPurpose ?? selected.guardNotes ?? tr("Not recorded", "பதிவு செய்யப்படவில்லை")}</dd></div>
-                {selected.hostName && <div><dt>{tr("Person to meet", "சந்திக்க வேண்டிய நபர்")}</dt><dd>{selected.hostName}</dd></div>}
-              </dl>
-            </div>
-            <div className="audit-detail-section revocation-details revoked-priority">
-              <div className="audit-detail-title">{tr("REVOCATION DETAILS", "ரத்து விவரங்கள்")}</div>
-              <dl>
-                <div><dt>{tr("Reason for revocation by supervisor", "மேற்பார்வையாளர் ரத்து செய்த காரணம்")}</dt><dd>{revocation?.reason ?? tr("Not recorded", "பதிவு செய்யப்படவில்லை")}</dd></div>
-              </dl>
-            </div>
-          </>
-        )}
+      const detailItems: Array<{ label: string; value: string }> = [];
+      const addedLabels = new Set<string>();
+      const pushDetail = (label: string, value?: string | null) => {
+        const clean = realText(value);
+        if (!clean || addedLabels.has(label)) return;
+        addedLabels.add(label);
+        detailItems.push({ label, value: clean });
+      };
 
-        {isSelectedUnauthorized ? (
-          <div className="audit-detail-section unauthorized-detail-section">
-            <div className="audit-detail-title">{tr("UNAUTHORIZED RECORD INFORMATION", "அனுமதியற்ற பதிவு விவரம்")}</div>
-            <dl>
-              <div><dt>{tr("S.No", "வ.எண்")}</dt><dd>{rows.indexOf(selected) + 1}</dd></div>
-              <div><dt>{tr("Name", "பெயர்")}</dt><dd><strong>{getUnauthorizedName(selected, reviews)}</strong></dd></div>
-              <div><dt>{tr("Address", "முகவரி")}</dt><dd>{getUnauthorizedAddress(selected, reviews)}</dd></div>
-              <div><dt>{tr("Contact Number", "தொலைபேசி எண்")}</dt><dd>{getUnauthorizedContact(selected, reviews)}</dd></div>
-              <div><dt>{tr("Location", "இடம்")}</dt><dd>{getUnauthorizedLocation(selected, reviews)}</dd></div>
-              {getUnauthorizedPurpose(selected, reviews) !== "Not Available" && <div><dt>{tr("Purpose", "நோக்கம்")}</dt><dd>{getUnauthorizedPurpose(selected, reviews)}</dd></div>}
-              <div><dt>{tr("Date & Time", "தேதி & நேரம்")}</dt><dd>{getUnauthorizedDateTime(selected, reviews)}</dd></div>
-              <div><dt>{tr("Report", "அறிக்கை")}</dt><dd className="action-taken-detail"><strong>{getUnauthorizedAction(reviews, selected)}</strong></dd></div>
-              <div><dt>{tr("Assigned Gate / Location", "ஒதுக்கப்பட்ட வாயில் / இடம்")}</dt><dd>{selected.block}</dd></div>
-              <div><dt>{tr("Security Guard / Officer", "பாதுகாப்பு காவலர் / அதிகாரி")}</dt><dd>{selected.guard ? `${selected.guard} (${selected.guardNumber || "SG"})` : "Security Officer"}</dd></div>
-              {selected.guardNotes && <div><dt>{tr("Security Guard Notes", "பாதுகாப்பு காவலர் குறிப்புகள்")}</dt><dd>{selected.guardNotes}</dd></div>}
-            </dl>
-          </div>
-        ) : !isRevoked ? (
-          <div className="audit-detail-section">
-            <div className="audit-detail-title">{translatePersonCategory(isTamil, personCategory).toUpperCase()} {tr("DETAILS", "விவரங்கள்")}</div>
-            <dl>
-              <div><dt>{tr("S.No", "வ.எண்")}</dt><dd>{rows.indexOf(selected) + 1}</dd></div>
-              {!isRevoked && (fieldVisibility.name !== false) && <div><dt>{tr("Name", "பெயர்")}</dt><dd>{logValue(selected.name)}</dd></div>}
-              {selected.id && logValue(selected.id) !== "-" && (fieldVisibility.registerNumber !== false) && <div><dt>{selected.personType === "Student" ? tr("Register number", "பதிவு எண்") : tr("ID number", "அடையாள எண்")}</dt><dd>{selected.id}</dd></div>}
-              {selected.rollNumber && <div><dt>{tr("Roll number", "வரிசை எண்")}</dt><dd>{selected.rollNumber}</dd></div>}
-              {selected.department && logValue(selected.department) !== "-" && (fieldVisibility.department !== false) && <div><dt>{tr("Department", "துறை")}</dt><dd>{selected.department}</dd></div>}
-              {knownInstitution && (fieldVisibility.institute !== false) && <div><dt>{tr("Institute", "நிறுவனம்")}</dt><dd>{selected.institution}</dd></div>}
-              {selected.year && (fieldVisibility.year !== false) && <div><dt>{tr("Year", "ஆண்டு")}</dt><dd>{selected.year.replace("Year ", "")}</dd></div>}
-              {selected.batch && (fieldVisibility.batch !== false) && <div><dt>{tr("Batch", "தொகுதி")}</dt><dd>{selected.batch}</dd></div>}
-              <div><dt>{tr("Category", "வகை")}</dt><dd>{translateStatusText(isTamil, recordCategory(reviews, selected))}</dd></div>
-              {accommodationOf(selected) && (fieldVisibility.accommodationType !== false) && <div><dt>{tr("Accommodation", "தங்குமிடம்")}</dt><dd>{accommodationOf(selected)}</dd></div>}
-              {selected.hostName && <div><dt>{tr("Person to meet", "சந்திக்க வேண்டிய நபர்")}</dt><dd>{selected.hostName}</dd></div>}
-              {!isRevoked && selected.visitPurpose && <div><dt>{tr("Purpose of visit", "வருகையின் நோக்கம்")}</dt><dd>{selected.visitPurpose}</dd></div>}
-              {selected.phoneNumber && <div><dt>{tr("Phone number", "தொலைபேசி எண்")}</dt><dd>{selected.phoneNumber}</dd></div>}
-              {selected.hostel && (fieldVisibility.hostelName !== false) && <div><dt>{tr("Hostel", "விடுதி")}</dt><dd>{selected.hostel}</dd></div>}
-              {selected.room && (fieldVisibility.roomNumber !== false) && <div><dt>{tr("Room", "அறை")}</dt><dd>{selected.room}</dd></div>}
-              {selected.transport && (fieldVisibility.transportationType !== false) && <div><dt>{tr("Transport", "போக்குவரத்து")}</dt><dd>{selected.transport}</dd></div>}
-              {selected.pickup && (fieldVisibility.boardingPoint !== false) && <div><dt>{tr("Pickup point", "ஏறும் இடம்")}</dt><dd>{selected.pickup}</dd></div>}
-              {selected.routeNumber && (fieldVisibility.routeNumber !== false) && <div><dt>{tr("Route number", "வழி எண்")}</dt><dd>{selected.routeNumber}</dd></div>}
-              {!isRevoked && selected.guardNotes && <div><dt>{tr("Reason", "காரணம்")}</dt><dd>{selected.guardNotes}</dd></div>}
-              {isRevoked && revocation && <><div><dt>{tr("Revoked by", "ரத்து செய்தவர்")}</dt><dd>{revocation.actor} · {revocation.actorNumber}</dd></div><div><dt>{tr("Revoked at", "ரத்து செய்யப்பட்ட நேரம்")}</dt><dd>{revocation.timestamp}</dd></div></>}
-            </dl>
-          </div>
-        ) : null}
+      const rawAction = selectedIsUnauth
+        ? realText(getUnauthorizedAction(reviews, selected))
+        : realText(getActionTaken(reviews, selected));
+      const dec = getDecisionDetails(reviews, selected);
 
-        {!isRevoked && revocation && (
-          <div className="audit-detail-section revocation-details">
-            <div className="audit-detail-title">{tr("REVOCATION DETAILS", "ரத்து விவரங்கள்")}</div>
-            <dl>
-              <div><dt>{tr("Reason", "காரணம்")} <b>*</b></dt><dd>{revocation.reason}</dd></div>
-              <div><dt>{tr("Supervisor comments", "மேற்பார்வையாளர் கருத்துகள்")}</dt><dd>{revocation.reason}</dd></div>
-              <div><dt>{tr("Revoked by", "ரத்து செய்தவர்")}</dt><dd>{revocation.actor} · {revocation.actorNumber}</dd></div>
-              <div><dt>{tr("Revoked at", "ரத்து செய்யப்பட்ட நேரம்")}</dt><dd>{revocation.timestamp}</dd></div>
-            </dl>
-          </div>
-        )}
+      if (selectedIsUnauth) {
+        const unauthLoc = realText(getUnauthorizedLocation(selected, reviews)) || realText(selected.block);
+        const unauthDt = realText(getUnauthorizedDateTime(selected, reviews)) || realText(selected.dateTime?.replace("T", " "));
+        const unauthNotes = realText(selected.guardNotes);
+        pushDetail(tr("Contact Number", "தொலைபேசி எண்"), getUnauthorizedContact(selected, reviews));
+        pushDetail(tr("Address", "முகவரி"), getUnauthorizedAddress(selected, reviews));
+        pushDetail(tr("Purpose", "நோக்கம்"), getUnauthorizedPurpose(selected, reviews));
+        pushDetail(tr("Location", "இடம்"), unauthLoc);
+        pushDetail(tr("Date & Time", "தேதி & நேரம்"), unauthDt);
+        pushDetail(tr("Recorded By", "பதிவு செய்தவர்"), selected.guard);
+        pushDetail(tr("Notes", "குறிப்புகள்"), unauthNotes);
+        if (rawAction && rawAction !== unauthNotes) {
+          pushDetail(tr("Action Taken", "எடுத்த நடவடிக்கை"), rawAction);
+        }
+        if (dec) {
+          pushDetail(tr("Reviewed By", "மதிப்பாய்வு செய்தவர்"), dec.actor);
+          pushDetail(tr("Reviewed At", "மதிப்பாய்வு நேரம்"), dec.timestamp);
+        }
+      } else {
+        if (fieldVisibility.registerNumber !== false) {
+          pushDetail(
+            selected.personType === "Student" ? tr("Register Number", "பதிவு எண்") : tr("ID Number", "அடையாள எண்"),
+            selected.id,
+          );
+        }
+        pushDetail(tr("Roll Number", "வரிசை எண்"), selected.rollNumber);
+        if (fieldVisibility.institute !== false) pushDetail(tr("Institute", "நிறுவனம்"), selected.institution);
+        if (fieldVisibility.department !== false) pushDetail(tr("Department", "துறை"), selected.department);
+        if (fieldVisibility.year !== false) pushDetail(tr("Year", "ஆண்டு"), selected.year?.replace("Year ", ""));
+        if (fieldVisibility.batch !== false) pushDetail(tr("Batch", "தொகுதி"), selected.batch);
+        if (fieldVisibility.accommodationType !== false) pushDetail(tr("Accommodation", "தங்குமிடம்"), accommodationOf(selected));
+        if (fieldVisibility.hostelName !== false) pushDetail(tr("Hostel", "விடுதி"), selected.hostel);
+        if (fieldVisibility.roomNumber !== false) pushDetail(tr("Room", "அறை"), selected.room);
+        if (fieldVisibility.transportationType !== false) pushDetail(tr("Transport", "போக்குவரத்து"), selected.transport);
+        if (fieldVisibility.boardingPoint !== false) pushDetail(tr("Boarding Point", "ஏறும் இடம்"), selected.pickup);
+        if (fieldVisibility.routeNumber !== false) pushDetail(tr("Route Number", "வழி எண்"), selected.routeNumber);
+        pushDetail(tr("Phone Number", "தொலைபேசி எண்"), selected.phoneNumber);
+        pushDetail(tr("Person to Meet", "சந்திக்க வேண்டிய நபர்"), selected.hostName);
+        pushDetail(tr("Purpose of Visit", "வருகையின் நோக்கம்"), selected.visitPurpose);
+        pushDetail(tr("Location / Gate", "இடம் / வாயில்"), selected.block);
+        pushDetail(tr("Date & Time", "தேதி & நேரம்"), selected.dateTime?.replace("T", " "));
+        pushDetail(tr("Recorded By", "பதிவு செய்தவர்"), selected.guard);
+        const notes = realText(selected.guardNotes);
+        pushDetail(tr("Notes", "குறிப்புகள்"), notes);
+        if (rawAction && rawAction !== notes) {
+          pushDetail(tr("Action Taken", "எடுத்த நடவடிக்கை"), rawAction);
+        }
+        if (isRevoked && revocation?.reason) {
+          pushDetail(tr("Revocation Reason", "ரத்து காரணம்"), revocation.reason);
+          pushDetail(tr("Revoked By", "ரத்து செய்தவர்"), revocation.actor);
+        } else if (dec) {
+          pushDetail(tr("Reviewed By", "மதிப்பாய்வு செய்தவர்"), dec.actor);
+          pushDetail(tr("Reviewed At", "மதிப்பாய்வு நேரம்"), dec.timestamp);
+        }
+      }
 
-        {!isRevoked && !isSelectedUnauthorized && !hideCommonInfo && (
-          <div className="audit-detail-section">
-            <div className="audit-detail-title">{tr("ORIGINAL SECURITY EVENT", "அசல் பாதுகாப்பு நிகழ்வு")}</div>
-            <dl>
-              <div><dt>{tr("Person Category", "நபர் வகை")}</dt><dd>{translatePersonCategory(isTamil, personCategory)}</dd></div>
-              <div><dt>{tr("Original Event Category", "அசல் நிகழ்வு வகை")}</dt><dd>{translateStatusText(isTamil, selected.accessCategory)}</dd></div>
-              <div><dt>{tr("Security Decision", "பாதுகாப்பு முடிவு")}</dt><dd>{translateStatusText(isTamil, authorizationStatus || "")}</dd></div>
-              <div><dt>{tr("Entry or Exit Event", "நுழைவு அல்லது வெளியேற்ற நிகழ்வு")}</dt><dd>{translateStatusText(isTamil, selected.event)}</dd></div>
-              <div><dt>{tr("Date", "தேதி")}</dt><dd>{selected.dateTime.slice(0, 10)}</dd></div>
-              <div><dt>{tr("Timestamp", "நேர முத்திரை")}</dt><dd>{selected.dateTime.replace("T", " ")}</dd></div>
-              {knownInstitution && <div><dt>{tr("Institution", "நிறுவனம்")}</dt><dd>{selected.institution}</dd></div>}
-              <div><dt>{tr("Assigned Gate / Location", "ஒதுக்கப்பட்ட வாயில் / இடம்")}</dt><dd>{selected.block} · {knownInstitution ? normalizeInstitutionName(selected.institution) : DEFAULT_INSTITUTION}</dd></div>
-              <div><dt>{tr("Security Name / Number", "காவலர் பெயர் / எண்")}</dt><dd>{recordedBy}</dd></div>
-              {selected.guardNotes && <div><dt>{tr("Security Guard Notes", "பாதுகாப்பு காவலர் குறிப்புகள்")}</dt><dd>{selected.guardNotes}</dd></div>}
-            </dl>
-          </div>
-        )}
+      const proofImg = realText(selected.proofPhoto);
+      const showSeparateProof = Boolean(proofImg && proofImg !== selected.photo);
 
-        {!isRevoked && review && (review.status !== "Pending Verification" || selected.accessCategory === "Unauthorized") && (
-          <div className="audit-detail-section">
-            <div className="audit-detail-title">{tr("SUPERVISOR REVIEW & AUDIT HISTORY", "மேற்பார்வையாளர் மதிப்பாய்வு & தணிக்கை வரலாறு")}</div>
-            <div className="review-current">
-              <span>{tr("Current verification status", "தற்போதைய சரிபார்ப்பு நிலை")}</span>
-              <Status tone={reviewTone(review.status)}>{translateStatusText(isTamil, review.status)}</Status>
-            </div>
-            <div className="history-list">
-              <div>
-                <i><Shield size={13} /></i>
-                <p>
-                  <strong>{tr("Original event created", "அசல் நிகழ்வு உருவாக்கப்பட்டது")}</strong>
-                  <span>{selected.guard} · {selected.guardNumber}</span>
-                  <small>{selected.dateTime.replace("T", " ")} · {selected.block}</small>
-                </p>
-              </div>
-              {review.actions.map((action, index) => (
-                <div key={`${action.type}${action.timestamp}${index}`}>
-                  <i className={action.type === "Unauthorised" ? "danger-history" : ""}>
-                    {action.type === "Verified" || action.type === "Revoked" ? <Check size={13} /> : <ShieldAlert size={13} />}
-                  </i>
-                  <p>
-                    <strong>{tr(`Record ${action.type.toLowerCase()}`, `பதிவு ${translateStatusText(isTamil, action.type)}`)}</strong>
-                    <span>{action.actor} · {action.actorNumber}</span>
-                    <small>
-                      {action.timestamp}
-                      {action.action_taken ? ` · ${tr("Report", "அறிக்கை")}: ${action.action_taken}` : action.reason ? ` · ${tr("Reason", "காரணம்")}: ${action.reason}` : ""}
-                    </small>
-                  </p>
+      return (
+        <div className="dialog-backdrop" role="presentation" onClick={() => setSelected(null)}>
+          <section
+            className="confirm-dialog cso-detail-modal record-popup-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="record-popup-title"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="cso-modal-head">
+              <div className="record-popup-hero">
+                {selected.photo ? (
+                  <img
+                    src={selected.photo}
+                    alt={displayName}
+                    className={`record-popup-photo ${getPhotoDeviationClass({
+                      isUnauthorized: selectedIsUnauth,
+                      residence: selected.residence,
+                      transport: selected.transport,
+                      routeNumber: selected.routeNumber,
+                    })}`}
+                  />
+                ) : (
+                  <div className="record-popup-avatar">
+                    <CircleUserRound size={34} />
+                  </div>
+                )}
+                <div>
+                  <h2 id="record-popup-title">{displayName}</h2>
+                  <div style={{ marginTop: 6 }}>
+                    <Status tone={badgeTone}>{badgeLabel}</Status>
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-        {!isRevoked && (selected.proofPhoto && selected.proofPhoto !== selected.photo) && (
-          <div className="audit-detail-section">
-            <div className="audit-detail-title">{tr("PROOF PHOTOGRAPH", "ஆதாரப் புகைப்படம்")}</div>
-            <div className="report-media-grid">
-              <div className="report-media-item">
-                <img src={selected.proofPhoto} alt="Proof Photograph" className="report-media-img" />
               </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={tr("Close", "மூடு")}
+                onClick={() => setSelected(null)}
+              >
+                <X size={17} />
+              </button>
             </div>
-          </div>
-        )}
-        {!isRevoked && selected.voiceNote && (
-          <div className="audit-detail-section report-voice-note-box">
-            <div className="audit-detail-title">{tr("SECURITY VOICE NOTE", "பாதுகாப்பு குரல் குறிப்பு")}</div>
-            <audio controls preload="metadata" src={selected.voiceNote} className="report-voice-audio" />
-          </div>
-        )}
-        {!isRevoked && <div className="capture-note"><Camera size={14} />{tr("Photograph captured with this log record.", "இந்தப் பதிவுடன் புகைப்படம் எடுக்கப்பட்டது.")}</div>}
-      </section>
-    )}
+
+            {detailItems.length > 0 && (
+              <dl className="cso-detail-grid" style={{ marginTop: 14 }}>
+                {detailItems.map(item => (
+                  <div key={item.label}>
+                    <dt>{item.label}</dt>
+                    <dd>{item.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+
+            {(showSeparateProof || selected.voiceNote) && (
+              <div className="record-popup-evidence">
+                {showSeparateProof && proofImg && (
+                  <div>
+                    <span className="record-popup-evidence-label">{tr("Proof Photograph", "ஆதாரப் புகைப்படம்")}</span>
+                    <img src={proofImg} alt="Proof Photograph" className="report-media-img" />
+                  </div>
+                )}
+                {selected.voiceNote && (
+                  <div>
+                    <span className="record-popup-evidence-label">{tr("Voice Note", "குரல் குறிப்பு")}</span>
+                    <audio controls preload="metadata" src={selected.voiceNote} className="report-voice-audio" />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="dialog-actions" style={{ marginTop: 16 }}>
+              <Button variant="secondary" onClick={() => setSelected(null)}>
+                {tr("Close", "மூடு")}
+              </Button>
+            </div>
+          </section>
+        </div>
+      );
+    })()}
   </>;
 }
 
@@ -4648,6 +4661,7 @@ function mergeWorklogWithDevices(
     const key = `${guardName.toLowerCase()}|${logDate}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
+    const dcMatch = dcByName.get(guardName.toLowerCase());
     const scanTs = Date.parse((logItem.dateTime || "").replace(" ", "T"));
     result.push({
       name: guardName,
@@ -4660,7 +4674,7 @@ function mergeWorklogWithDevices(
       durationMinutes: 1,
       day: logDate === todayIso ? "Today" : logDate,
       date: logDate,
-      devices: 0,
+      devices: dcMatch ? dcMatch.device_count : 0,
     });
   }
 
@@ -4732,6 +4746,7 @@ function OfficerDetailView({
           <div><dt>{tr("Officer ID", "அதிகாரி எண்")}</dt><dd>{officer.officerId}</dd></div>
           <div><dt>{tr("Designation", "பதவி")}</dt><dd>{translateDesignation(isTamil, officer.designation)}</dd></div>
           <div><dt>{tr("Institution", "நிறுவனம்")}</dt><dd>{officer.institution}</dd></div>
+          <div><dt>{tr("No. of Devices", "சாதனங்களின் எண்ணிக்கை")}</dt><dd>{officerDeviceCount}</dd></div>
           {usesMailIdForDesignation(officer.designation) && <div><dt>{tr("Email", "மின்னஞ்சல்")}</dt><dd>{officer.email}</dd></div>}
         </dl>
       </section>
@@ -4806,6 +4821,7 @@ function SecurityWorklogTable({
             <th>{tr("S.No", "வ.எண்")}</th>
             <th>{tr("Name", "பெயர்")}</th>
             <th>{tr("Designation", "பதவி")}</th>
+            <th>{tr("No. of Devices", "சாதனங்களின் எண்ணிக்கை")}</th>
             <th>{tr("Time used since login", "உள்நுழைந்ததிலிருந்து நேரம்")}</th>
             <th>{tr("Scans", "ஸ்கேன்கள்")}</th>
             {!hideAuthorized && <th>{tr("Authorized", "அங்கீகரிக்கப்பட்டவை")}</th>}
@@ -4827,6 +4843,7 @@ function SecurityWorklogTable({
               : showMisbehaviors
               ? authorizedCount + unauthorizedCount + misbehaviorCount
               : officerScans.length;
+            const deviceCount = item.devices ?? 0;
             return (
               <tr key={`${item.name}${item.day}${index}`}>
                 <td>{index + 1}</td>
@@ -4842,6 +4859,14 @@ function SecurityWorklogTable({
                 <td>
                   <span className={`designation-badge designation-${item.designation.toLowerCase().replace(" ", "-")}`}>
                     {translateDesignation(isTamil, item.designation)}
+                  </span>
+                </td>
+                <td>
+                  <span
+                    className={`worklog-count ${deviceCount > 0 ? "authorized" : ""}`}
+                    style={deviceCount === 0 ? { background: "#f1f5f9", color: "#64748b" } : undefined}
+                  >
+                    {deviceCount}
                   </span>
                 </td>
                 <td>
@@ -5098,25 +5123,38 @@ function Assignments({
   editorName = "Meera Nair",
   editorRole = "Campus Supervisor",
   institutionName,
+  liveLocations = [],
+  csoPermissions = DEFAULT_CSO_EDIT_PERMISSIONS,
 }: {
   go: (screen: Screen) => void;
   onAddAuditLog?: (log: AuditLogItem) => void;
   editorName?: string;
   editorRole?: AuditLogItem["editorRole"];
   institutionName?: string;
+  liveLocations?: CampusLocationItem[];
+  csoPermissions?: CsoEditPermissions;
 }) {
   const { tr } = useLanguage();
   const isCsoScope = editorRole === "CSO";
   const csoInstitution = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
   const [editing, setEditing] = useState<number | null>(null);
+  const [bulkReassignOpen, setBulkReassignOpen] = useState(false);
+  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
+  const [roleFilter, setRoleFilter] = useState<"all" | "security" | "supervisor">("all");
   const [selectedOfficer, setSelectedOfficer] = useState("");
+  const [selectedBlock, setSelectedBlock] = useState("__keep__");
+  const [updateBlock, setUpdateBlock] = useState(true);
+  const [updateShiftTiming, setUpdateShiftTiming] = useState(true);
   const [startTime, setStartTime] = useState("08:00");
   const [endTime, setEndTime] = useState("16:00");
   const [reassignReason, setReassignReason] = useState("");
   const [reasonError, setReasonError] = useState("");
+  const [isSavingReassign, setIsSavingReassign] = useState(false);
   const [officerNames, setOfficerNames] = useState<string[]>([]);
   type CsoAssignmentRow = {
+    rowKey: string;
     id?: number;
+    entityType: "security" | "supervisor";
     name: string;
     phone: string;
     institution: string;
@@ -5124,6 +5162,17 @@ function Assignments({
     shift: string;
     shiftTiming: string;
     status: "Active" | "Inactive";
+  };
+
+  const to24HourTime = (raw: string, fallback = "08:00") => {
+    const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)?/i.exec((raw || "").trim());
+    if (!m) return fallback;
+    let h = Number(m[1]);
+    const min = m[2];
+    const mer = (m[3] || "").toUpperCase();
+    if (mer === "PM" && h < 12) h += 12;
+    if (mer === "AM" && h === 12) h = 0;
+    return `${String(Math.max(0, Math.min(23, h))).padStart(2, "0")}:${min}`;
   };
 
   const inferShiftFromTime = (startStr: string) => {
@@ -5149,23 +5198,30 @@ function Assignments({
         ? { Authorization: `Bearer ${session.token}` }
         : {};
       try {
-        const endpoint = isCsoScope ? "/api/v1/guards/" : "/api/v1/guards/assigned";
-        const res = await fetch(`${API_BASE_URL}${endpoint}`, { headers });
-        if (!active || !res.ok) return;
-        const rawRows = await res.json();
-        if (Array.isArray(rawRows)) {
-          const rows = isCsoScope
-            ? rawRows.filter((r: any) => normalizeInstitutionName(r?.institution || DEFAULT_INSTITUTION) === csoInstitution)
-            : rawRows;
-          const names = rows.map((r: any) => String(r?.name || "").trim()).filter(Boolean);
-          setOfficerNames(Array.from(new Set(names)));
-          const mapped: CsoAssignmentRow[] = rows.map((r: any) => {
+        if (isCsoScope) {
+          const [guardRes, supRes] = await Promise.all([
+            fetch(`${API_BASE_URL}/api/v1/guards/`, { headers }),
+            fetch(`${API_BASE_URL}/api/v1/guards/supervisors`, { headers }),
+          ]);
+          if (!active) return;
+          const guardRaw = guardRes.ok ? await guardRes.json() : [];
+          const supRaw = supRes.ok ? await supRes.json() : [];
+          const guardRows = Array.isArray(guardRaw)
+            ? guardRaw.filter((r: any) => normalizeInstitutionName(r?.institution || DEFAULT_INSTITUTION) === csoInstitution)
+            : [];
+          const supRows = Array.isArray(supRaw)
+            ? supRaw.filter((r: any) => normalizeInstitutionName(r?.institution || DEFAULT_INSTITUTION) === csoInstitution)
+            : [];
+
+          const mappedGuards: CsoAssignmentRow[] = guardRows.map((r: any, idx: number) => {
             const start = String(r?.shift_start || "08:00 AM").trim();
             const end = String(r?.shift_end || "04:00 PM").trim();
             const shiftName = String(r?.shift_name || "").trim();
             const activeFlag = r?.is_active !== false && String(r?.status || "Active").toLowerCase() !== "inactive";
             return {
+              rowKey: `security-${r?.id ?? idx}`,
               id: typeof r?.id === "number" ? r.id : undefined,
+              entityType: "security",
               name: String(r?.name || "Security Officer").trim(),
               phone: String(r?.phone || "—").trim() || "—",
               institution: normalizeInstitutionName(r?.institution || DEFAULT_INSTITUTION),
@@ -5175,8 +5231,52 @@ function Assignments({
               status: activeFlag ? "Active" : "Inactive",
             };
           });
-          setCsoAssignments(mapped);
-          setGuards(mapped.map(m => [m.block, m.name, m.shiftTiming]));
+
+          const mappedSups: CsoAssignmentRow[] = supRows.map((r: any, idx: number) => ({
+            rowKey: `supervisor-${r?.id ?? idx}`,
+            id: typeof r?.id === "number" ? r.id : undefined,
+            entityType: "supervisor",
+            name: String(r?.name || "Campus Supervisor").trim(),
+            phone: String(r?.phone || "—").trim() || "—",
+            institution: normalizeInstitutionName(r?.institution || DEFAULT_INSTITUTION),
+            block: String(r?.assigned_zone || "Main Campus Zone").trim(),
+            shift: "Supervisor Duty",
+            shiftTiming: "All Shifts",
+            status: r?.is_active !== false ? "Active" : "Inactive",
+          }));
+
+          const allMapped = [...mappedGuards, ...mappedSups];
+          setOfficerNames(Array.from(new Set(mappedGuards.map(m => m.name).filter(Boolean))));
+          setCsoAssignments(allMapped);
+          setGuards(mappedGuards.map(m => [m.block, m.name, m.shiftTiming]));
+        } else {
+          const res = await fetch(`${API_BASE_URL}/api/v1/guards/assigned`, { headers });
+          if (!active || !res.ok) return;
+          const rawRows = await res.json();
+          if (Array.isArray(rawRows)) {
+            const names = rawRows.map((r: any) => String(r?.name || "").trim()).filter(Boolean);
+            setOfficerNames(Array.from(new Set(names)));
+            const mapped: CsoAssignmentRow[] = rawRows.map((r: any, idx: number) => {
+              const start = String(r?.shift_start || "08:00 AM").trim();
+              const end = String(r?.shift_end || "04:00 PM").trim();
+              const shiftName = String(r?.shift_name || "").trim();
+              const activeFlag = r?.is_active !== false && String(r?.status || "Active").toLowerCase() !== "inactive";
+              return {
+                rowKey: `security-${r?.id ?? idx}`,
+                id: typeof r?.id === "number" ? r.id : undefined,
+                entityType: "security",
+                name: String(r?.name || "Security Officer").trim(),
+                phone: String(r?.phone || "—").trim() || "—",
+                institution: normalizeInstitutionName(r?.institution || DEFAULT_INSTITUTION),
+                block: String(r?.current_gate || "Main Gate").trim(),
+                shift: shiftName && shiftName !== "General Shift" ? shiftName : inferShiftFromTime(start),
+                shiftTiming: `${start} - ${end}`,
+                status: activeFlag ? "Active" : "Inactive",
+              };
+            });
+            setCsoAssignments(mapped);
+            setGuards(mapped.map(m => [m.block, m.name, m.shiftTiming]));
+          }
         }
       } catch {
         // leave empty when backend is offline
@@ -5187,19 +5287,172 @@ function Assignments({
     };
   }, [isCsoScope, csoInstitution]);
 
-  const reassign = async (index: number) => {
-    if (!reassignReason.trim()) {
-      setReasonError(tr("Please enter a comment or reason for reassignment.", "மறு ஒதுக்கீட்டிற்கான கருத்து அல்லது காரணத்தை உள்ளிடவும்."));
+  const csoBlockOptions = useMemo(() => {
+    const liveForInst = (liveLocations || [])
+      .filter(loc => {
+        if (loc.is_active === false) return false;
+        const inst = normalizeInstitutionName(
+          loc.institution_name || institutionNameFromId(loc.institution_id),
+        );
+        return inst === csoInstitution;
+      })
+      .map(loc => (loc.name || "").trim())
+      .filter(Boolean);
+    const fallback = INSTITUTION_BLOCKS[csoInstitution as keyof typeof INSTITUTION_BLOCKS] || [];
+    const existingBlocks = csoAssignments.map(r => r.block).filter(Boolean);
+    return Array.from(new Set([...(liveForInst.length > 0 ? liveForInst : fallback), ...existingBlocks])).sort((a, b) =>
+      a.localeCompare(b),
+    );
+  }, [liveLocations, csoInstitution, csoAssignments]);
+
+  const visibleAssignments = useMemo(
+    () =>
+      roleFilter === "all"
+        ? csoAssignments
+        : csoAssignments.filter(r => r.entityType === roleFilter),
+    [csoAssignments, roleFilter],
+  );
+
+  const selectedRows = useMemo(
+    () => csoAssignments.filter(r => selectedRowKeys.includes(r.rowKey)),
+    [csoAssignments, selectedRowKeys],
+  );
+
+  const allVisibleSelected =
+    visibleAssignments.length > 0 && visibleAssignments.every(r => selectedRowKeys.includes(r.rowKey));
+
+  const toggleSelectAll = () => {
+    const visibleKeys = visibleAssignments.map(r => r.rowKey);
+    if (allVisibleSelected) {
+      setSelectedRowKeys(prev => prev.filter(k => !visibleKeys.includes(k)));
+    } else {
+      setSelectedRowKeys(prev => Array.from(new Set([...prev, ...visibleKeys])));
+    }
+  };
+
+  const toggleSelectRow = (rowKey: string) => {
+    setSelectedRowKeys(prev =>
+      prev.includes(rowKey) ? prev.filter(k => k !== rowKey) : [...prev, rowKey],
+    );
+  };
+
+  const openBulkReassign = () => {
+    if (selectedRows.length === 0) return;
+    const firstSec = selectedRows.find(r => r.entityType === "security");
+    const rawTiming = firstSec?.shiftTiming || "08:00 - 16:00";
+    const [rawStart = "08:00", rawEnd = "16:00"] = rawTiming.split(/[–-]/).map(s => s.trim());
+    setEditing(null);
+    setSelectedBlock(csoBlockOptions[0] || "__keep__");
+    setUpdateBlock(csoPermissions.currentGate);
+    setUpdateShiftTiming(Boolean(firstSec) && csoPermissions.shiftTiming);
+    setStartTime(to24HourTime(rawStart, "08:00"));
+    setEndTime(to24HourTime(rawEnd, "16:00"));
+    setReassignReason("");
+    setReasonError("");
+    setBulkReassignOpen(true);
+  };
+
+  const submitBulkReassign = async () => {
+    if (selectedRows.length === 0) return;
+    if (!updateBlock && !updateShiftTiming) {
+      setReasonError(tr("Select Block/Location or Shift Timing to update.", "தொகுதி/இடம் அல்லது ஷிப்ட் நேரத்தைத் தேர்ந்தெடுக்கவும்."));
       return;
     }
+    setIsSavingReassign(true);
+    const nextShiftTiming = `${startTime}–${endTime}`;
+    const nextShift = inferShiftFromTime(startTime);
+    const targetBlock = updateBlock && selectedBlock !== "__keep__" ? selectedBlock : null;
+    try {
+      const session = await getStoredSession();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...(session?.token ? { Authorization: `Bearer ${session.token}` } : {}),
+      };
+      await Promise.all(
+        selectedRows.map(async row => {
+          if (!row.id || !session?.token) return;
+          if (row.entityType === "security") {
+            const payload: Record<string, any> = {};
+            if (targetBlock) payload.current_gate = targetBlock;
+            if (updateShiftTiming) {
+              payload.shift_name = nextShift;
+              payload.shift_start = startTime;
+              payload.shift_end = endTime;
+            }
+            if (Object.keys(payload).length > 0) {
+              await fetch(`${API_BASE_URL}/api/v1/guards/${row.id}`, {
+                method: "PATCH",
+                headers,
+                body: JSON.stringify(payload),
+              });
+            }
+          } else if (targetBlock) {
+            await fetch(`${API_BASE_URL}/api/v1/guards/supervisors/${row.id}`, {
+              method: "PATCH",
+              headers,
+              body: JSON.stringify({ assigned_zone: targetBlock }),
+            });
+          }
+        }),
+      );
+    } catch {
+      // retain optimistic UI update on offline mode
+    } finally {
+      setIsSavingReassign(false);
+    }
+
+    const selectedSet = new Set(selectedRows.map(r => r.rowKey));
+    setCsoAssignments(current =>
+      current.map(row => {
+        if (!selectedSet.has(row.rowKey)) return row;
+        return {
+          ...row,
+          block: targetBlock || row.block,
+          shift: row.entityType === "security" && updateShiftTiming ? nextShift : row.shift,
+          shiftTiming: row.entityType === "security" && updateShiftTiming ? nextShiftTiming : row.shiftTiming,
+        };
+      }),
+    );
+
+    if (onAddAuditLog) {
+      const { timestamp, dateTime } = nowLocalAuditTimestamps();
+      const namesList = selectedRows.map(r => r.name).join(", ");
+      const detailsParts = [
+        targetBlock ? `Block: ${targetBlock}` : null,
+        updateShiftTiming ? `Shift: ${nextShiftTiming}` : null,
+      ].filter(Boolean);
+      onAddAuditLog({
+        id: `AUD-BULK-ASG-${Date.now()}`,
+        timestamp,
+        dateTime,
+        editedBy: editorName,
+        editorRole,
+        action: "Security Assignment Updated",
+        institution: csoInstitution,
+        block: targetBlock || "Multiple Blocks",
+        actionDetails: `Bulk reassigned ${selectedRows.length} personnel (${namesList}) · ${detailsParts.join(", ")}`,
+        comments: reassignReason.trim() || "Bulk reassignment by CSO",
+      });
+    }
+
+    setBulkReassignOpen(false);
+    setSelectedRowKeys([]);
+    setReassignReason("");
+    setReasonError("");
+  };
+
+  const reassign = async (index: number) => {
     const nextShiftTiming = `${startTime}–${endTime}`;
     if (isCsoScope) {
-      const prevRow = csoAssignments[index];
+      const prevRow = visibleAssignments[index];
+      if (!prevRow) return;
       const nextShift = inferShiftFromTime(startTime);
-      if (prevRow?.id) {
-        try {
-          const session = await getStoredSession();
-          if (session?.token) {
+      const nextBlock = selectedBlock && selectedBlock !== "__keep__" ? selectedBlock : prevRow.block;
+      setIsSavingReassign(true);
+      try {
+        const session = await getStoredSession();
+        if (prevRow.id && session?.token) {
+          if (prevRow.entityType === "security") {
             await fetch(`${API_BASE_URL}/api/v1/guards/${prevRow.id}`, {
               method: "PATCH",
               headers: {
@@ -5207,25 +5460,46 @@ function Assignments({
                 Authorization: `Bearer ${session.token}`,
               },
               body: JSON.stringify({
-                name: selectedOfficer,
+                name: selectedOfficer || prevRow.name,
+                current_gate: nextBlock,
                 shift_name: nextShift,
                 shift_start: startTime,
                 shift_end: endTime,
               }),
             });
+          } else {
+            await fetch(`${API_BASE_URL}/api/v1/guards/supervisors/${prevRow.id}`, {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${session.token}`,
+              },
+              body: JSON.stringify({
+                assigned_zone: nextBlock,
+              }),
+            });
           }
-        } catch {
-          // retain optimistic UI update on offline mode
         }
+      } catch {
+        // retain optimistic UI update on offline mode
+      } finally {
+        setIsSavingReassign(false);
       }
+
       setCsoAssignments(current =>
-        current.map((row, idx) =>
-          idx === index
-            ? { ...row, name: selectedOfficer, shift: nextShift, shiftTiming: nextShiftTiming }
+        current.map(row =>
+          row.rowKey === prevRow.rowKey
+            ? {
+                ...row,
+                name: prevRow.entityType === "security" ? (selectedOfficer || row.name) : row.name,
+                block: nextBlock,
+                shift: prevRow.entityType === "security" ? nextShift : row.shift,
+                shiftTiming: prevRow.entityType === "security" ? nextShiftTiming : row.shiftTiming,
+              }
             : row,
         ),
       );
-      if (onAddAuditLog && prevRow) {
+      if (onAddAuditLog) {
         const { timestamp, dateTime } = nowLocalAuditTimestamps();
         onAddAuditLog({
           id: `AUD-ASG-${Date.now()}`,
@@ -5235,16 +5509,25 @@ function Assignments({
           editorRole,
           action: "Security Assignment Updated",
           institution: prevRow.institution || DEFAULT_INSTITUTION,
-          block: prevRow.block,
-          actionDetails: `Reassigned ${prevRow.block} from ${prevRow.name} to ${selectedOfficer} (${nextShiftTiming})`,
-          comments: reassignReason.trim(),
+          block: nextBlock,
+          actionDetails: `Reassigned ${prevRow.name} to ${nextBlock} (${prevRow.entityType === "security" ? nextShiftTiming : "Supervisor Duty"})`,
+          comments: reassignReason.trim() || "Reassigned by CSO",
           changes: [
-            { field: "Assigned Officer", oldVal: prevRow.name, newVal: selectedOfficer },
-            { field: "Shift Timing", oldVal: prevRow.shiftTiming, newVal: nextShiftTiming },
+            { field: "Assigned Block / Location", oldVal: prevRow.block, newVal: nextBlock },
+            ...(prevRow.entityType === "security"
+              ? [
+                  { field: "Assigned Officer", oldVal: prevRow.name, newVal: selectedOfficer || prevRow.name },
+                  { field: "Shift Timing", oldVal: prevRow.shiftTiming, newVal: nextShiftTiming },
+                ]
+              : []),
           ],
         });
       }
     } else {
+      if (!reassignReason.trim()) {
+        setReasonError(tr("Please enter a comment or reason for reassignment.", "மறு ஒதுக்கீட்டிற்கான கருத்து அல்லது காரணத்தை உள்ளிடவும்."));
+        return;
+      }
       const prev = guards[index];
       setGuards(current => current.map((guard, guardIndex) => guardIndex === index ? [guard[0], selectedOfficer, nextShiftTiming] : guard));
       if (onAddAuditLog) {
@@ -5272,17 +5555,20 @@ function Assignments({
     setReasonError("");
   };
   const toggleReassignment = (index: number) => {
+    setBulkReassignOpen(false);
     if (editing === index) {
       setEditing(null);
       setReassignReason("");
       setReasonError("");
       return;
     }
-    const rawTiming = isCsoScope ? (csoAssignments[index]?.shiftTiming || "08:00–16:00") : guards[index][2];
+    const targetRow = isCsoScope ? visibleAssignments[index] : undefined;
+    const rawTiming = isCsoScope ? (targetRow?.shiftTiming || "08:00 - 16:00") : guards[index][2];
     const [currentStart = "08:00", currentEnd = "16:00"] = rawTiming.split(/[–-]/).map(s => s.trim());
-    setSelectedOfficer((isCsoScope ? csoAssignments[index]?.name : officerNames[0]) || officerNames[0] || "");
-    setStartTime(currentStart);
-    setEndTime(currentEnd);
+    setSelectedOfficer((isCsoScope ? targetRow?.name : officerNames[0]) || officerNames[0] || "");
+    setSelectedBlock(targetRow?.block || csoBlockOptions[0] || "__keep__");
+    setStartTime(to24HourTime(currentStart, "08:00"));
+    setEndTime(to24HourTime(currentEnd, "16:00"));
     setReassignReason("");
     setReasonError("");
     setEditing(index);
@@ -5298,15 +5584,71 @@ function Assignments({
     <div className="page-content">
       {isCsoScope ? (
         <div className="cso-web-page">
+          <div className="cso-reassign-toolbar">
+            <div className="cso-category-tabs" style={{ marginBottom: 0 }}>
+              <button
+                type="button"
+                className={`cso-category-tab${roleFilter === "all" ? " active" : ""}`}
+                onClick={() => setRoleFilter("all")}
+              >
+                <span>All ({csoAssignments.length})</span>
+              </button>
+              <button
+                type="button"
+                className={`cso-category-tab${roleFilter === "security" ? " active" : ""}`}
+                onClick={() => setRoleFilter("security")}
+              >
+                <span>Securities ({csoAssignments.filter(r => r.entityType === "security").length})</span>
+              </button>
+              <button
+                type="button"
+                className={`cso-category-tab${roleFilter === "supervisor" ? " active" : ""}`}
+                onClick={() => setRoleFilter("supervisor")}
+              >
+                <span>Supervisors ({csoAssignments.filter(r => r.entityType === "supervisor").length})</span>
+              </button>
+            </div>
+            <div className="cso-reassign-toolbar-actions">
+              {selectedRowKeys.length > 0 && (
+                <>
+                  <span className="cso-selected-count-pill">{selectedRowKeys.length} selected</span>
+                  <button
+                    type="button"
+                    className="cso-bulk-toggle-btn"
+                    onClick={() => setSelectedRowKeys([])}
+                  >
+                    Clear
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="cso-primary-toolbar-btn"
+                disabled={selectedRowKeys.length === 0}
+                onClick={openBulkReassign}
+              >
+                {tr("Reassign Selected", "தேர்ந்தெடுத்தவர்களை மறு ஒதுக்கீடு செய்")} ({selectedRowKeys.length})
+              </button>
+            </div>
+          </div>
+
           <div className="cso-directory-table-wrap">
             <table className="cso-directory-table cso-assignments-table">
               <thead>
                 <tr>
+                  <th className="cso-check-col">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAll}
+                      aria-label={tr("Select all personnel", "அனைவரையும் தேர்ந்தெடுக்கவும்")}
+                    />
+                  </th>
                   <th>{tr("S.No", "வ.எண்")}</th>
                   <th>{tr("Name", "பெயர்")}</th>
                   <th>{tr("Contact Number", "தொலைபேசி எண்")}</th>
                   <th>{tr("Institution", "நிறுவனம்")}</th>
-                  <th>{tr("Block", "தொகுதி")}</th>
+                  <th>{tr("Block / Location", "தொகுதி / இடம்")}</th>
                   <th>{tr("Shift", "ஷிப்ட்")}</th>
                   <th>{tr("Shift Timing", "ஷிப்ட் நேரம்")}</th>
                   <th>{tr("Status", "நிலை")}</th>
@@ -5314,32 +5656,50 @@ function Assignments({
                 </tr>
               </thead>
               <tbody>
-                {csoAssignments.map((row, index) => (
-                  <tr key={`${row.name}-${row.block}-${index}`}>
-                    <td style={{ textAlign: "center", width: "54px", fontWeight: 700, color: "#64748b" }}>{index + 1}</td>
-                    <td><strong>{row.name}</strong></td>
-                    <td>{row.phone}</td>
-                    <td>{row.institution}</td>
-                    <td className="cso-emp-id">{row.block}</td>
-                    <td>{row.shift}</td>
-                    <td>{row.shiftTiming}</td>
-                    <td>
-                      <Status tone={row.status === "Active" ? "green" : "red"}>
-                        {row.status}
-                      </Status>
-                    </td>
-                    <td className="cso-action-col">
-                      <button
-                        type="button"
-                        className="cso-bulk-toggle-btn"
-                        style={{ height: "32px", padding: "0 14px", fontSize: "12px" }}
-                        onClick={() => toggleReassignment(index)}
-                      >
-                        {tr("Reassign", "மறு ஒதுக்கீடு")}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {visibleAssignments.map((row, index) => {
+                  const checked = selectedRowKeys.includes(row.rowKey);
+                  return (
+                    <tr key={row.rowKey} className={checked ? "cso-row-selected" : undefined}>
+                      <td className="cso-check-col">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleSelectRow(row.rowKey)}
+                          aria-label={`Select ${row.name}`}
+                        />
+                      </td>
+                      <td style={{ textAlign: "center", width: "54px", fontWeight: 700, color: "#64748b" }}>{index + 1}</td>
+                      <td>
+                        <div className="cso-name-role-cell">
+                          <strong>{row.name}</strong>
+                          <span className={`cso-role-tag ${row.entityType}`}>
+                            {row.entityType === "supervisor" ? tr("Supervisor", "மேற்பார்வையாளர்") : tr("Security", "காவலர்")}
+                          </span>
+                        </div>
+                      </td>
+                      <td>{row.phone}</td>
+                      <td>{row.institution}</td>
+                      <td className="cso-emp-id">{row.block}</td>
+                      <td>{row.shift}</td>
+                      <td>{row.shiftTiming}</td>
+                      <td>
+                        <Status tone={row.status === "Active" ? "green" : "red"}>
+                          {row.status}
+                        </Status>
+                      </td>
+                      <td className="cso-action-col">
+                        <button
+                          type="button"
+                          className="cso-bulk-toggle-btn"
+                          style={{ height: "32px", padding: "0 14px", fontSize: "12px" }}
+                          onClick={() => toggleReassignment(index)}
+                        >
+                          {tr("Reassign", "மறு ஒதுக்கீடு")}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -5351,7 +5711,115 @@ function Assignments({
       )}
     </div>
 
-    {isCsoScope && editing !== null && csoAssignments[editing] && (
+    {isCsoScope && bulkReassignOpen && selectedRows.length > 0 && (
+      <div className="dialog-backdrop" role="presentation" onClick={() => setBulkReassignOpen(false)}>
+        <section
+          className="confirm-dialog cso-detail-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cso-bulk-reassign-title"
+          onClick={e => e.stopPropagation()}
+        >
+          <div className="cso-modal-head">
+            <div>
+              <span className="overline">{tr("BULK REASSIGNMENT", "மொத்த மறு ஒதுக்கீடு")}</span>
+              <h2 id="cso-bulk-reassign-title">
+                {tr(`Reassign ${selectedRows.length} Selected Personnel`, `${selectedRows.length} நபர்களை மறு ஒதுக்கீடு செய்`)}
+              </h2>
+            </div>
+            <button type="button" className="icon-btn" aria-label={tr("Close", "மூடு")} onClick={() => setBulkReassignOpen(false)}>
+              <X size={17} />
+            </button>
+          </div>
+          <div className="cso-selected-chips">
+            {selectedRows.map(r => (
+              <span key={r.rowKey} className="cso-selected-chip">
+                {r.name}
+              </span>
+            ))}
+          </div>
+          <div className="form-stack cso-edit-form">
+            <label className="cso-modal-check-toggle">
+              <input
+                type="checkbox"
+                disabled={!csoPermissions.currentGate}
+                checked={updateBlock && csoPermissions.currentGate}
+                onChange={e => setUpdateBlock(e.target.checked)}
+              />
+              <span>
+                {tr("Update Block / Location", "தொகுதி / இடத்தை மாற்றவும்")}
+                {!csoPermissions.currentGate && <span className="lock-tag" style={{ marginLeft: 8 }}><Lock size={11} /> Locked</span>}
+              </span>
+            </label>
+            {updateBlock && csoPermissions.currentGate && (
+              <label className="field">
+                <span>{tr("Block / Location", "தொகுதி / இடம்")}</span>
+                <select value={selectedBlock} onChange={e => setSelectedBlock(e.target.value)}>
+                  <option value="__keep__">{tr("Keep Current Block / Location", "தற்போதைய இடத்தை வைத்திருக்கவும்")}</option>
+                  {csoBlockOptions.map(blk => (
+                    <option key={blk} value={blk}>{blk}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {selectedRows.some(r => r.entityType === "security") && (
+              <>
+                <label className="cso-modal-check-toggle">
+                  <input
+                    type="checkbox"
+                    disabled={!csoPermissions.shiftTiming}
+                    checked={updateShiftTiming && csoPermissions.shiftTiming}
+                    onChange={e => setUpdateShiftTiming(e.target.checked)}
+                  />
+                  <span>
+                    {tr("Update Shift Timing (Securities)", "ஷிப்ட் நேரத்தை மாற்றவும் (காவலர்கள்)")}
+                    {!csoPermissions.shiftTiming && <span className="lock-tag" style={{ marginLeft: 8 }}><Lock size={11} /> Locked</span>}
+                  </span>
+                </label>
+                {updateShiftTiming && csoPermissions.shiftTiming && (
+                  <div className="two-fields">
+                    <label className="field">
+                      <span>{tr("Start Time", "தொடக்க நேரம்")}</span>
+                      <input type="time" value={startTime} onChange={e => setStartTime(e.target.value)} />
+                    </label>
+                    <label className="field">
+                      <span>{tr("End Time", "முடிவு நேரம்")}</span>
+                      <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} />
+                    </label>
+                  </div>
+                )}
+              </>
+            )}
+
+            <label className="field">
+              <span>{tr("Comment / Reason (Optional)", "கருத்து / காரணம் (விருப்பம்)")}</span>
+              <VoiceCommentField
+                fieldId="cso-bulk-reassign-reason"
+                rows={2}
+                value={reassignReason}
+                onChangeValue={val => {
+                  setReassignReason(val);
+                  if (val.trim()) setReasonError("");
+                }}
+                placeholder={tr("Enter reason for security reassignment...", "பாதுகாப்பு மறு ஒதுக்கீட்டுக்கான காரணத்தை உள்ளிடவும்...")}
+              />
+              {reasonError && <small className="field-error">{reasonError}</small>}
+            </label>
+          </div>
+          <div className="dialog-actions">
+            <Button variant="secondary" onClick={() => setBulkReassignOpen(false)} disabled={isSavingReassign}>
+              {tr("Cancel", "ரத்து செய்")}
+            </Button>
+            <Button onClick={() => void submitBulkReassign()} disabled={isSavingReassign}>
+              {isSavingReassign ? tr("Saving...", "சேமிக்கிறது...") : tr("Confirm", "உறுதி செய்")}
+            </Button>
+          </div>
+        </section>
+      </div>
+    )}
+
+    {isCsoScope && editing !== null && visibleAssignments[editing] && (
       <div className="dialog-backdrop" role="presentation" onClick={() => setEditing(null)}>
         <section
           className="confirm-dialog cso-detail-modal"
@@ -5362,8 +5830,12 @@ function Assignments({
         >
           <div className="cso-modal-head">
             <div>
-              <span className="overline">{tr("BLOCK REASSIGNMENT", "தொகுதி மறு ஒதுக்கீடு")}</span>
-              <h2 id="cso-reassign-title">{csoAssignments[editing].block}</h2>
+              <span className="overline">
+                {visibleAssignments[editing].entityType === "supervisor"
+                  ? tr("SUPERVISOR REASSIGNMENT", "மேற்பார்வையாளர் மறு ஒதுக்கீடு")
+                  : tr("SECURITY REASSIGNMENT", "காவலர் மறு ஒதுக்கீடு")}
+              </span>
+              <h2 id="cso-reassign-title">{visibleAssignments[editing].name}</h2>
             </div>
             <button type="button" className="icon-btn" aria-label={tr("Close", "மூடு")} onClick={() => setEditing(null)}>
               <X size={17} />
@@ -5371,25 +5843,71 @@ function Assignments({
           </div>
           <div className="form-stack cso-edit-form">
             <label className="field">
-              <span>{tr("Available security officer", "கிடைக்கும் பாதுகாப்பு அதிகாரி")}</span>
-              <select value={selectedOfficer} onChange={e => setSelectedOfficer(e.target.value)}>
-                {officerNames.map(name => (
-                  <option key={name} value={name}>{name}</option>
+              <span>
+                {tr("Block / Location", "தொகுதி / இடம்")}
+                {isCsoScope && !csoPermissions.currentGate && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+              </span>
+              <select
+                disabled={isCsoScope && !csoPermissions.currentGate}
+                className={isCsoScope && !csoPermissions.currentGate ? "locked-input" : ""}
+                value={selectedBlock}
+                onChange={e => setSelectedBlock(e.target.value)}
+              >
+                {csoBlockOptions.map(blk => (
+                  <option key={blk} value={blk}>{blk}</option>
                 ))}
               </select>
             </label>
-            <div className="two-fields">
-              <label className="field">
-                <span>{tr("Start Time", "தொடக்க நேரம்")}</span>
-                <input type="time" value={startTime} onChange={e => setStartTime(e.target.value)} />
-              </label>
-              <label className="field">
-                <span>{tr("End Time", "முடிவு நேரம்")}</span>
-                <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} />
-              </label>
-            </div>
+            {visibleAssignments[editing].entityType === "security" && (
+              <>
+                <label className="field">
+                  <span>
+                    {tr("Available security officer", "கிடைக்கும் பாதுகாப்பு அதிகாரி")}
+                    {isCsoScope && !csoPermissions.name && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <select
+                    disabled={isCsoScope && !csoPermissions.name}
+                    className={isCsoScope && !csoPermissions.name ? "locked-input" : ""}
+                    value={selectedOfficer}
+                    onChange={e => setSelectedOfficer(e.target.value)}
+                  >
+                    {officerNames.map(name => (
+                      <option key={name} value={name}>{name}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="two-fields">
+                  <label className="field">
+                    <span>
+                      {tr("Start Time", "தொடக்க நேரம்")}
+                      {isCsoScope && !csoPermissions.shiftTiming && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                    </span>
+                    <input
+                      type="time"
+                      disabled={isCsoScope && !csoPermissions.shiftTiming}
+                      className={isCsoScope && !csoPermissions.shiftTiming ? "locked-input" : ""}
+                      value={startTime}
+                      onChange={e => setStartTime(e.target.value)}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>
+                      {tr("End Time", "முடிவு நேரம்")}
+                      {isCsoScope && !csoPermissions.shiftTiming && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                    </span>
+                    <input
+                      type="time"
+                      disabled={isCsoScope && !csoPermissions.shiftTiming}
+                      className={isCsoScope && !csoPermissions.shiftTiming ? "locked-input" : ""}
+                      value={endTime}
+                      onChange={e => setEndTime(e.target.value)}
+                    />
+                  </label>
+                </div>
+              </>
+            )}
             <label className="field">
-              <span>{tr("Comment / Reason for Edit", "மாற்றத்திற்கான கருத்து / காரணம்")} <b>*</b></span>
+              <span>{tr("Comment / Reason (Optional)", "மாற்றத்திற்கான கருத்து / காரணம்")}</span>
               <VoiceCommentField
                 fieldId={`cso-reassign-reason-${editing}`}
                 rows={2}
@@ -5404,8 +5922,10 @@ function Assignments({
             </label>
           </div>
           <div className="dialog-actions">
-            <Button variant="secondary" onClick={() => setEditing(null)}>{tr("Cancel", "ரத்து செய்")}</Button>
-            <Button onClick={() => reassign(editing)}>{tr("Confirm", "உறுதி செய்")}</Button>
+            <Button variant="secondary" onClick={() => setEditing(null)} disabled={isSavingReassign}>{tr("Cancel", "ரத்து செய்")}</Button>
+            <Button onClick={() => void reassign(editing)} disabled={isSavingReassign}>
+              {isSavingReassign ? tr("Saving...", "சேமிக்கிறது...") : tr("Confirm", "உறுதி செய்")}
+            </Button>
           </div>
         </section>
       </div>
@@ -5527,6 +6047,7 @@ function CreateGuard({
   backScreen = "home",
   institutionName,
   liveLocations = [],
+  csoPermissions = DEFAULT_CSO_EDIT_PERMISSIONS,
 }: {
   go: (screen: Screen) => void;
   onAddAuditLog?: (log: AuditLogItem) => void;
@@ -5536,6 +6057,7 @@ function CreateGuard({
   backScreen?: Screen;
   institutionName?: string;
   liveLocations?: CampusLocationItem[];
+  csoPermissions?: CsoEditPermissions;
 }) {
   const { isTamil, tr } = useLanguage();
   const isCsoScope = editorRole === "CSO";
@@ -6996,16 +7518,41 @@ function CreateGuard({
             {editedSecurity ? (
               <div className="form-stack cso-edit-form cso-edit-form-grid">
                 <label className="field">
-                  <span>{tr("Full name", "முழுப் பெயர்")}</span>
-                  <input value={secDraft.name} onChange={e => setSecDraft(cur => ({ ...cur, name: e.target.value }))} />
+                  <span>
+                    {tr("Full name", "முழுப் பெயர்")}
+                    {isCsoScope && !csoPermissions.name && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    disabled={isCsoScope && !csoPermissions.name}
+                    className={isCsoScope && !csoPermissions.name ? "locked-input" : ""}
+                    value={secDraft.name}
+                    onChange={e => setSecDraft(cur => ({ ...cur, name: e.target.value }))}
+                  />
                 </label>
                 <label className="field">
-                  <span>{tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")}</span>
-                  <input value={secDraft.guardCode} onChange={e => setSecDraft(cur => ({ ...cur, guardCode: e.target.value }))} />
+                  <span>
+                    {tr("Security employee ID", "பாதுகாப்பு பணியாளர் எண்")}
+                    {isCsoScope && !csoPermissions.employeeId && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    disabled={isCsoScope && !csoPermissions.employeeId}
+                    className={isCsoScope && !csoPermissions.employeeId ? "locked-input" : ""}
+                    value={secDraft.guardCode}
+                    onChange={e => setSecDraft(cur => ({ ...cur, guardCode: e.target.value }))}
+                  />
                 </label>
                 <label className="field">
-                  <span>{tr("Official mobile number", "கைபேசி எண்")}</span>
-                  <input type="tel" value={secDraft.phone} onChange={e => setSecDraft(cur => ({ ...cur, phone: e.target.value }))} />
+                  <span>
+                    {tr("Official mobile number", "கைபேசி எண்")}
+                    {isCsoScope && !csoPermissions.phone && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    type="tel"
+                    disabled={isCsoScope && !csoPermissions.phone}
+                    className={isCsoScope && !csoPermissions.phone ? "locked-input" : ""}
+                    value={secDraft.phone}
+                    onChange={e => setSecDraft(cur => ({ ...cur, phone: e.target.value }))}
+                  />
                 </label>
                 <label className="field">
                   <span>{tr("Institution", "நிறுவனம்")}</span>
@@ -7018,24 +7565,64 @@ function CreateGuard({
                   )}
                 </label>
                 <label className="field">
-                  <span>{tr("Assigned block or gate", "ஒதுக்கப்பட்ட தொகுதி அல்லது வாயில்")}</span>
-                  <input value={secDraft.currentGate} onChange={e => setSecDraft(cur => ({ ...cur, currentGate: e.target.value }))} />
+                  <span>
+                    {tr("Assigned block or gate", "ஒதுக்கப்பட்ட தொகுதி அல்லது வாயில்")}
+                    {isCsoScope && !csoPermissions.currentGate && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    disabled={isCsoScope && !csoPermissions.currentGate}
+                    className={isCsoScope && !csoPermissions.currentGate ? "locked-input" : ""}
+                    value={secDraft.currentGate}
+                    onChange={e => setSecDraft(cur => ({ ...cur, currentGate: e.target.value }))}
+                  />
                 </label>
                 <label className="field">
-                  <span>{tr("Shift name", "ஷிப்ட் பெயர்")}</span>
-                  <input value={secDraft.shiftName} onChange={e => setSecDraft(cur => ({ ...cur, shiftName: e.target.value }))} />
+                  <span>
+                    {tr("Shift name", "ஷிப்ட் பெயர்")}
+                    {isCsoScope && !csoPermissions.shiftName && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    disabled={isCsoScope && !csoPermissions.shiftName}
+                    className={isCsoScope && !csoPermissions.shiftName ? "locked-input" : ""}
+                    value={secDraft.shiftName}
+                    onChange={e => setSecDraft(cur => ({ ...cur, shiftName: e.target.value }))}
+                  />
                 </label>
                 <label className="field">
-                  <span>{tr("Shift starts", "ஷிப்ட் தொடக்கம்")}</span>
-                  <input value={secDraft.shiftStart} onChange={e => setSecDraft(cur => ({ ...cur, shiftStart: e.target.value }))} />
+                  <span>
+                    {tr("Shift starts", "ஷிப்ட் தொடக்கம்")}
+                    {isCsoScope && !csoPermissions.shiftTiming && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    disabled={isCsoScope && !csoPermissions.shiftTiming}
+                    className={isCsoScope && !csoPermissions.shiftTiming ? "locked-input" : ""}
+                    value={secDraft.shiftStart}
+                    onChange={e => setSecDraft(cur => ({ ...cur, shiftStart: e.target.value }))}
+                  />
                 </label>
                 <label className="field">
-                  <span>{tr("Shift ends", "ஷிப்ட் முடிவு")}</span>
-                  <input value={secDraft.shiftEnd} onChange={e => setSecDraft(cur => ({ ...cur, shiftEnd: e.target.value }))} />
+                  <span>
+                    {tr("Shift ends", "ஷிப்ட் முடிவு")}
+                    {isCsoScope && !csoPermissions.shiftTiming && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    disabled={isCsoScope && !csoPermissions.shiftTiming}
+                    className={isCsoScope && !csoPermissions.shiftTiming ? "locked-input" : ""}
+                    value={secDraft.shiftEnd}
+                    onChange={e => setSecDraft(cur => ({ ...cur, shiftEnd: e.target.value }))}
+                  />
                 </label>
                 <label className="field">
-                  <span>{tr("Duty status", "பணி நிலை")}</span>
-                  <select value={secDraft.status} onChange={e => setSecDraft(cur => ({ ...cur, status: e.target.value }))}>
+                  <span>
+                    {tr("Duty status", "பணி நிலை")}
+                    {isCsoScope && !csoPermissions.dutyStatus && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <select
+                    disabled={isCsoScope && !csoPermissions.dutyStatus}
+                    className={isCsoScope && !csoPermissions.dutyStatus ? "locked-input" : ""}
+                    value={secDraft.status}
+                    onChange={e => setSecDraft(cur => ({ ...cur, status: e.target.value }))}
+                  >
                     <option value="On Duty">On Duty</option>
                     <option value="Break">Break</option>
                     <option value="Off Duty">Off Duty</option>
@@ -7043,11 +7630,15 @@ function CreateGuard({
                 </label>
                 <div className={`account-status-control ${secDraft.isActive ? "active" : "disabled"}`}>
                   <div>
-                    <strong>{tr("Account status", "கணக்கு நிலை")}</strong>
+                    <strong>
+                      {tr("Account status", "கணக்கு நிலை")}
+                      {isCsoScope && !csoPermissions.accountStatus && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                    </strong>
                     <span>{secDraft.isActive ? tr("Active", "செயலில்") : tr("Inactive", "செயலற்றது")}</span>
                   </div>
                   <button
                     type="button"
+                    disabled={isCsoScope && !csoPermissions.accountStatus}
                     className="status-switch"
                     role="switch"
                     aria-checked={secDraft.isActive}
@@ -7066,16 +7657,41 @@ function CreateGuard({
             ) : (
               <div className="form-stack cso-edit-form cso-edit-form-grid">
                 <label className="field">
-                  <span>{tr("Full name", "முழுப் பெயர்")}</span>
-                  <input value={supDraft.name} onChange={e => setSupDraft(cur => ({ ...cur, name: e.target.value }))} />
+                  <span>
+                    {tr("Full name", "முழுப் பெயர்")}
+                    {isCsoScope && !csoPermissions.name && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    disabled={isCsoScope && !csoPermissions.name}
+                    className={isCsoScope && !csoPermissions.name ? "locked-input" : ""}
+                    value={supDraft.name}
+                    onChange={e => setSupDraft(cur => ({ ...cur, name: e.target.value }))}
+                  />
                 </label>
                 <label className="field">
-                  <span>{tr("Supervisor employee ID", "மேற்பார்வையாளர் பணியாளர் எண்")}</span>
-                  <input value={supDraft.supervisorCode} onChange={e => setSupDraft(cur => ({ ...cur, supervisorCode: e.target.value }))} />
+                  <span>
+                    {tr("Supervisor employee ID", "மேற்பார்வையாளர் பணியாளர் எண்")}
+                    {isCsoScope && !csoPermissions.employeeId && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    disabled={isCsoScope && !csoPermissions.employeeId}
+                    className={isCsoScope && !csoPermissions.employeeId ? "locked-input" : ""}
+                    value={supDraft.supervisorCode}
+                    onChange={e => setSupDraft(cur => ({ ...cur, supervisorCode: e.target.value }))}
+                  />
                 </label>
                 <label className="field">
-                  <span>{tr("Phone number", "கைபேசி எண்")}</span>
-                  <input type="tel" value={supDraft.phone} onChange={e => setSupDraft(cur => ({ ...cur, phone: e.target.value }))} />
+                  <span>
+                    {tr("Phone number", "கைபேசி எண்")}
+                    {isCsoScope && !csoPermissions.phone && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    type="tel"
+                    disabled={isCsoScope && !csoPermissions.phone}
+                    className={isCsoScope && !csoPermissions.phone ? "locked-input" : ""}
+                    value={supDraft.phone}
+                    onChange={e => setSupDraft(cur => ({ ...cur, phone: e.target.value }))}
+                  />
                 </label>
                 <label className="field">
                   <span>{tr("Institution", "நிறுவனம்")}</span>
@@ -7092,16 +7708,28 @@ function CreateGuard({
                   <input value={supDraft.department} onChange={e => setSupDraft(cur => ({ ...cur, department: e.target.value }))} />
                 </label>
                 <label className="field">
-                  <span>{tr("Assigned campus / zone", "ஒதுக்கப்பட்ட வளாகம் / மண்டலம்")}</span>
-                  <input value={supDraft.assignedZone} onChange={e => setSupDraft(cur => ({ ...cur, assignedZone: e.target.value }))} />
+                  <span>
+                    {tr("Assigned campus / zone", "ஒதுக்கப்பட்ட வளாகம் / மண்டலம்")}
+                    {isCsoScope && !csoPermissions.currentGate && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                  </span>
+                  <input
+                    disabled={isCsoScope && !csoPermissions.currentGate}
+                    className={isCsoScope && !csoPermissions.currentGate ? "locked-input" : ""}
+                    value={supDraft.assignedZone}
+                    onChange={e => setSupDraft(cur => ({ ...cur, assignedZone: e.target.value }))}
+                  />
                 </label>
                 <div className={`account-status-control cso-edit-full ${supDraft.isActive ? "active" : "disabled"}`}>
                   <div>
-                    <strong>{tr("Account status", "கணக்கு நிலை")}</strong>
+                    <strong>
+                      {tr("Account status", "கணக்கு நிலை")}
+                      {isCsoScope && !csoPermissions.accountStatus && <span className="lock-tag"><Lock size={12} /> Locked</span>}
+                    </strong>
                     <span>{supDraft.isActive ? tr("Active", "செயலில்") : tr("Inactive", "செயலற்றது")}</span>
                   </div>
                   <button
                     type="button"
+                    disabled={isCsoScope && !csoPermissions.accountStatus}
                     className="status-switch"
                     role="switch"
                     aria-checked={supDraft.isActive}
@@ -7443,6 +8071,8 @@ type UnifiedIncidentRow =
       dateIso: string;
       sortDateTime: string;
       displayDateTime: string;
+      isFlagged: boolean;
+      flagLabel?: string | null;
       report: SecurityReport;
     }
   | {
@@ -7520,6 +8150,8 @@ function buildUnifiedIncidentRows(
       dateIso: dateTime.slice(0, 10),
       sortDateTime: dateTime,
       displayDateTime: formatUnauthorizedDateTime(dateTime),
+      isFlagged: Boolean(report.is_flagged),
+      flagLabel: report.flag_label || (report.is_flagged ? "Severity" : null),
       report,
     };
   });
@@ -7592,6 +8224,12 @@ function UnifiedIncidentTable({
             <span>{tr("Authorised", "அனுமதிக்கப்பட்டது")}</span>
           </span>
         )}
+        {rows.some(r => r.kind === "report" && r.isFlagged) && (
+          <span className="incident-legend-item flagged-severity">
+            <Flag size={12} color="#991b1b" fill="#991b1b" aria-hidden="true" />
+            <span>{tr("Severe", "தீவிரம்")}</span>
+          </span>
+        )}
       </div>
       <div className="audit-table-wrap supervisor-audit-table-wrap">
         <table className={tableClassName}>
@@ -7611,7 +8249,7 @@ function UnifiedIncidentTable({
             {rows.map((item, idx) => (
               <tr
                 key={item.key}
-                className="clickable-row"
+                className={`clickable-row${item.kind === "report" && item.isFlagged ? " flagged-severity-row" : ""}`}
                 onClick={() => {
                   if (item.kind === "report") onOpenReport(item.report);
                   else onOpenAccessRow(item.accessRow);
@@ -7619,12 +8257,23 @@ function UnifiedIncidentTable({
               >
                 <td>{idx + 1}</td>
                 <td>
-                  <strong
-                    className={`incident-name-text ${item.recordType === "misbehave" ? "misbehave" : item.recordType === "authorised" ? "authorised" : "unauthorised"}`}
-                    title={item.recordType === "misbehave" ? tr("Misbehave", "தவறான நடத்தை") : item.recordType === "authorised" ? tr("Authorised", "அனுமதிக்கப்பட்டது") : tr("Unauthorised", "அனுமதியற்றது")}
-                  >
-                    {item.name}
-                  </strong>
+                  <div className="incident-name-cell">
+                    <strong
+                      className={`incident-name-text ${item.recordType === "misbehave" ? "misbehave" : item.recordType === "authorised" ? "authorised" : "unauthorised"}`}
+                      title={item.recordType === "misbehave" ? tr("Misbehave", "தவறான நடத்தை") : item.recordType === "authorised" ? tr("Authorised", "அனுமதிக்கப்பட்டது") : tr("Unauthorised", "அனுமதியற்றது")}
+                    >
+                      {item.name}
+                    </strong>
+                    {item.kind === "report" && item.isFlagged && (
+                      <span
+                        className="incident-flag-badge"
+                        title={tr("Marked Severity by CSO", "CSO ஆல் தீவிரம் என கொடியிடப்பட்டது")}
+                        aria-label={tr("Flagged Severity", "கொடியிடப்பட்ட தீவிரம்")}
+                      >
+                        <Flag size={12} color="#991b1b" fill="#991b1b" aria-hidden="true" />
+                      </span>
+                    )}
+                  </div>
                 </td>
                 <td>{item.contact}</td>
                 <td>{item.location}</td>
@@ -10004,7 +10653,7 @@ function OverviewAnalyticsBoard({
             </div>
             <div className="cso-donut-head-actions">
               {pieHeaderControl}
-              {selectedSector ? (
+              {!hideSliceHint && selectedSector ? (
                 <button
                   type="button"
                   className="cso-clear-pill-btn"
@@ -10481,6 +11130,7 @@ function CsoOverviewDashboard({
   const [distributionMode, setDistributionMode] = useState<"cumulative" | "today">("cumulative");
   const [distFilterOpen, setDistFilterOpen] = useState(false);
   const [drilldownLocationFilter, setDrilldownLocationFilter] = useState("all");
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [internalFromDate, setInternalFromDate] = useState("");
   const [internalToDate, setInternalToDate] = useState("");
   const fromDate = externalFromDateProp !== undefined ? externalFromDateProp : internalFromDate;
@@ -10714,7 +11364,7 @@ function CsoOverviewDashboard({
         trendChartType="bar"
         enableTrendDateFilters={!isAdminOrCso}
         hideTrendRangeSelect
-        alwaysShowDrilldown={!isAdminOrCso}
+        alwaysShowDrilldown={!isAdminOrCso || flaggedOnly}
         hideSliceHint={viewerRole === "cso"}
         pieOverrideCounts={pieOverrideCounts}
         externalFromDate={fromDate}
@@ -10778,20 +11428,16 @@ function CsoOverviewDashboard({
                     }}
                     ariaLabel="Filter to date"
                   />
-                  {(fromDate || toDate || selectedDayIso) && (
-                    <button
-                      type="button"
-                      className="cso-clear-pill-btn admin-dashboard-filter-reset"
-                      onClick={() => {
-                        setFromDate("");
-                        setToDate("");
-                        setSelectedDayIso(null);
-                        setDistributionMode("cumulative");
-                      }}
-                    >
-                      Clear filter
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className={`cso-category-tab flagged${flaggedOnly ? " active" : ""}`}
+                    onClick={() => setFlaggedOnly(prev => !prev)}
+                  >
+                    <Flag size={13} fill={flaggedOnly ? "#ffffff" : "#991b1b"} color={flaggedOnly ? "#ffffff" : "#991b1b"} />
+                    <span>
+                      Severe ({filteredAllRows.filter(r => r.kind === "report" && r.isFlagged).length})
+                    </span>
+                  </button>
                 </div>
               )}
               {onOpenScan && (
@@ -10809,7 +11455,7 @@ function CsoOverviewDashboard({
           ) : undefined)
         }
         renderDrilldown={(selectedSector, clearAll) => {
-          const hasSelection = Boolean(selectedSector || selectedDayIso);
+          const hasSelection = Boolean(selectedSector || selectedDayIso || flaggedOnly);
           const sectorRows =
             selectedSector === "primary"
               ? filteredUnauthRows
@@ -10825,22 +11471,31 @@ function CsoOverviewDashboard({
                 )
               : sectorRows
             : [];
-          const selectedRows =
+          const locationFilteredSelectedRows =
             drilldownLocationFilter === "all"
               ? dateFilteredSelectedRows
               : dateFilteredSelectedRows.filter(
                   r => r.location.trim().toLowerCase() === drilldownLocationFilter.trim().toLowerCase(),
                 );
+          const selectedRows = flaggedOnly
+            ? locationFilteredSelectedRows.filter(r => r.kind === "report" && r.isFlagged)
+            : locationFilteredSelectedRows;
           const tableTitle =
-            selectedSector === "primary"
+            flaggedOnly && !selectedSector
+              ? "Severe Records"
+              : selectedSector === "primary"
               ? "Unauthorised Records"
               : selectedSector === "secondary"
-              ? "Misbehave Records"
+              ? flaggedOnly
+                ? "Severe Misbehave Records"
+                : "Misbehave Records"
               : selectedSector === "tertiary" && authorizedLogs
               ? "Authorised Records"
               : "Unauthorised & Incident Records";
           const statusTone =
-            selectedSector === "secondary"
+            flaggedOnly && !selectedSector
+              ? "red"
+              : selectedSector === "secondary"
               ? "amber"
               : selectedSector === "tertiary" && authorizedLogs
               ? "green"
@@ -10901,7 +11556,7 @@ function CsoOverviewDashboard({
                       />
                     </>
                   )}
-                  {(selectedSector || selectedDayIso || fromDate || toDate || drilldownLocationFilter !== "all") && (
+                  {(selectedSector || selectedDayIso || fromDate || toDate || drilldownLocationFilter !== "all" || flaggedOnly) && (
                     <button
                       type="button"
                       className="cso-bulk-toggle-btn"
@@ -10909,6 +11564,7 @@ function CsoOverviewDashboard({
                         setFromDate("");
                         setToDate("");
                         setDrilldownLocationFilter("all");
+                        setFlaggedOnly(false);
                         clearAll();
                       }}
                     >
@@ -11711,22 +12367,18 @@ function AdminHome({
             <div className="cso-kpi-card blue">
               <span className="cso-kpi-label">Campus Records</span>
               <strong>{totalCampusRecordsCount}</strong>
-              <small>Authorised + Unauthorised + Misbehave</small>
             </div>
             <div className="cso-kpi-card">
               <span className="cso-kpi-label">Active Securities</span>
               <strong>{activeSecuritiesCount}</strong>
-              <small>Active personnel in scope</small>
             </div>
             <div className="cso-kpi-card amber">
               <span className="cso-kpi-label">Total Incidents</span>
               <strong>{totalIncidentCount}</strong>
-              <small>{unauthCount} Unauthorised · {misbehaveCount} Misbehave</small>
             </div>
             <div className="cso-kpi-card green">
               <span className="cso-kpi-label">Authorised</span>
               <strong>{datedAuthorizedCount}</strong>
-              <small>Verified campus entries</small>
             </div>
           </div>
 
@@ -12791,6 +13443,7 @@ function CsoEntries({
   const csoInstitution = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
   const [reports, setReports] = useState<SecurityReport[]>([]);
   const [dbUnauthorizedLogs, setDbUnauthorizedLogs] = useState<LogRecord[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState<"all" | "flagged" | "misbehave" | "unauthorised">("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [locationFilter, setLocationFilter] = useState("all");
   const [query, setQuery] = useState("");
@@ -12912,14 +13565,27 @@ function CsoEntries({
 
   const statusOptions = ["Pending", "Action Taken"] as const;
 
+  const categoryCounts = useMemo(
+    () => ({
+      all: locationFilteredRows.length,
+      flagged: locationFilteredRows.filter(item => item.kind === "report" && item.isFlagged).length,
+      misbehave: locationFilteredRows.filter(item => item.recordType === "misbehave").length,
+      unauthorised: locationFilteredRows.filter(item => item.recordType === "unauthorised").length,
+    }),
+    [locationFilteredRows]
+  );
+
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return locationFilteredRows.filter(item => {
+      if (categoryFilter === "flagged" && !(item.kind === "report" && item.isFlagged)) return false;
+      if (categoryFilter === "misbehave" && item.recordType !== "misbehave") return false;
+      if (categoryFilter === "unauthorised" && item.recordType !== "unauthorised") return false;
       const displayStatus = normalizeCsoEntryStatus(item.statusLabel);
       if (statusFilter !== "all" && displayStatus !== statusFilter) return false;
       if (
         q &&
-        !`${item.name} ${item.subId} ${item.contact} ${item.location} ${item.reportedBy} ${item.details} ${displayStatus}`
+        !`${item.name} ${item.subId} ${item.contact} ${item.location} ${item.reportedBy} ${item.details} ${displayStatus} ${item.kind === "report" && item.isFlagged ? "severe flagged" : ""}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -12927,7 +13593,7 @@ function CsoEntries({
       }
       return true;
     });
-  }, [locationFilteredRows, statusFilter, query]);
+  }, [locationFilteredRows, categoryFilter, statusFilter, query]);
 
   const tableRows = useMemo(
     () =>
@@ -12953,6 +13619,7 @@ function CsoEntries({
   };
 
   const resetFilters = () => {
+    setCategoryFilter("all");
     setStatusFilter("all");
     setLocationFilter("all");
     setQuery("");
@@ -12964,6 +13631,7 @@ function CsoEntries({
     const headers = [
       "S.No",
       "Type",
+      "Severity / Flag",
       "Name",
       "Contact",
       "Location",
@@ -12978,6 +13646,7 @@ function CsoEntries({
         [
           String(idx + 1),
           esc(item.recordType === "unauthorised" ? "Unauthorised" : "Misbehave"),
+          esc(item.kind === "report" && item.isFlagged ? "Severe" : "Normal"),
           esc(item.name),
           esc(item.contact),
           esc(item.location),
@@ -13014,6 +13683,42 @@ function CsoEntries({
       </section>
 
       <section className="filter-panel cso-web-filter-card cso-entries-filter-bar">
+        <div className="cso-category-tabs" role="tablist" aria-label="Incident category filter">
+          <button
+            type="button"
+            className={`cso-category-tab${categoryFilter === "all" ? " active" : ""}`}
+            onClick={() => setCategoryFilter("all")}
+          >
+            <span>All Records ({categoryCounts.all})</span>
+          </button>
+          <button
+            type="button"
+            className={`cso-category-tab flagged${categoryFilter === "flagged" ? " active" : ""}`}
+            onClick={() => setCategoryFilter("flagged")}
+          >
+            <Flag
+              size={13}
+              fill={categoryFilter === "flagged" ? "#ffffff" : "#991b1b"}
+              color={categoryFilter === "flagged" ? "#ffffff" : "#991b1b"}
+            />
+            <span>Severe ({categoryCounts.flagged})</span>
+          </button>
+          <button
+            type="button"
+            className={`cso-category-tab${categoryFilter === "misbehave" ? " active" : ""}`}
+            onClick={() => setCategoryFilter("misbehave")}
+          >
+            <span>Misbehave ({categoryCounts.misbehave})</span>
+          </button>
+          <button
+            type="button"
+            className={`cso-category-tab${categoryFilter === "unauthorised" ? " active" : ""}`}
+            onClick={() => setCategoryFilter("unauthorised")}
+          >
+            <span>Unauthorised ({categoryCounts.unauthorised})</span>
+          </button>
+        </div>
+
         <div className="cso-entries-top-row">
           <div className="cso-entries-actions-right">
             <div className="cso-inline-search">
@@ -13033,6 +13738,17 @@ function CsoEntries({
         </div>
 
         <div className="filter-fields cso-entries-filter-grid">
+          <Field label="Category">
+            <select
+              value={categoryFilter}
+              onChange={e => setCategoryFilter(e.target.value as "all" | "flagged" | "misbehave" | "unauthorised")}
+            >
+              <option value="all">All Categories</option>
+              <option value="flagged">Severe</option>
+              <option value="misbehave">Misbehave</option>
+              <option value="unauthorised">Unauthorised</option>
+            </select>
+          </Field>
           <Field label="Location">
             <select value={locationFilter} onChange={e => setLocationFilter(e.target.value)}>
               <option value="all">All Locations</option>
@@ -13424,7 +14140,7 @@ function CampusEntries({
         <div className="cso-entries-table-stack">
           <div className="manager-log-count cso-entries-result-bar">
             <div><strong>{rows.length}</strong> <span>matching records</span></div>
-            <span>Click any record row to inspect details</span>
+            <span>Click any name to view details</span>
           </div>
           {rows.length > 0 ? (
             <AuditTable
@@ -15125,7 +15841,15 @@ export default function App() {
     return DEFAULT_LOG_FIELD_VISIBILITY;
   });
 
-  // Admin-controlled Institute Manager edit permissions
+  const [roleFieldVisibility, setRoleFieldVisibility] = useState<RoleFieldVisibilityMap>(() => {
+    try {
+      const saved = localStorage.getItem("campus_secure_role_field_visibility");
+      if (saved) return { ...DEFAULT_ROLE_FIELD_VISIBILITY, ...JSON.parse(saved) };
+    } catch (e) {}
+    return DEFAULT_ROLE_FIELD_VISIBILITY;
+  });
+
+  // Admin-controlled Institute Manager & CSO edit permissions
   const [managerEditPermissions, setManagerEditPermissions] = useState<ManagerEditPermissions>(() => {
     try {
       const saved = localStorage.getItem("campus_secure_manager_edit_permissions");
@@ -15133,6 +15857,24 @@ export default function App() {
     } catch (e) {}
     return DEFAULT_MANAGER_EDIT_PERMISSIONS;
   });
+
+  const [csoEditPermissions, setCsoEditPermissions] = useState<CsoEditPermissions>(() => {
+    try {
+      const saved = localStorage.getItem("campus_secure_cso_edit_permissions");
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return DEFAULT_CSO_EDIT_PERMISSIONS;
+  });
+
+  const resolveVisibilityRoleKey = (r: Role): VisibilityRoleKey => {
+    if (r === "staff" || r === "access-supervisor") return "supervisor";
+    if (r === "students") return "welfare";
+    if (r in DEFAULT_ROLE_FIELD_VISIBILITY) return r as VisibilityRoleKey;
+    return "security";
+  };
+
+  const effectiveFieldVisibility: LogFieldVisibility =
+    roleFieldVisibility[resolveVisibilityRoleKey(role)] || adminLogFieldVisibility;
 
   useEffect(() => {
     let active = true;
@@ -15149,10 +15891,26 @@ export default function App() {
           setAdminLogFieldVisibility(nextVis);
           try { localStorage.setItem("campus_secure_log_field_visibility", JSON.stringify(nextVis)); } catch {}
         }
+        if (data?.role_field_visibility && typeof data.role_field_visibility === "object") {
+          const mergedRoles: RoleFieldVisibilityMap = { ...DEFAULT_ROLE_FIELD_VISIBILITY };
+          (Object.keys(DEFAULT_ROLE_FIELD_VISIBILITY) as VisibilityRoleKey[]).forEach(rk => {
+            mergedRoles[rk] = {
+              ...DEFAULT_LOG_FIELD_VISIBILITY,
+              ...(data.role_field_visibility[rk] || {}),
+            };
+          });
+          setRoleFieldVisibility(mergedRoles);
+          try { localStorage.setItem("campus_secure_role_field_visibility", JSON.stringify(mergedRoles)); } catch {}
+        }
         if (data?.manager_edit_permissions && typeof data.manager_edit_permissions === "object") {
           const nextPerm: ManagerEditPermissions = { ...DEFAULT_MANAGER_EDIT_PERMISSIONS, ...data.manager_edit_permissions };
           setManagerEditPermissions(nextPerm);
           try { localStorage.setItem("campus_secure_manager_edit_permissions", JSON.stringify(nextPerm)); } catch {}
+        }
+        if (data?.cso_edit_permissions && typeof data.cso_edit_permissions === "object") {
+          const nextCsoPerm: CsoEditPermissions = { ...DEFAULT_CSO_EDIT_PERMISSIONS, ...data.cso_edit_permissions };
+          setCsoEditPermissions(nextCsoPerm);
+          try { localStorage.setItem("campus_secure_cso_edit_permissions", JSON.stringify(nextCsoPerm)); } catch {}
         }
       } catch {}
     };
@@ -15609,6 +16367,105 @@ export default function App() {
         ? `Updated Institute Manager permissions (${changes.length} field${changes.length > 1 ? "s" : ""})`
         : "Saved edit access permissions for Institute Manager role",
       comments: (comment && comment.trim()) || "Updated field editing permissions for Institute Manager portal.",
+      changes,
+    });
+  };
+
+  const handleSaveRoleFieldVisibility = async (nextRoles: RoleFieldVisibilityMap, comment?: string) => {
+    const storedSession = await getStoredSession().catch(() => null);
+    const tok = storedSession?.token || session?.token || localStorage.getItem("campus_token") || "";
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (tok) headers["Authorization"] = `Bearer ${tok}`;
+
+    const res = await fetch(`${API_BASE_URL}/api/v1/admin-settings/field-visibility`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        config: nextRoles.security || adminLogFieldVisibility,
+        role_configs: nextRoles,
+        comments: comment?.trim() || null,
+      }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null);
+      throw new Error(errBody?.detail || `Failed to save visibility settings (${res.status})`);
+    }
+    const saved = await res.json().catch(() => null);
+    const syncedRoles: RoleFieldVisibilityMap = { ...DEFAULT_ROLE_FIELD_VISIBILITY };
+    (Object.keys(DEFAULT_ROLE_FIELD_VISIBILITY) as VisibilityRoleKey[]).forEach(rk => {
+      syncedRoles[rk] = {
+        ...DEFAULT_LOG_FIELD_VISIBILITY,
+        ...(saved?.role_field_visibility?.[rk] || nextRoles[rk] || {}),
+      };
+    });
+    setRoleFieldVisibility(syncedRoles);
+    setAdminLogFieldVisibility(syncedRoles.security);
+    try {
+      localStorage.setItem("campus_secure_role_field_visibility", JSON.stringify(syncedRoles));
+      localStorage.setItem("campus_secure_log_field_visibility", JSON.stringify(syncedRoles.security));
+    } catch (e) {}
+    const { timestamp, dateTime } = nowLocalAuditTimestamps();
+    addAuditLog({
+      id: `AUD-VIS-${Date.now()}`,
+      timestamp,
+      dateTime,
+      editedBy: roleMeta.admin.name || "A. Balaji",
+      editorRole: "Super admin",
+      action: "Settings Modified",
+      institution: DEFAULT_INSTITUTION,
+      block: "Campus Wide",
+      actionDetails: "Updated role-based student field visibility settings",
+      comments: (comment && comment.trim()) || "Updated role-based field visibility configuration.",
+    });
+  };
+
+  const handleSaveCsoPermissions = async (next: CsoEditPermissions, comment?: string) => {
+    const prev = csoEditPermissions;
+    const storedSession = await getStoredSession().catch(() => null);
+    const tok = storedSession?.token || session?.token || localStorage.getItem("campus_token") || "";
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (tok) headers["Authorization"] = `Bearer ${tok}`;
+
+    const res = await fetch(`${API_BASE_URL}/api/v1/admin-settings/cso-permissions`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ config: next, comments: comment?.trim() || null }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null);
+      throw new Error(errBody?.detail || `Failed to save CSO permissions (${res.status})`);
+    }
+    const saved = await res.json().catch(() => null);
+    const syncedPerms: CsoEditPermissions = saved?.cso_edit_permissions
+      ? { ...DEFAULT_CSO_EDIT_PERMISSIONS, ...saved.cso_edit_permissions }
+      : next;
+
+    const changes: { field: string; oldVal: string; newVal: string }[] = [];
+    (Object.keys(syncedPerms) as (keyof CsoEditPermissions)[]).forEach(key => {
+      if (prev[key] !== syncedPerms[key]) {
+        changes.push({
+          field: String(key),
+          oldVal: prev[key] ? "Editable" : "Locked",
+          newVal: syncedPerms[key] ? "Editable" : "Locked",
+        });
+      }
+    });
+    setCsoEditPermissions(syncedPerms);
+    try { localStorage.setItem("campus_secure_cso_edit_permissions", JSON.stringify(syncedPerms)); } catch (e) {}
+    const { timestamp, dateTime } = nowLocalAuditTimestamps();
+    addAuditLog({
+      id: `AUD-CSO-PERM-${Date.now()}`,
+      timestamp,
+      dateTime,
+      editedBy: roleMeta.admin.name || "A. Balaji",
+      editorRole: "Super admin",
+      action: "Access Permissions Updated",
+      institution: DEFAULT_INSTITUTION,
+      block: "Campus Wide",
+      actionDetails: changes.length > 0
+        ? `Updated CSO edit permissions (${changes.length} field${changes.length > 1 ? "s" : ""})`
+        : "Saved edit access permissions for CSO role",
+      comments: (comment && comment.trim()) || "Updated edit access permissions for CSO portal.",
       changes,
     });
   };
@@ -16223,7 +17080,7 @@ export default function App() {
     else if (screen === "scan") content = <LevelOneScan role={role} go={go} completeScan={completeScan} logs={logs} />;
     else if (screen === "logs") content = <Logs role={role} reviews={reviews} logs={logs} />;
     else if (screen === "unrecognized") content = <UnrecognizedResult role={role} go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onSessionExpired={() => { void forceReauthenticate(); }} />;
-    else if (screen === "identity") content = <IdentityResult role={role} go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onSessionExpired={() => { void forceReauthenticate(); }} />;
+    else if (screen === "identity") content = <IdentityResult role={role} go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onSessionExpired={() => { void forceReauthenticate(); }} />;
     else if (screen === "unauthorised") {
       if (role === "security" || role === "warden") {
         content = <UnauthorizedNotifiedScreen go={go} />;
@@ -16243,7 +17100,7 @@ export default function App() {
   } else if (role === "supervisor") {
     if (screen === "scan") content = <LevelOneScan role="supervisor" go={go} completeScan={completeScan} logs={logs} />;
     else if (screen === "unrecognized") content = <UnrecognizedResult role="supervisor" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
-    else if (screen === "identity") content = <IdentityResult role="supervisor" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onAddAuditLog={addAuditLog} />;
+    else if (screen === "identity") content = <IdentityResult role="supervisor" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="supervisor" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="supervisor" go={go} />;
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.supervisor.name} editorRole="Campus Supervisor" />;
@@ -16254,12 +17111,12 @@ export default function App() {
     const csoActorName = session?.fullName || roleMeta.cso.name;
     if (screen === "scan") content = <LevelOneScan role="cso" go={go} completeScan={completeScan} logs={logs} institutionName={csoInst} />;
     else if (screen === "unrecognized") content = <UnrecognizedResult role="cso" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
-    else if (screen === "identity") content = <IdentityResult role="cso" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onAddAuditLog={addAuditLog} />;
+    else if (screen === "identity") content = <IdentityResult role="cso" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="cso" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="cso" go={go} />;
-    else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} />;
-    else if (screen === "create-guard") content = <CreateGuard accountType="security" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} />;
-    else if (screen === "create-supervisor") content = <CreateGuard accountType="supervisor" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} />;
+    else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} csoPermissions={csoEditPermissions} />;
+    else if (screen === "create-guard") content = <CreateGuard accountType="security" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} csoPermissions={csoEditPermissions} />;
+    else if (screen === "create-supervisor") content = <CreateGuard accountType="supervisor" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} csoPermissions={csoEditPermissions} />;
     else if (screen === "campus-entries") content = (
       <CsoEntries
         reviews={reviews}
@@ -16310,18 +17167,59 @@ export default function App() {
   } else if (role === "manager") {
     if (screen === "manager-students") content = <ManagerStudentDirectory go={go} students={studentsList} onUpdateStudent={handleUpdateStudent} permissions={managerEditPermissions} editorName={roleMeta.manager.name} editorRole="Institute Manager" onAddAuditLog={addAuditLog} />;
     else if (screen === "add-student") content = <ManualAddStudent go={go} onAddStudent={handleAddStudent} editorName={roleMeta.manager.name} editorRole="Institute Manager" />;
-    else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} scope="institution" fieldVisibility={adminLogFieldVisibility} logs={logs} />;
+    else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} scope="institution" fieldVisibility={effectiveFieldVisibility} logs={logs} />;
     else if (screen === "institution-users") content = <InstitutionUserDirectory go={go} />;
     else if (screen === "admin-audit-logs") content = <AuditLogsTable go={go} auditLogs={auditLogs} scope="institution" />;
     else content = <OversightHome role={role} go={go} logs={logs} reviews={reviews} />;
   } else if (role === "admin") {
     if (screen === "users") content = <UserAdministration go={go} onAddAuditLog={addAuditLog} />;
     else if (screen === "admin-locations") content = <AdminLocationsDirectory go={(s: string) => go(s as Screen)} onLocationsChanged={setLiveLocations} onAddAuditLog={addAuditLog} />;
-    else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} fieldVisibility={adminLogFieldVisibility} logs={logs} liveLocations={liveLocations} />;
+    else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} fieldVisibility={effectiveFieldVisibility} logs={logs} liveLocations={liveLocations} />;
     else if (screen === "login-logs") content = <Worklog go={go} session={session} logs={logs} />;
     else if (screen === "admin-bulk-students") content = <AdminBulkStudentImport go={go} onBulkImport={handleBulkImportStudents} />;
     else if (screen === "admin-audit-logs") content = <AuditLogsTable go={go} auditLogs={auditLogs} scope="admin" />;
-    else if (screen === "admin-access-settings") content = <AdminAccessSettings go={go} fieldVisibility={adminLogFieldVisibility} onSaveFieldVisibility={handleSaveFieldVisibility} permissions={managerEditPermissions} onSavePermissions={handleSaveManagerPermissions} />;
+    else if (screen === "admin-access-settings") content = <AdminAccessSettings go={go} fieldVisibility={adminLogFieldVisibility} onSaveFieldVisibility={handleSaveFieldVisibility} roleFieldVisibility={roleFieldVisibility} onSaveRoleFieldVisibility={handleSaveRoleFieldVisibility} permissions={managerEditPermissions} onSavePermissions={handleSaveManagerPermissions} csoPermissions={csoEditPermissions} onSaveCsoPermissions={handleSaveCsoPermissions} />;
+    else if (screen === "admin-db-clearance") content = <AdminDbClearance go={(s: string) => go(s as Screen)} onAddAuditLog={addAuditLog} onDataCleared={scope => {
+      if (scope === "all_data") {
+        setLogs([]);
+        setReviews({});
+        setAuditLogs([]);
+        setStudentsList([]);
+        studentMatches.length = 0;
+        try {
+          localStorage.removeItem("campus_secure_custom_logs");
+          localStorage.removeItem("campus_secure_reviews");
+          localStorage.removeItem("campus_secure_audit_logs");
+          localStorage.removeItem("campus_secure_students");
+        } catch (e) {}
+        return;
+      }
+      if (scope === "audit_logs") {
+        setAuditLogs([]);
+        try { localStorage.removeItem("campus_secure_audit_logs"); } catch (e) {}
+        return;
+      }
+      if (scope === "entry_records") {
+        setLogs([]);
+        setReviews({});
+        try {
+          localStorage.removeItem("campus_secure_custom_logs");
+          localStorage.removeItem("campus_secure_reviews");
+        } catch (e) {}
+        return;
+      }
+      if (scope === "non_severe_entries" || scope === "unauthorised_only" || scope === "flagged_only" || scope === "auto") {
+        try { localStorage.removeItem("campus_secure_custom_logs"); } catch (e) {}
+        const token = session?.token || localStorage.getItem("campus_token") || "";
+        const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+        fetch(`${API_BASE_URL}/api/v1/access-logs/?limit=300`, { headers })
+          .then(res => (res.ok ? res.json() : null))
+          .then((data: any[] | null) => {
+            if (Array.isArray(data)) setLogs(data.map(mapBackendAccessLogToRecord));
+          })
+          .catch(() => {});
+      }
+    }} />;
     else content = <AdminHome go={go} logs={logs} reviews={reviews} liveLocations={liveLocations} />;
   } else {
     if (screen === "logs") content = <Logs role="students" reviews={reviews} logs={logs} />;
@@ -16444,7 +17342,7 @@ export default function App() {
     ).length;
   }, [role, session, webReports, logs, reviews]);
 
-  const navScreens: Screen[] = ["home", "scan", "logs", "workload", "assignments", "audit", "users", "institution-users", "campus-entries", "login-logs", "visitor-pass", "pass-records", "welfare-logs", "manager-students", "admin-locations", "admin-audit-logs", "admin-access-settings", "admin-bulk-students", "admin-securities", "accommodation-details"];
+  const navScreens: Screen[] = ["home", "scan", "logs", "workload", "assignments", "audit", "users", "institution-users", "campus-entries", "login-logs", "visitor-pass", "pass-records", "welfare-logs", "manager-students", "admin-locations", "admin-audit-logs", "admin-access-settings", "admin-db-clearance", "admin-bulk-students", "admin-securities", "accommodation-details"];
   const showNav = !isWebPortal && screen !== "login" && (navScreens.includes(screen) || (role === "manager" && screen === "profile"));
   return (
     <LanguageProvider activeRole={screen === "login" || screen === "forgot" ? "" : role}>

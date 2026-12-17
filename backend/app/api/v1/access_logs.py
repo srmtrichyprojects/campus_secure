@@ -49,6 +49,9 @@ def get_logs(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    from app.services.db_clearance_service import execute_auto_clearance
+
+    execute_auto_clearance(db, force=False)
     return list_access_logs(
         db,
         role=current_user.role if current_user else "admin",
@@ -195,6 +198,9 @@ def get_pending_alerts(
     current_user: User = Depends(require_roles(["supervisor", "cso", "admin"])),
 ):
     # Retrieve flagged or pending verification logs for Supervisor, CSO, and Admin
+    from app.services.db_clearance_service import execute_auto_clearance
+
+    execute_auto_clearance(db, force=False)
     return list_access_logs(
         db,
         role=current_user.role if current_user else "admin",

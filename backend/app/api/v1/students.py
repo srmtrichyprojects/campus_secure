@@ -225,8 +225,7 @@ def update_student_endpoint(
             ("hostelName", "hostel_name", "Hostel Name"),
             ("roomNumber", "room_number", "Room Number"),
             ("transportationType", "transportation_type", "Mode of Transport"),
-            ("residentialLocation", "residential_address", "Residential Location"),
-            ("vehicleNumber", "vehicle_number", "Vehicle Number"),
+            ("residentialLocation", "residential_address", "Location"),
             ("boardingPoint", "bus_boarding_point", "Bus Boarding Point"),
             ("routeNumber", "bus_route", "Bus Route Number"),
         )

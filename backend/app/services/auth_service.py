@@ -126,7 +126,7 @@ def get_active_device_counts(db: Session) -> List[DeviceCountOut]:
             role=r.role,
             phone=r.phone,
             institution_id=r.institution_id,
-            device_count=int(r.active_devices or 0) or int(r.total_sessions or 0),
+            device_count=int(r.active_devices or 0),
             is_active=bool((r.active_devices or 0) > 0),
             first_login_at=r.first_login_at,
             last_login_at=r.last_login_at,
