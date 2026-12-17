@@ -138,10 +138,17 @@ export function translateStatusText(isTamil: boolean, status: string): string {
     case "Pending Review":
     case "PENDING REVIEW":
       return "மதிப்பாய்வு நிலுவையில்";
+    case "REPORTED":
+      return "புகார் பதிவு செய்யப்பட்டது";
+    case "UNDER INVESTIGATION":
+      return "விசாரணையில் உள்ளது";
+    case "INVESTIGATION COMPLETED":
     case "ESCALATED TO CSO":
-      return "CSO-க்கு அனுப்பப்பட்டது";
+      return "விசாரணை முடிந்தது";
     case "ACTION TAKEN":
       return "நடவடிக்கை எடுக்கப்பட்டது";
+    case "CLOSED":
+      return "மூடப்பட்டது";
     case "Revoked":
     case "REVOKED":
       return "ரத்து செய்யப்பட்டது";

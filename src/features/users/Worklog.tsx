@@ -417,7 +417,7 @@ export function SecurityWorklogTable({
 }: {
   rows: WorklogEntry[];
   scans: LogRecord[];
-  onSelectOfficer: (name: string) => void;
+  onSelectOfficer?: (name: string) => void;
   showMisbehaviors?: boolean;
   hideAuthorized?: boolean;
   scanSummaryByName?: Record<string, { authorized: number; unauthorized: number; misbehaviors: number; scans: number }>;
@@ -456,9 +456,13 @@ export function SecurityWorklogTable({
               <tr key={`${item.name}${item.day}${index}`}>
                 <td>{index + 1}</td>
                 <td>
-                  <button className="worklog-name-button" onClick={() => onSelectOfficer(item.name)}>
-                    {item.name}
-                  </button>
+                  {onSelectOfficer ? (
+                    <button className="worklog-name-button" onClick={() => onSelectOfficer(item.name)}>
+                      {item.name}
+                    </button>
+                  ) : (
+                    <strong>{item.name}</strong>
+                  )}
                 </td>
                 <td>
                   <span className={`designation-badge designation-${item.designation.toLowerCase().replace(" ", "-")}`}>
@@ -741,7 +745,7 @@ export function Worklog({
       )
     : logs;
 
-  const selectedOfficer = rows.find(item => item.name === selectedOfficerName);
+  const selectedOfficer = !csoScope ? rows.find(item => item.name === selectedOfficerName) : undefined;
   if (selectedOfficer) {
     return (
       <OfficerDetailView
@@ -876,13 +880,13 @@ export function Worklog({
           <div className="cso-entries-table-stack">
             <div className="cso-entries-result-bar">
               <div><strong>{rows.length}</strong> <span>worklog {rows.length === 1 ? "entry" : "entries"}</span></div>
-              <span>Click any officer name to view detailed sessions &amp; scans</span>
+              {!csoScope && <span>Click any officer name to view detailed sessions &amp; scans</span>}
             </div>
             {rows.length > 0 ? (
               <SecurityWorklogTable
                 rows={rows}
                 scans={scopedScans}
-                onSelectOfficer={name => setSelectedOfficerName(name)}
+                onSelectOfficer={csoScope ? undefined : name => setSelectedOfficerName(name)}
                 showMisbehaviors={csoScope || isAdminWebWorklog}
                 hideAuthorized={csoScope}
                 scanSummaryByName={csoScope || isAdminWebWorklog ? scanSummaryByName : undefined}

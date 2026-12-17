@@ -78,7 +78,7 @@ import { buildAuthoritativeStudentMatch, FACE_MATCH_AUTH_THRESHOLD, FACE_MATCH_M
 import type { IdentityCase, LogRecord, LowMatchScanCandidate, Role, Screen, StudentMatch, VerificationMethod } from "@/core/types";
 import { Button, Field, Status, TopBar, isValidPhoneNumber } from "@/core/ui/primitives";
 import { DEFAULT_LOG_FIELD_VISIBILITY, type AuditLogItem, type LogFieldVisibility } from "@/features/admin/managerAdminComponents";
-import { ActionReportModal, fetchReports, generateClientSubmissionId, submitSecurityReport, type SecurityReport } from "@/features/reports/reports";
+import { ActionReportModal, fetchReports, generateClientSubmissionId, isMisbehaveReport, submitSecurityReport, type ReportCaseType, type SecurityReport } from "@/features/reports/reports";
 import { CAMPUS_LOCATION_OPTIONS, ProofPhotoPicker, VoiceCommentField, VoiceNoteRecorder } from "@/features/voice/voiceToText";
 
 const defaultCampusLocations = CAMPUS_LOCATION_OPTIONS;
@@ -1032,6 +1032,7 @@ export function MisbehaveForwardedView({
   const { tr } = useLanguage();
   const isCso = role === "cso";
   const isSupervisor = role === "supervisor";
+  const isMisbehave = isMisbehaveReport(report);
   const actionSummary = report.cso_comments || report.supervisor_comments || report.security_comments;
   return (
     <div className="success-page">
@@ -1049,41 +1050,46 @@ export function MisbehaveForwardedView({
         {isCso
           ? tr("ACTION RECORDED", "நடவடிக்கை பதிவு செய்யப்பட்டது")
           : isSupervisor
-          ? tr("CSO & MANAGER NOTIFIED", "CSO & மேலாளருக்குத் தெரிவிக்கப்பட்டது")
-          : tr("CSO, MANAGER & SUPERVISOR NOTIFIED", "CSO, மேலாளர் & மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}
+          ? tr("FORWARDED TO CSO", "CSO-வுக்கு அனுப்பப்பட்டது")
+          : tr("SUPERVISOR & CSO NOTIFIED", "மேற்பார்வையாளர் & CSO-க்குத் தெரிவிக்கப்பட்டது")}
       </Status>
       <h1>
         {isCso
-          ? tr("Misbehaviour action recorded", "தவறான நடத்தை நடவடிக்கை பதிவு செய்யப்பட்டது")
-          : tr("Misbehaviour report forwarded", "தவறான நடத்தை புகார் அனுப்பப்பட்டது")}
+          ? isMisbehave
+            ? tr("Misbehaviour action recorded", "தவறான நடத்தை நடவடிக்கை பதிவு செய்யப்பட்டது")
+            : tr("Unauthorised action recorded", "அனுமதியற்ற நடவடிக்கை பதிவு செய்யப்பட்டது")
+          : isMisbehave
+          ? tr("Misbehaviour report forwarded", "தவறான நடத்தை புகார் அனுப்பப்பட்டது")
+          : tr("Unauthorised case forwarded", "அனுமதியற்ற வழக்கு அனுப்பப்பட்டது")}
       </h1>
       <p>
         {isCso
           ? tr(
-              "The misbehaviour action has been recorded and saved to the system records.",
-              "தவறான நடத்தை நடவடிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.",
+              "The final action has been recorded and saved to the system records.",
+              "இறுதி நடவடிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.",
             )
           : isSupervisor
           ? tr(
-              "The misbehaviour report has been recorded and forwarded to the CSO and Manager.",
-              "தவறான நடத்தை புகார் CSO மற்றும் மேலாளருக்கு அனுப்பப்பட்டது.",
+              "Your investigation details have been attached and forwarded to the CSO for final action.",
+              "உங்கள் விசாரணை விவரங்கள் இணைக்கப்பட்டு இறுதி நடவடிக்கைக்காக CSO-வுக்கு அனுப்பப்பட்டது.",
             )
           : tr(
-              "The misbehaviour report has been forwarded to the CSO, Manager, and Campus Supervisor.",
-              "தவறான நடத்தை புகார் CSO, மேலாளர் மற்றும் வளாக மேற்பார்வையாளர் ஆகியோருக்கு அனுப்பப்பட்டது.",
+              "The case notification has been forwarded to both Supervisor and CSO.",
+              "வழக்கு அறிவிப்பு மேற்பார்வையாளர் மற்றும் CSO ஆகிய இருவருக்கும் அனுப்பப்பட்டது.",
             )}
       </p>
       <section className="success-receipt">
-        <div><span>{tr("Report ID", "புகார் எண்")}</span><strong>{report.report_id}</strong></div>
+        <div><span>{tr("Case ID", "வழக்கு எண்")}</span><strong>{report.report_id}</strong></div>
+        <div><span>{tr("Case Type", "வழக்கு வகை")}</span><strong>{isMisbehave ? tr("Misbehaviour", "தவறான நடத்தை") : tr("Unauthorised", "அனுமதியற்றது")}</strong></div>
         <div><span>{tr("Person", "நபர்")}</span><strong>{report.person_name}</strong></div>
         {report.register_number ? (
           <div><span>{tr("Register Number", "பதிவு எண்")}</span><strong>{report.register_number}</strong></div>
         ) : report.mobile_number ? (
           <div><span>{tr("Mobile Number", "கைபேசி எண்")}</span><strong>{report.mobile_number}</strong></div>
         ) : null}
-        {actionSummary && (
+        {actionSummary && role !== "security" && (
           <div>
-            <span>{isCso ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை") : tr("Remarks", "குறிப்பு")}</span>
+            <span>{isCso ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை") : tr("Investigation Findings", "விசாரணை முடிவுகள்")}</span>
             <strong>{actionSummary}</strong>
           </div>
         )}
@@ -1093,12 +1099,12 @@ export function MisbehaveForwardedView({
             {isCso
               ? report.status || "ACTION TAKEN"
               : isSupervisor
-              ? tr("CSO & Manager", "CSO & மேலாளர்")
-              : tr("CSO, Manager & Supervisor", "CSO, மேலாளர் & மேற்பார்வையாளர்")}
+              ? tr("CSO", "CSO")
+              : tr("Supervisor & CSO", "மேற்பார்வையாளர் & CSO")}
           </strong>
         </div>
       </section>
-      {report.voice_note && (
+      {report.voice_note && role !== "security" && (
         <div className="misbehave-receipt-audio">
           <span>{tr("Shared Voice Note", "பகிரப்பட்ட குரல் குறிப்பு")}</span>
           <audio controls preload="metadata" src={report.voice_note} className="voice-note-audio-player" />
@@ -1339,12 +1345,37 @@ export function IdentityResult({ go, identityCase, verificationMethod, student, 
               type="button"
               className="btn btn-report-red"
               disabled={isRestricting || Boolean(restrictResult)}
-              onClick={() => {
+              onClick={async () => {
                 if (isRestricting || restrictResult) return;
+                setIsRestricting(true);
                 setRestrictError("");
                 setRestrictAuthExpired(false);
-                setMisbehaveLocation(location);
-                setConfirmMisbehaveOpen(true);
+                try {
+                  const created = await submitSecurityReport({
+                    classification: "AUTHORISED",
+                    case_type: "MISBEHAVE",
+                    register_number: staff ? staffMember.employeeId : activeStudent.registerNumber,
+                    location_block: location,
+                    comments: "",
+                    scan_photo: capturedPhoto || student.photo || undefined,
+                    notify_cso: true,
+                    client_submission_id: restrictSubmissionId,
+                  });
+                  setRestrictResult(created);
+                } catch (err: any) {
+                  const isAuthErr = err?.status === 401;
+                  setRestrictAuthExpired(isAuthErr);
+                  setRestrictError(
+                    isAuthErr
+                      ? tr(
+                          "Your session expired or was signed out on this device. Please sign in again to submit this report.",
+                          "உங்கள் அமர்வு காலாவதியானது அல்லது வெளியேற்றப்பட்டது. புகாரைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
+                        )
+                      : err?.message || tr("Failed to submit misbehaviour case.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."),
+                  );
+                } finally {
+                  setIsRestricting(false);
+                }
               }}
             >
               <ShieldAlert size={17} />
@@ -1352,7 +1383,7 @@ export function IdentityResult({ go, identityCase, verificationMethod, student, 
                 ? tr("Submitting...", "பதியப்படுகிறது...")
                 : restrictResult
                 ? tr("Reported", "பதியப்பட்டது")
-                : tr("Misbehave", "தவறான நடத்தை")}
+                : tr("Misbehaviour", "தவறான நடத்தை")}
             </button>
             <Button
               variant="secondary"
@@ -1362,71 +1393,6 @@ export function IdentityResult({ go, identityCase, verificationMethod, student, 
               {tr("Back to Scan", "மீண்டும் ஸ்கேன் செய்ய")}
             </Button>
           </div>
-          <SecurityActionConfirmDialog
-            open={confirmMisbehaveOpen}
-            title={tr("Confirm Misbehave Report", "தவறான நடத்தை புகாரை உறுதி செய்")}
-            message={tr(
-              "Report this authorised person for Misbehaviour and notify CSO, Manager, and Campus Supervisor.",
-              "இந்த நபரின் தவறான நடத்தையைப் பதிவு செய்து CSO, மேலாளர் மற்றும் வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கவும்.",
-            )}
-            summaryTitle=""
-            summaryDetail=""
-            confirmLabel={tr("Confirm", "உறுதி செய்")}
-            busy={isRestricting}
-            errorText={restrictError}
-            onReauthenticate={restrictAuthExpired ? onSessionExpired : undefined}
-            locationOptions={defaultCampusLocations}
-            locationValue={misbehaveLocation}
-            onChangeLocation={setMisbehaveLocation}
-            showVoiceComment
-            commentValue={misbehaveComment}
-            onChangeComment={setMisbehaveComment}
-            showVoiceNote
-            voiceNote={misbehaveVoiceNote}
-            onChangeVoiceNote={setMisbehaveVoiceNote}
-            showProofPhoto
-            proofPhoto={misbehaveProofPhoto}
-            onChangeProofPhoto={setMisbehaveProofPhoto}
-            onCancel={() => {
-              setRestrictError("");
-              setRestrictAuthExpired(false);
-              setConfirmMisbehaveOpen(false);
-            }}
-            onConfirm={async () => {
-              if (isRestricting || restrictResult) return;
-              setIsRestricting(true);
-              setRestrictError("");
-              setRestrictAuthExpired(false);
-              try {
-                const created = await submitSecurityReport({
-                  classification: "AUTHORISED",
-                  register_number: staff ? staffMember.employeeId : activeStudent.registerNumber,
-                  location_block: misbehaveLocation || location,
-                  comments: misbehaveComment.trim(),
-                  proof_photo: misbehaveProofPhoto || undefined,
-                  scan_photo: capturedPhoto || student.photo || undefined,
-                  voice_note: misbehaveVoiceNote || undefined,
-                  notify_cso: true,
-                  client_submission_id: restrictSubmissionId,
-                });
-                setConfirmMisbehaveOpen(false);
-                setRestrictResult(created);
-              } catch (err: any) {
-                const isAuthErr = err?.status === 401;
-                setRestrictAuthExpired(isAuthErr);
-                setRestrictError(
-                  isAuthErr
-                    ? tr(
-                        "Your session expired or was signed out on this device. Please sign in again to submit this report.",
-                        "உங்கள் அமர்வு காலாவதியானது அல்லது வெளியேற்றப்பட்டது. புகாரைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
-                      )
-                    : err?.message || tr("Failed to submit misbehave report.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."),
-                );
-              } finally {
-                setIsRestricting(false);
-              }
-            }}
-          />
           {restrictError && (
             <div className="report-error-banner" style={{ marginTop: 10 }}>
               <AlertTriangle size={15} />
@@ -1484,6 +1450,7 @@ export function UnrecognizedResult({
   capturedPhoto,
   biometricScores,
   lowMatchCandidate,
+  lastScanLogId,
   onRecordEvent,
   onAddAuditLog,
   onSessionExpired,
@@ -1494,6 +1461,7 @@ export function UnrecognizedResult({
   capturedPhoto: string | null;
   biometricScores: Record<string, number> | null;
   lowMatchCandidate?: LowMatchScanCandidate | null;
+  lastScanLogId?: string | null;
   onRecordEvent?: (
     photo: string | null,
     notes?: string,
@@ -1514,24 +1482,15 @@ export function UnrecognizedResult({
   const [failedRegisterNo, setFailedRegisterNo] = useState("");
   const [recordedSuccess, setRecordedSuccess] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const [restrictName, setRestrictName] = useState("");
-  const [restrictMobile, setRestrictMobile] = useState("");
-  const [unauthComment, setUnauthComment] = useState("");
-  const [unauthVoiceNote, setUnauthVoiceNote] = useState<string | null>(null);
-  const [unauthProofPhoto, setUnauthProofPhoto] = useState<string | null>(null);
-  const [restrictError, setRestrictError] = useState("");
-  const [pendingConfirmUnauthorized, setPendingConfirmUnauthorized] = useState(false);
-  const [confirmMisbehaveOpen, setConfirmMisbehaveOpen] = useState(false);
-  const [misbehaveLocation, setMisbehaveLocation] = useState(role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Main Gate");
-  const [misbehaveComment, setMisbehaveComment] = useState("");
-  const [misbehaveVoiceNote, setMisbehaveVoiceNote] = useState<string | null>(null);
-  const [misbehaveProofPhoto, setMisbehaveProofPhoto] = useState<string | null>(null);
+  const [misbehaveLocation] = useState(role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Main Gate");
   const [isSubmittingMisbehave, setIsSubmittingMisbehave] = useState(false);
   const [misbehaveError, setMisbehaveError] = useState("");
   const [misbehaveAuthExpired, setMisbehaveAuthExpired] = useState(false);
   const [misbehaveResult, setMisbehaveResult] = useState<SecurityReport | null>(null);
+  const [unauthSubmissionId] = useState(generateClientSubmissionId);
   const [misbehaveSubmissionId] = useState(generateClientSubmissionId);
   const [actionReportOpen, setActionReportOpen] = useState(false);
+  const [actionCaseType, setActionCaseType] = useState<ReportCaseType>("UNAUTHORISED");
 
   const maxSimilarityScore = biometricScores
     ? Object.values(biometricScores).reduce((max, val) => {
@@ -1567,27 +1526,60 @@ export function UnrecognizedResult({
     }
   };
 
-  const handleMarkUnauthorized = () => {
-    if (role === "security" || role === "warden") {
-      setIsRecording(true);
-      const loc = role === "warden" ? "Bharathi Hostel" : "Main Gate";
-      const user = role === "warden" ? "Warden" : "Security Officer";
-      const defaultNotes =
-        unauthComment.trim() ||
-        (failedRegisterNo
-          ? `Face match ${bestSimilarityPct}% (< 75%). Entered Register No "${failedRegisterNo}" did not match database. Marked Unauthorized by ${user} at ${loc}.`
-          : `Face match ${bestSimilarityPct}% (< 75%). Identity could not be verified by ${user} at ${loc}.`);
+  const submitSecurityCase = async (targetCaseType: ReportCaseType) => {
+    if (isSubmittingMisbehave || isRecording) return;
+    setIsSubmittingMisbehave(true);
+    setMisbehaveError("");
+    setMisbehaveAuthExpired(false);
+    try {
+      const hasMatchedReg = targetCaseType === "MISBEHAVE" && Boolean(lowMatchCandidate?.registerNumber);
+      const created = await submitSecurityReport({
+        classification: hasMatchedReg ? "AUTHORISED" : "UNAUTHORISED",
+        case_type: targetCaseType,
+        person_name: "External Visitor",
+        mobile_number: "Not provided",
+        register_number: hasMatchedReg ? lowMatchCandidate?.registerNumber : (failedRegisterNo || undefined),
+        location_block: misbehaveLocation || "Main Gate",
+        comments: "",
+        scan_photo: capturedPhoto || undefined,
+        notify_cso: true,
+        client_submission_id: targetCaseType === "MISBEHAVE" ? misbehaveSubmissionId : unauthSubmissionId,
+        access_log_id: lastScanLogId || undefined,
+      });
+      setMisbehaveResult(created);
+    } catch (err: any) {
+      const isAuthErr = err?.status === 401;
+      setMisbehaveAuthExpired(isAuthErr);
+      setMisbehaveError(
+        isAuthErr
+          ? tr(
+              "Your session expired or was signed out on this device. Please sign in again to submit this case.",
+              "உங்கள் அமர்வு காலாவதியானது. வழக்கைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
+            )
+          : err?.message || tr("Failed to submit case.", "வழக்குப் பதிவு தோல்வியடைந்தது."),
+      );
+    } finally {
+      setIsSubmittingMisbehave(false);
+    }
+  };
 
+  const handleMarkUnauthorized = () => {
+    if (role === "security") {
+      void submitSecurityCase("UNAUTHORISED");
+      return;
+    }
+    if (role === "supervisor" || role === "cso") {
+      setActionCaseType("UNAUTHORISED");
+      setActionReportOpen(true);
+      return;
+    }
+    if (role === "warden") {
+      setIsRecording(true);
+      const defaultNotes = failedRegisterNo
+        ? `Face match ${bestSimilarityPct}% (< 75%). Entered Register No "${failedRegisterNo}" did not match database. Marked Unauthorized by Warden at Bharathi Hostel.`
+        : `Face match ${bestSimilarityPct}% (< 75%). Identity could not be verified by Warden at Bharathi Hostel.`;
       if (onRecordEvent) {
-        onRecordEvent(
-          capturedPhoto,
-          defaultNotes,
-          restrictMobile.trim() || undefined,
-          restrictName.trim() || "External Visitor",
-          undefined,
-          unauthVoiceNote || undefined,
-          unauthProofPhoto || undefined,
-        );
+        onRecordEvent(capturedPhoto, defaultNotes, undefined, "External Visitor");
       }
       setIsRecording(false);
       setRecordedSuccess(true);
@@ -1609,16 +1601,10 @@ export function UnrecognizedResult({
         <Status tone="amber">{tr("CSO & SUPERVISOR NOTIFIED", "CSO & மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}</Status>
         <h1>{tr("Unauthorized Event Recorded", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது")}</h1>
         <p>{tr("Chief Security Officer (CSO) and Campus Supervisor have been notified.", "தலைமைப் பாதுகாப்பு அதிகாரி (CSO) மற்றும் வளாக மேற்பார்வையாளருக்கு தகவல் அனுப்பப்பட்டது.")}</p>
-        {unauthVoiceNote && (
-          <div className="misbehave-receipt-audio">
-            <span>{tr("Shared Voice Note", "பகிரப்பட்ட குரல் குறிப்பு")}</span>
-            <audio controls preload="metadata" src={unauthVoiceNote} className="voice-note-audio-player" />
-          </div>
-        )}
-        <Button onClick={() => { setRecordedSuccess(false); go("scan"); }}>
+        <Button onClick={() => go("scan")}>
           {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
         </Button>
-        <Button variant="secondary" onClick={() => { setRecordedSuccess(false); go("home"); }}>
+        <Button variant="secondary" onClick={() => go("home")}>
           {tr("Return home", "முகப்புக்குத் திரும்பு")}
         </Button>
       </div>
@@ -1674,7 +1660,7 @@ export function UnrecognizedResult({
         </form>
       )}
 
-      {!showRegisterVerification && (
+      {(!showRegisterVerification || notVerified) && (
         <div style={{ marginBottom: 14 }}>
           <Button variant="secondary" onClick={() => go("scan")} icon={<ScanFace size={17} />}>
             {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
@@ -1682,197 +1668,35 @@ export function UnrecognizedResult({
         </div>
       )}
 
-      {notVerified && (
-        <section className="unverified-card" role="alert">
-          <div><ShieldAlert size={21} /></div>
-          <div style={{ flex: 1 }}>
-            <span>{tr("UNAUTHORISED · DO NOT ALLOW ENTRY", "அனுமதியற்றவர் · நுழைவை அனுமதிக்க வேண்டாம்")}</span>
-            <strong>{tr("Register No does not match — Marked as Unauthorised", "பதிவு எண் பொருந்தவில்லை — அனுமதியற்றவராகக் குறிக்கப்பட்டது")}</strong>
-            <p>
-              {tr(
-                `Register No "${failedRegisterNo}" did not match any active record in the database. Entry is not allowed.`,
-                `"${failedRegisterNo}" என்ற பதிவு எண் தரவுத்தளத்தில் உள்ள எந்தச் செயலில் உள்ள பதிவுடனும் பொருந்தவில்லை. நுழைவு அனுமதிக்கப்படாது.`,
-              )}
-            </p>
-            <div className="unverified-actions-row">
-              {(role === "security" || role === "cso" || role === "supervisor") && (
-                <button
-                  type="button"
-                  className="btn btn-report-red"
-                  onClick={() => {
-                    if (role === "cso" || role === "supervisor") {
-                      setActionReportOpen(true);
-                    } else {
-                      setMisbehaveError("");
-                      setMisbehaveAuthExpired(false);
-                      setConfirmMisbehaveOpen(true);
-                    }
-                  }}
-                >
-                  <ShieldAlert size={16} />
-                  {tr("Report Misbehave", "தவறான நடத்தை புகார்")}
-                </button>
-              )}
-              <Button variant="secondary" onClick={() => go("scan")} icon={<ScanFace size={16} />}>
-                {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
-              </Button>
-            </div>
-          </div>
-        </section>
-      )}
-
       <div className="unauthorized-action">
         <p>{tr("Unable to verify identity? Mark as Unauthorised (do not allow entry).", "அடையாளத்தைச் சரிபார்க்க முடியவில்லையா? அனுமதியற்றவர் எனக் குறிக்கவும் (நுழைவை அனுமதிக்க வேண்டாம்).")}</p>
         {role === "security" ? (
           <>
-            <div className="report-fields-stack" style={{ textAlign: "left", marginBottom: 4 }}>
-              <label className="field">
-                <span>{tr("Person Name", "நபரின் பெயர்")}</span>
-                <VoiceCommentField
-                  fieldId="unrecognized-person-name"
-                  as="input"
-                  value={restrictName}
-                  onChangeValue={val => {
-                    setRestrictName(val);
-                    if (restrictError) setRestrictError("");
-                  }}
-                  placeholder={tr("Enter person name", "நபரின் பெயரை உள்ளிடவும்")}
-                />
-              </label>
-              <label className="field">
-                <span>{tr("Mobile Number", "கைபேசி எண்")}</span>
-                <VoiceCommentField
-                  fieldId="unrecognized-restrict-mobile"
-                  as="input"
-                  inputType="tel"
-                  value={restrictMobile}
-                  onChangeValue={val => {
-                    setRestrictMobile(val);
-                    if (restrictError) setRestrictError("");
-                  }}
-                  placeholder={tr("e.g. +91 98765 43210", "எ.கா. +91 98765 43210")}
-                />
-              </label>
-              <label className="field">
-                <span>{tr("Voice / Text Comment", "குரல் / உரை கருத்து")}</span>
-                <VoiceCommentField
-                  fieldId="unrecognized-voice-comment"
-                  value={unauthComment}
-                  onChangeValue={setUnauthComment}
-                  rows={2}
-                  placeholder={tr("Speak or type security observation (English or தமிழ்)...", "பாதுகாப்புக் கருத்தைப் பேசவும் அல்லது தட்டச்சு செய்யவும்...")}
-                />
-              </label>
-              <VoiceNoteRecorder
-                value={unauthVoiceNote}
-                onChangeValue={setUnauthVoiceNote}
-                disabled={isRecording}
-              />
-              <ProofPhotoPicker photo={unauthProofPhoto} onChangePhoto={setUnauthProofPhoto} />
-            </div>
-            {restrictError && (
-              <div className="report-error-banner" style={{ textAlign: "left" }}>
+            {misbehaveError && (
+              <div className="report-error-banner" style={{ textAlign: "left", marginBottom: 10 }}>
                 <AlertTriangle size={15} />
-                <span>{restrictError}</span>
+                <div style={{ flex: 1 }}>
+                  <span>{misbehaveError}</span>
+                  {misbehaveAuthExpired && onSessionExpired && (
+                    <div style={{ marginTop: 6 }}>
+                      <button type="button" className="voice-note-mini-btn danger" onClick={onSessionExpired}>
+                        {tr("Sign in again", "மீண்டும் உள்நுழையவும்")}
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
             <div className="security-decision-actions">
               <Button
                 variant="danger"
-                onClick={() => setPendingConfirmUnauthorized(true)}
-                disabled={isRecording}
+                onClick={handleMarkUnauthorized}
+                disabled={isRecording || isSubmittingMisbehave}
                 icon={<ShieldAlert size={17} />}
               >
-                {isRecording ? tr("Recording...", "பதிவு செய்யப்படுகிறது...") : tr("Unauthorized", "அனுமதியற்றவர்")}
+                {isSubmittingMisbehave ? tr("Submitting...", "பதியப்படுகிறது...") : tr("Unauthorized", "அனுமதியற்றவர்")}
               </Button>
             </div>
-            <SecurityActionConfirmDialog
-              open={pendingConfirmUnauthorized}
-              title={tr("Confirm Unauthorized", "அனுமதியற்றவர் என்பதை உறுதி செய்")}
-              message={tr(
-                "Are you sure you want to mark this person as Unauthorized and notify the CSO?",
-                "இந்த நபரை அனுமதியற்றவர் எனப் பதிவு செய்து CSO-க்குத் தெரிவிக்க விரும்புகிறீர்களா?",
-              )}
-              summaryTitle={restrictName.trim() || tr("External Visitor", "வெளி பார்வையாளர்")}
-              summaryDetail={`${restrictMobile.trim() || tr("No phone provided", "கைபேசி எண் இல்லை")} · Main Gate`}
-              confirmLabel={tr("Confirm", "உறுதி செய்")}
-              busy={isRecording}
-              onCancel={() => setPendingConfirmUnauthorized(false)}
-              onConfirm={() => {
-                setPendingConfirmUnauthorized(false);
-                handleMarkUnauthorized();
-              }}
-            />
-            <SecurityActionConfirmDialog
-              open={confirmMisbehaveOpen}
-              title={tr("Confirm Misbehave Report", "தவறான நடத்தை புகாரை உறுதி செய்")}
-              message={tr(
-                "Report this unverified person as Unauthorised / Misbehave and notify CSO, Manager, and Campus Supervisor.",
-                "சரிபார்க்கப்படாத இந்த நபரை தவறான நடத்தை எனப் பதிவு செய்து CSO, மேலாளர் மற்றும் வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கவும்.",
-              )}
-              summaryTitle={restrictName.trim() || tr("External Visitor", "வெளி பார்வையாளர்")}
-              summaryDetail={failedRegisterNo ? `${tr("Entered Register No", "உள்ளிடப்பட்ட பதிவு எண்")}: ${failedRegisterNo}` : tr("Verification Required", "சரிபார்ப்பு தேவை")}
-              confirmLabel={tr("Confirm", "உறுதி செய்")}
-              busy={isSubmittingMisbehave}
-              errorText={misbehaveError}
-              onReauthenticate={misbehaveAuthExpired ? onSessionExpired : undefined}
-              locationOptions={defaultCampusLocations}
-              locationValue={misbehaveLocation}
-              onChangeLocation={setMisbehaveLocation}
-              showVoiceComment
-              commentValue={misbehaveComment}
-              onChangeComment={setMisbehaveComment}
-              showVoiceNote
-              voiceNote={misbehaveVoiceNote}
-              onChangeVoiceNote={setMisbehaveVoiceNote}
-              showProofPhoto
-              proofPhoto={misbehaveProofPhoto}
-              onChangeProofPhoto={setMisbehaveProofPhoto}
-              onCancel={() => {
-                setMisbehaveError("");
-                setMisbehaveAuthExpired(false);
-                setConfirmMisbehaveOpen(false);
-              }}
-              onConfirm={async () => {
-                if (isSubmittingMisbehave) return;
-                setIsSubmittingMisbehave(true);
-                setMisbehaveError("");
-                setMisbehaveAuthExpired(false);
-                try {
-                  const defaultObs = failedRegisterNo
-                    ? `Face match ${bestSimilarityPct}% (< 75%). Register No "${failedRegisterNo}" did not match database.`
-                    : `Face match ${bestSimilarityPct}% (< 75%). Verification failed.`;
-                  const created = await submitSecurityReport({
-                    classification: "UNAUTHORISED",
-                    person_name: restrictName.trim() || "External Visitor",
-                    mobile_number: restrictMobile.trim() || undefined,
-                    register_number: failedRegisterNo || undefined,
-                    location_block: misbehaveLocation || "Main Gate",
-                    comments: misbehaveComment.trim() || defaultObs,
-                    proof_photo: misbehaveProofPhoto || undefined,
-                    scan_photo: capturedPhoto || undefined,
-                    voice_note: misbehaveVoiceNote || undefined,
-                    notify_cso: true,
-                    client_submission_id: misbehaveSubmissionId,
-                  });
-                  setConfirmMisbehaveOpen(false);
-                  setMisbehaveResult(created);
-                } catch (err: any) {
-                  const isAuthErr = err?.status === 401;
-                  setMisbehaveAuthExpired(isAuthErr);
-                  setMisbehaveError(
-                    isAuthErr
-                      ? tr(
-                          "Your session expired or was signed out on this device. Please sign in again to submit this report.",
-                          "உங்கள் அமர்வு காலாவதியானது. புகாரைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
-                        )
-                      : err?.message || tr("Failed to submit misbehave report.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."),
-                  );
-                } finally {
-                  setIsSubmittingMisbehave(false);
-                }
-              }}
-            />
           </>
         ) : (role === "cso" || role === "supervisor") ? (
           <>
@@ -1883,11 +1707,7 @@ export function UnrecognizedResult({
                 disabled={isRecording}
                 icon={<ShieldAlert size={17} />}
               >
-                {isRecording
-                  ? tr("Recording...", "பதிவு செய்யப்படுகிறது...")
-                  : role === "supervisor"
-                  ? tr("Unauthorized", "அனுமதியற்றவர்")
-                  : tr("Unauthorise", "அனுமதியற்றவர் எனக் குறி")}
+                {tr("Unauthorized", "அனுமதியற்றவர்")}
               </Button>
             </div>
             <ActionReportModal
@@ -1895,9 +1715,10 @@ export function UnrecognizedResult({
               onClose={() => setActionReportOpen(false)}
               role={role}
               initialClassification="UNAUTHORISED"
-              initialPersonName={restrictName.trim() || "External Visitor"}
+              caseType={actionCaseType}
+              initialPersonName="External Visitor"
               initialRegisterNumber={failedRegisterNo || ""}
-              initialMobileNumber={restrictMobile.trim()}
+              initialMobileNumber=""
               defaultLocation={misbehaveLocation}
               capturedPhoto={capturedPhoto}
               onSubmitted={(created) => {

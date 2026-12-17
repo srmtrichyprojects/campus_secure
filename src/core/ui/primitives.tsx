@@ -151,7 +151,7 @@ export function ProfileHead({ role, go }: { role: Role; go: (screen: Screen) => 
   return <section className="profile-head">
     <button className="profile-avatar" onClick={() => go("profile")}>{meta.initials}</button>
     <div><h1>{meta.name}</h1><p><MapPin size={12} />{scopeText}</p></div>
-    {role !== "welfare" && <button className="notification-btn" onClick={() => go("alerts")} aria-label={tr("Alerts", "எச்சரிக்கைகள்")}><Bell size={19} /><i /></button>}
+    {role !== "welfare" && role !== "security" && <button className="notification-btn" onClick={() => go("alerts")} aria-label={tr("Alerts", "எச்சரிக்கைகள்")}><Bell size={19} /><i /></button>}
   </section>;
 }
 
@@ -161,7 +161,6 @@ export function BottomNav({ role, active, go, alertCount = 0 }: { role: Role; ac
     security: [
       { screen: "home", label: "Overview", icon: <Shield size={20} /> },
       { screen: "scan", label: "Scan", icon: <ScanFace size={20} /> },
-      { screen: "alerts", label: "Alerts", icon: <Bell size={20} /> },
     ],
     warden: [
       { screen: "home", label: "Overview", icon: <Shield size={20} /> },
@@ -236,6 +235,7 @@ export function Page({
   session,
   onLogout,
   alertCount = 0,
+  pendingEntriesCount = 0,
   notifications = [],
 }: {
   children: ReactNode;
@@ -247,6 +247,7 @@ export function Page({
   session?: StoredSession | null;
   onLogout?: () => void;
   alertCount?: number;
+  pendingEntriesCount?: number;
   notifications?: WebAlertNotification[];
 }) {
   if (webLayout && isWebPortalRole(role)) {
@@ -258,6 +259,7 @@ export function Page({
         session={session}
         onLogout={onLogout}
         alertCount={alertCount}
+        pendingEntriesCount={pendingEntriesCount}
         notifications={notifications}
       >
         {children}

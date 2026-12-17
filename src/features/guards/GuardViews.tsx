@@ -834,26 +834,59 @@ export function CreateGuard({
       const buffer = await file.arrayBuffer();
       if (file.size > MAX_EXCEL_FILE_BYTES) { throw new Error("Excel file exceeds 15 MB maximum limit."); }
       const workbook = XLSX.read(buffer, { type: "array", cellFormula: false, cellHTML: false });
-      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      if (isCsoScope) {
-        const headerMatrix = XLSX.utils.sheet_to_json<unknown[]>(firstSheet, { header: 1, defval: "" });
-        const actualHeaders = Array.isArray(headerMatrix[0])
-          ? headerMatrix[0].map(h => String(h ?? "").trim())
-          : [];
-        const expectedHeaders = [...CSO_BULK_TEMPLATE_HEADERS];
-        const headersMatch =
-          actualHeaders.length === expectedHeaders.length &&
-          expectedHeaders.every((h, idx) => actualHeaders[idx] === h);
-        if (!headersMatch) {
-          setBulkError(
-            `Invalid template headings. Expected exact order: ${expectedHeaders.join(", ")}`,
-          );
-          setBulkSecRows([]);
-          setBulkSupRows([]);
-          return;
-        }
+      const firstSheetName = workbook.SheetNames[0];
+      const firstSheet = firstSheetName ? workbook.Sheets[firstSheetName] : undefined;
+      if (!firstSheet) {
+        setBulkError(tr("The uploaded spreadsheet is empty.", "பதிவேற்றப்பட்ட அட்டவணையில் தரவு இல்லை."));
+        setBulkSecRows([]);
+        setBulkSupRows([]);
+        return;
       }
-      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, { defval: "" });
+
+      const headerMatrix = XLSX.utils.sheet_to_json<unknown[]>(firstSheet, { header: 1, defval: "" });
+      const headerRowIdx = headerMatrix.findIndex(
+        r => Array.isArray(r) && r.some(cell => String(cell ?? "").trim() !== ""),
+      );
+      if (headerRowIdx < 0) {
+        setBulkError(tr("The uploaded spreadsheet is empty.", "பதிவேற்றப்பட்ட அட்டவணையில் தரவு இல்லை."));
+        setBulkSecRows([]);
+        setBulkSupRows([]);
+        return;
+      }
+
+      const actualHeaders = (headerMatrix[headerRowIdx] || []).map(h => String(h ?? "").trim());
+      const normalizedHeaders = new Set(actualHeaders.map(normalizeSheetKey).filter(Boolean));
+      const nameAliases = isSupervisor
+        ? ["fullname", "name", "supervisorname"]
+        : ["fullname", "name", "securityname", "guardname"];
+      const idAliases = isSupervisor
+        ? ["idno", "supervisorid", "supervisorcode", "employeeid", "empid", "id", "code"]
+        : ["idno", "securityid", "guardcode", "guardid", "employeeid", "empid", "id", "code"];
+
+      if (
+        !nameAliases.some(alias => normalizedHeaders.has(alias)) ||
+        !idAliases.some(alias => normalizedHeaders.has(alias))
+      ) {
+        setBulkError(
+          isCsoScope
+            ? `Invalid template headings. Ensure columns include Name and ID/No (template: ${CSO_BULK_TEMPLATE_HEADERS.join(", ")}).`
+            : tr(
+                "Invalid spreadsheet headings. Ensure Name and ID columns are present.",
+                "தவறான அட்டவணை தலைப்புகள். பெயர் மற்றும் அடையாள எண் நெடுவரிசைகள் உள்ளதா எனச் சரிபார்க்கவும்.",
+              ),
+        );
+        setBulkSecRows([]);
+        setBulkSupRows([]);
+        return;
+      }
+
+      const rawRowsAll = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, {
+        defval: "",
+        range: headerRowIdx,
+      });
+      const rawRows = rawRowsAll.filter(row =>
+        Object.values(row).some(v => String(v ?? "").trim() !== ""),
+      );
       if (!rawRows || rawRows.length === 0) {
         setBulkError(tr("The uploaded spreadsheet is empty.", "பதிவேற்றப்பட்ட அட்டவணையில் தரவு இல்லை."));
         setBulkSecRows([]);
@@ -890,7 +923,7 @@ export function CreateGuard({
           if (supervisorCode) seenCodes.add(codeLower);
 
           return {
-            rowNum: idx + 2,
+            rowNum: headerRowIdx + idx + 2,
             supervisor_code: supervisorCode,
             name,
             phone: phone || "9876543210",
@@ -945,7 +978,7 @@ export function CreateGuard({
           if (guardCode) seenCodes.add(codeLower);
 
           return {
-            rowNum: idx + 2,
+            rowNum: headerRowIdx + idx + 2,
             guard_code: guardCode,
             name,
             phone: phone || "9876543210",
@@ -964,6 +997,8 @@ export function CreateGuard({
       }
     } catch {
       setBulkError(tr("Could not read spreadsheet. Upload a valid .xlsx, .xls, or .csv file matching the template.", "அட்டவணையைப் படிக்க முடியவில்லை. சரியான .xlsx, .xls, அல்லது .csv கோப்பைப் பதிவேற்றவும்."));
+    } finally {
+      e.target.value = "";
     }
   };
 
@@ -1046,6 +1081,8 @@ export function CreateGuard({
             (skippedCodes.length > 0 ? ` (${skippedCodes.length} skipped: ${skippedCodes.join(", ")})` : "."),
         );
         setBulkSupRows([]);
+        setBulkFileName("");
+        if (bulkInputRef.current) bulkInputRef.current.value = "";
       } else {
         const validRows = bulkSecRows.filter(r => !r.error);
         if (validRows.length === 0) {
@@ -1116,6 +1153,8 @@ export function CreateGuard({
             (skippedCodes.length > 0 ? ` (${skippedCodes.length} skipped: ${skippedCodes.join(", ")})` : "."),
         );
         setBulkSecRows([]);
+        setBulkFileName("");
+        if (bulkInputRef.current) bulkInputRef.current.value = "";
       }
     } catch {
       setBulkError(tr("Failed to complete bulk import.", "மொத்த இறக்குமதியை முடிக்க முடியவில்லை."));

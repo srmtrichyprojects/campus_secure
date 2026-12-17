@@ -51,7 +51,7 @@ import {
   type LogFieldVisibility,
   type ManagerEditPermissions,
 } from "@/features/admin/managerAdminComponents";
-import { fetchReports, type SecurityReport } from "@/features/reports/reports";
+import { fetchReports, isClosedReportStatus, isMisbehaveReport, type SecurityReport } from "@/features/reports/reports";
 import { AccessDenied, ForgotPassword, Login, Profile } from "@/features/auth/AuthScreens";
 import {
   IdentityResult,
@@ -77,7 +77,7 @@ import {
   type VisitorPassDraft,
   type VisitorPassFilters,
 } from "@/features/visitor-passes/VisitorPassViews";
-import { Alerts, Audit, CampusEntries, CsoEntries, Logs } from "@/features/access-logs/AccessLogViews";
+import { Alerts, Audit, buildUnifiedIncidentRows, CampusEntries, CsoEntries, Logs } from "@/features/access-logs/AccessLogViews";
 import {
   formatUnauthorizedDateTime,
   getDedupedAlertRows,
@@ -85,6 +85,8 @@ import {
   hasCsoFinalDecision,
   hasSupervisorReviewDecision,
   isCsoFinalReviewAction,
+  isRowUnauthorized,
+  normalizeCsoEntryStatus,
   getUnauthorizedAction,
   getUnauthorizedDateTime,
   getUnauthorizedLocation,
@@ -190,6 +192,7 @@ export default function App() {
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [biometricScores, setBiometricScores] = useState<Record<string, number> | null>(null);
   const [lowMatchCandidate, setLowMatchCandidate] = useState<LowMatchScanCandidate | null>(null);
+  const [lastScanLogId, setLastScanLogId] = useState<string | null>(null);
   const [liveLocations, setLiveLocations] = useState<CampusLocationItem[]>([]);
 
   useEffect(() => {
@@ -1135,6 +1138,7 @@ export default function App() {
   ) => {
     setCapturedPhoto(capturedImage);
     setBiometricScores(scores ?? null);
+    setLastScanLogId(backendLogId ?? null);
     const nextAttempt = scanAttempts + 1;
     setScanAttempts(nextAttempt);
 
@@ -1219,6 +1223,7 @@ export default function App() {
             go("identity");
             return true;
           }
+          if (data.log_id) setLastScanLogId(String(data.log_id));
           appendScanAccessLog({
             logId: data.log_id,
             name: "External Visitor",
@@ -1443,12 +1448,13 @@ export default function App() {
   else if (screen === "add-student" && role === "cso") content = <AccessDenied role={role} go={go} />;
   else if (screen === "login-logs" && role !== "admin" && role !== "cso") content = <AccessDenied role={role} go={go} />;
   else if (screen === "profile") content = <Profile role={role} session={session} back={back} onLogout={() => { void handleLogout(); }} />;
+  else if (screen === "alerts" && role === "security") content = <AccessDenied role={role} go={go} />;
   else if (screen === "alerts") content = <Alerts role={role} go={go} back={back} reviews={reviews} updateReview={updateReview} logs={logs} deleteLog={deleteLog} onAddAuditLog={addAuditLog} institutionName={role === "cso" ? getSessionInstitution(session) : undefined} />;
   else if (role === "security" || role === "warden" || role === "staff") {
     if (screen === "home") content = <LevelOneHome role={role} go={go} />;
     else if (screen === "scan") content = <LevelOneScan role={role} go={go} completeScan={completeScan} logs={logs} />;
     else if (screen === "logs") content = <Logs role={role} reviews={reviews} logs={logs} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role={role} go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onSessionExpired={() => { void forceReauthenticate(); }} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role={role} go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onSessionExpired={() => { void forceReauthenticate(); }} />;
     else if (screen === "identity") content = <IdentityResult role={role} go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onSessionExpired={() => { void forceReauthenticate(); }} />;
     else if (screen === "unauthorised") {
       if (role === "security" || role === "warden") {
@@ -1468,7 +1474,7 @@ export default function App() {
     else content = <AccessSupervisorHome go={go} todayCount={todayPassCount} />;
   } else if (role === "supervisor") {
     if (screen === "scan") content = <LevelOneScan role="supervisor" go={go} completeScan={completeScan} logs={logs} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role="supervisor" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role="supervisor" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
     else if (screen === "identity") content = <IdentityResult role="supervisor" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="supervisor" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="supervisor" go={go} />;
@@ -1479,14 +1485,24 @@ export default function App() {
     const csoInst = getSessionInstitution(session);
     const csoActorName = session?.fullName || roleMeta.cso.name;
     if (screen === "scan") content = <LevelOneScan role="cso" go={go} completeScan={completeScan} logs={logs} institutionName={csoInst} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role="cso" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role="cso" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
     else if (screen === "identity") content = <IdentityResult role="cso" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="cso" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="cso" go={go} />;
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} />;
     else if (screen === "create-guard") content = <CreateGuard accountType="security" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} />;
     else if (screen === "create-supervisor") content = <CreateGuard accountType="supervisor" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} />;
-    else if (screen === "campus-entries") content = <CsoEntries reviews={reviews} logs={logs} institutionName={csoInst} liveLocations={liveLocations} />;
+    else if (screen === "campus-entries") content = (
+      <CsoEntries
+        reviews={reviews}
+        logs={logs}
+        institutionName={csoInst}
+        liveLocations={liveLocations}
+        onReportUpdated={updated =>
+          setWebReports(prev => prev.map(item => (item.report_id === updated.report_id ? updated : item)))
+        }
+      />
+    );
     else if (screen === "audit" || screen === "logs" || screen === "manager-students" || screen === "add-student") content = <AccessDenied role={role} go={go} />;
     else if (screen === "login-logs") content = <Worklog go={go} scope="cso" session={session} logs={logs} institutionName={csoInst} />;
     else content = <OversightHome role="cso" go={go} logs={logs} reviews={reviews} institutionName={csoInst} liveLocations={liveLocations} />;
@@ -1549,7 +1565,7 @@ export default function App() {
   const hasPortalReports =
     screen !== "login" &&
     screen !== "forgot" &&
-    ["security", "supervisor", "cso", "manager", "admin"].includes(role);
+    ["supervisor", "cso", "manager", "admin"].includes(role);
   const [webReports, setWebReports] = useState<SecurityReport[]>([]);
   const [webAdminRequests, setWebAdminRequests] = useState<any[]>([]);
   useEffect(() => {
@@ -1584,23 +1600,31 @@ export default function App() {
   }, [hasPortalReports, session?.token, role, screen, logs, reviews]);
 
   const webNotifications = useMemo<WebAlertNotification[]>(() => {
+    if (role === "security") return [];
+    const linkedAccessLogIds = new Set(
+      webReports
+        .map(r => String(r.authorisation_details?.access_log_id || "").trim())
+        .filter(Boolean),
+    );
     const reportItems: WebAlertNotification[] = webReports
-      .filter(r => r.status !== "ACTION TAKEN" && r.status !== "REVOKED")
-      .map(r => ({
-        id: `rpt-${r.report_id}`,
-        kind: r.classification === "UNAUTHORISED" ? "unauthorised" : "misbehave",
-        title: r.person_name || "Incident Alert",
-        subtitle:
-          r.classification === "UNAUTHORISED"
-            ? r.security_comments || "Unauthorised entry escalated for review"
-            : r.security_comments || "Misbehaviour report awaiting CSO review",
-        location: r.location_block || "Main Gate",
-        time: formatUnauthorizedDateTime(backendTimestampToLocal(r.created_at).dateTime),
-        status: r.status,
-        tone: r.classification === "UNAUTHORISED" ? "red" : "amber",
-      }));
+      .filter(r => !isClosedReportStatus(r.status))
+      .map(r => {
+        const misbehave = isMisbehaveReport(r);
+        return {
+          id: `rpt-${r.report_id}`,
+          kind: misbehave ? "misbehave" : "unauthorised",
+          title: r.person_name || "Incident Alert",
+          subtitle: misbehave
+            ? r.supervisor_comments || r.security_comments || "Misbehaviour report awaiting CSO review"
+            : r.supervisor_comments || r.security_comments || "Unauthorised entry reported for review",
+          location: r.location_block || "Main Gate",
+          time: formatUnauthorizedDateTime(backendTimestampToLocal(r.created_at).dateTime),
+          status: r.status,
+          tone: misbehave ? "amber" : "red",
+        };
+      });
     const accessItems: WebAlertNotification[] = logs
-      .filter(row => row.accessCategory === "Unauthorized")
+      .filter(row => row.accessCategory === "Unauthorized" && (!row.logId || !linkedAccessLogIds.has(String(row.logId))))
       .slice(0, 12)
       .map(row => {
         const rev = reviewFor(reviews, row);
@@ -1617,14 +1641,41 @@ export default function App() {
         };
       });
     return [...reportItems, ...accessItems].slice(0, 15);
-  }, [webReports, logs, reviews]);
+  }, [webReports, logs, reviews, role]);
 
   const portalAlertsCount = useMemo(() => {
+    if (role === "security") return 0;
+    const linkedAccessLogIds = new Set(
+      webReports
+        .map(r => String(r.authorisation_details?.access_log_id || "").trim())
+        .filter(Boolean),
+    );
     const reportCount = getDedupedPortalReports(webReports, role).length;
-    const alertRowCount = getDedupedAlertRows(logs, role).length;
+    const alertRowCount = getDedupedAlertRows(logs, role).filter(
+      row => !row.logId || !linkedAccessLogIds.has(String(row.logId)),
+    ).length;
     const requestCount = role === "admin" ? webAdminRequests.length : 0;
     return reportCount + alertRowCount + requestCount;
   }, [webReports, logs, role, webAdminRequests]);
+  const csoPendingEntriesCount = useMemo(() => {
+    if (role !== "cso") return 0;
+    const csoInstitution = normalizeInstitutionName(getSessionInstitution(session));
+    const scopedReports = webReports.filter(r => {
+      const inst =
+        r.institution_name ||
+        (typeof r.institution_id === "number" ? institutionNameFromId(r.institution_id) : undefined);
+      return !inst || normalizeInstitutionName(inst) === csoInstitution;
+    });
+    const unauthLogs = logs.filter(
+      row =>
+        normalizeInstitutionName(row.institution || DEFAULT_INSTITUTION) === csoInstitution &&
+        (row.accessCategory === "Unauthorized" || isRowUnauthorized(row, reviewFor(reviews, row))),
+    );
+    return buildUnifiedIncidentRows(scopedReports, unauthLogs, reviews).filter(
+      item => normalizeCsoEntryStatus(item.statusLabel) === "Pending",
+    ).length;
+  }, [role, session, webReports, logs, reviews]);
+
   const navScreens: Screen[] = ["home", "scan", "logs", "workload", "assignments", "audit", "users", "institution-users", "campus-entries", "login-logs", "visitor-pass", "pass-records", "welfare-logs", "manager-students", "admin-locations", "admin-audit-logs", "admin-access-settings", "admin-bulk-students", "admin-securities", "accommodation-details"];
   const showNav = !isWebPortal && screen !== "login" && (navScreens.includes(screen) || (role === "manager" && screen === "profile"));
   return (
@@ -1639,6 +1690,7 @@ export default function App() {
           session={session}
           onLogout={() => { void handleLogout(); }}
           alertCount={portalAlertsCount}
+          pendingEntriesCount={csoPendingEntriesCount}
           notifications={webNotifications}
         >
           {content}

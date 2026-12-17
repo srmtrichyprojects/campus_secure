@@ -155,6 +155,21 @@ export const isCsoFinalReviewAction = (action: ReviewAction): boolean => {
   );
 };
 
+export const normalizeCsoEntryStatus = (status: string): "Pending" | "Action Taken" => {
+  const upper = String(status || "").trim().toUpperCase();
+  if (
+    upper === "ACTION TAKEN" ||
+    upper === "ACTION_TAKEN" ||
+    upper === "CLOSED" ||
+    upper === "REVOKED" ||
+    upper === "AUTHORIZED" ||
+    upper === "VERIFIED"
+  ) {
+    return "Action Taken";
+  }
+  return "Pending";
+};
+
 export const hasCsoFinalDecision = (review: ReviewRecord): boolean =>
   review.status === "Revoked" || review.actions.some(isCsoFinalReviewAction);
 

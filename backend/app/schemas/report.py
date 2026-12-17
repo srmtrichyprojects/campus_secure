@@ -5,14 +5,29 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 CLASSIFICATION_AUTHORISED = "AUTHORISED"
 CLASSIFICATION_UNAUTHORISED = "UNAUTHORISED"
 
+STATUS_REPORTED = "REPORTED"
 STATUS_PENDING_REVIEW = "PENDING REVIEW"
+STATUS_UNDER_INVESTIGATION = "UNDER INVESTIGATION"
+STATUS_INVESTIGATION_COMPLETED = "INVESTIGATION COMPLETED"
 STATUS_ESCALATED_TO_CSO = "ESCALATED TO CSO"
 STATUS_ACTION_TAKEN = "ACTION TAKEN"
+STATUS_CLOSED = "CLOSED"
 STATUS_REVOKED = "REVOKED"
+
+
+class InvestigationQuestionnairePayload(BaseModel):
+    person_name: Optional[str] = Field(default=None, max_length=255)
+    contact_number: Optional[str] = Field(default=None, max_length=50)
+    address: Optional[str] = Field(default=None, max_length=500)
+    purpose: Optional[str] = Field(default=None, max_length=500)
+    incident_location: Optional[str] = Field(default=None, max_length=150)
+    visited_location: Optional[bool] = Field(default=True)
+    findings: str = Field(..., min_length=1, max_length=4000)
 
 
 class ReportCreate(BaseModel):
     classification: Literal["AUTHORISED", "UNAUTHORISED"]
+    case_type: Optional[Literal["UNAUTHORISED", "MISBEHAVE", "MISBEHAVIOUR"]] = None
     person_name: Optional[str] = Field(default=None, max_length=255)
     mobile_number: Optional[str] = Field(default=None, max_length=50)
     register_number: Optional[str] = Field(default=None, max_length=100)
@@ -23,6 +38,7 @@ class ReportCreate(BaseModel):
     voice_note: Optional[str] = Field(default=None)
     notify_cso: bool = Field(default=False)
     client_submission_id: Optional[str] = Field(default=None, max_length=128)
+    access_log_id: Optional[str] = Field(default=None, max_length=128)
 
     @field_validator("comments")
     @classmethod
@@ -32,12 +48,8 @@ class ReportCreate(BaseModel):
     @model_validator(mode="after")
     def validate_by_classification(self) -> "ReportCreate":
         if self.classification == CLASSIFICATION_UNAUTHORISED:
-            if not self.person_name or not self.person_name.strip():
-                raise ValueError("Name is mandatory for an UNAUTHORISED person.")
-            if not self.mobile_number or not self.mobile_number.strip():
-                raise ValueError("Mobile number is mandatory for an UNAUTHORISED person.")
-            self.person_name = self.person_name.strip()
-            self.mobile_number = self.mobile_number.strip()
+            self.person_name = (self.person_name or "").strip() or "External Visitor"
+            self.mobile_number = (self.mobile_number or "").strip() or "Not provided"
         else:
             if not self.register_number or not self.register_number.strip():
                 raise ValueError("Register Number / ID is required for an AUTHORISED person.")
@@ -48,6 +60,8 @@ class ReportCreate(BaseModel):
             self.location_block = "Main Gate"
         if self.client_submission_id is not None:
             self.client_submission_id = self.client_submission_id.strip() or None
+        if self.access_log_id is not None:
+            self.access_log_id = self.access_log_id.strip() or None
         return self
 
 
@@ -55,6 +69,9 @@ class ReportCommentActionRequest(BaseModel):
     comments: str = Field(..., min_length=1, max_length=4000)
     proof_photo: Optional[str] = Field(default=None)
     voice_note: Optional[str] = Field(default=None)
+    cso_notes: Optional[str] = Field(default=None, max_length=4000)
+    close_case: Optional[bool] = Field(default=False)
+    questionnaire: Optional[InvestigationQuestionnairePayload] = None
 
     @field_validator("comments")
     @classmethod
@@ -67,12 +84,16 @@ class ReportCommentActionRequest(BaseModel):
 
 class DirectActionReportCreate(BaseModel):
     classification: Literal["AUTHORISED", "UNAUTHORISED"] = "UNAUTHORISED"
+    case_type: Optional[Literal["UNAUTHORISED", "MISBEHAVE", "MISBEHAVIOUR"]] = None
     person_name: Optional[str] = Field(default="Campus Incident / General", max_length=255)
     mobile_number: Optional[str] = Field(default="Not provided", max_length=50)
     register_number: Optional[str] = Field(default=None, max_length=100)
     location_block: Optional[str] = Field(default="Main Gate", max_length=150)
     action_taken: str = Field(..., min_length=1, max_length=4000)
     notes: Optional[str] = Field(default="", max_length=4000)
+    cso_notes: Optional[str] = Field(default=None, max_length=4000)
+    close_case: Optional[bool] = Field(default=False)
+    questionnaire: Optional[InvestigationQuestionnairePayload] = None
     proof_photo: Optional[str] = Field(default=None)
     scan_photo: Optional[str] = Field(default=None)
     voice_note: Optional[str] = Field(default=None)
@@ -177,6 +198,11 @@ class ReportOut(BaseModel):
 
     created_at: datetime
     updated_at: Optional[datetime] = None
+    case_type: str = "UNAUTHORISED"
+    investigation_questionnaire: Optional[Dict[str, Any]] = None
+    cso_notes: Optional[str] = None
+    cso_notes_by_name: Optional[str] = None
+    cso_notes_at: Optional[str] = None
     history: List[ReportHistoryOut] = []
 
     model_config = ConfigDict(from_attributes=True)

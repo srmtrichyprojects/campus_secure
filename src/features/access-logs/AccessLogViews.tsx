@@ -75,6 +75,9 @@ import {
   ReportAlertCard,
   ReportDetailModal,
   fetchReports,
+  isClosedReportStatus,
+  isInvestigationCompletedStatus,
+  isMisbehaveReport,
   type SecurityReport,
 } from "@/features/reports/reports";
 import { ProofPhotoPicker, VoiceCommentField, VoiceNoteRecorder } from "@/features/voice/voiceToText";
@@ -90,6 +93,7 @@ import {
   getDedupedPortalReports,
   hasCsoFinalDecision,
   hasSupervisorReviewDecision,
+  normalizeCsoEntryStatus,
   getUnauthorizedAction,
   getUnauthorizedAddress,
   getUnauthorizedContact,
@@ -670,21 +674,28 @@ export function buildUnifiedIncidentRows(
   unauthorizedEntries: LogRecord[],
   reviews: Record<string, ReviewRecord>,
 ): UnifiedIncidentRow[] {
+  const linkedAccessLogIds = new Set(
+    reports
+      .map(r => String(r.authorisation_details?.access_log_id || "").trim())
+      .filter(Boolean),
+  );
   const reportItems: UnifiedIncidentRow[] = reports.map(report => {
     const { dateTime } = backendTimestampToLocal(report.created_at);
-    const isUnauth = report.classification === "UNAUTHORISED";
+    const isMisbehave = isMisbehaveReport(report);
+    const isUnauth = !isMisbehave;
     const detailsText =
       report.cso_comments?.trim() ||
       report.supervisor_comments?.trim() ||
       report.security_comments?.trim() ||
       report.maintenance_comments?.trim() ||
       (isUnauth ? "Unauthorised incident reported" : "Misbehave alert sent to Supervisor");
+    const upperStatus = String(report.status || "").toUpperCase();
     const tone: "green" | "amber" | "red" | "blue" =
-      report.status === "ACTION TAKEN"
+      upperStatus === "ACTION TAKEN" || upperStatus === "CLOSED"
         ? "green"
-        : report.status === "REVOKED"
+        : upperStatus === "REVOKED"
         ? "red"
-        : report.status === "ESCALATED TO CSO"
+        : isInvestigationCompletedStatus(upperStatus) || upperStatus === "UNDER INVESTIGATION"
         ? "blue"
         : "amber";
     const reporterName = report.reported_by_name || "Security Officer";
@@ -718,7 +729,9 @@ export function buildUnifiedIncidentRows(
     };
   });
 
-  const accessItems: UnifiedIncidentRow[] = unauthorizedEntries.map(row => {
+  const accessItems: UnifiedIncidentRow[] = unauthorizedEntries
+    .filter(row => !row.logId || !linkedAccessLogIds.has(String(row.logId)))
+    .map(row => {
     const rev = reviewFor(reviews, row);
     const statusLabel = rev.status === "Pending Verification" ? "Unauthorised" : rev.status;
     const tone = rev.status === "Pending Verification" ? "red" : reviewTone(rev.status);
@@ -2531,13 +2544,25 @@ export function Alerts({
 
           const entries: FeedEntry[] = [];
 
+          const linkedAccessLogIds = new Set(
+            reportsList
+              .map(r => String(r.authorisation_details?.access_log_id || "").trim())
+              .filter(Boolean),
+          );
+
           if (isReportPortal) {
             reportsList.forEach(report => {
-              const isMisbehave = report.classification === "AUTHORISED";
+              const isMisbehave = isMisbehaveReport(report);
               if (reportFilter === "alerts" && isMisbehave) return;
               if (reportFilter === "reports" && !isMisbehave) return;
-              const isClosed = report.status === "ACTION TAKEN" || report.status === "REVOKED";
-              const statusRank = report.status === "PENDING REVIEW" ? 0 : !isClosed ? 1 : 2;
+              const isClosed = isClosedReportStatus(report.status);
+              const isInvDone = isInvestigationCompletedStatus(report.status);
+              const statusRank =
+                report.status === "REPORTED" || report.status === "PENDING REVIEW" || report.status === "UNDER INVESTIGATION"
+                  ? 0
+                  : isInvDone
+                  ? 1
+                  : 2;
               const parsedTs = Date.parse(report.created_at || "") || 0;
               entries.push({
                 kind: "report",
@@ -2555,6 +2580,7 @@ export function Alerts({
             alertOrder
               .map(key => alertRows.find(row => recordKey(row) === key))
               .filter((row): row is LogRecord => Boolean(row))
+              .filter(row => !row.logId || !linkedAccessLogIds.has(String(row.logId)))
               .forEach(row => {
                 const rev = reviewFor(reviews, row);
                 const isPending =
@@ -2699,11 +2725,13 @@ export function CsoEntries({
   logs,
   institutionName,
   liveLocations = [],
+  onReportUpdated,
 }: {
   reviews: Record<string, ReviewRecord>;
   logs?: LogRecord[];
   institutionName?: string;
   liveLocations?: CampusLocationItem[];
+  onReportUpdated?: (updated: SecurityReport) => void;
 }) {
   const csoInstitution = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
   const [reports, setReports] = useState<SecurityReport[]>([]);
@@ -2827,22 +2855,16 @@ export function CsoEntries({
     [dateFilteredRows, locationFilter]
   );
 
-  const formatCsoStatusLabel = (status: string) =>
-    status.trim().toUpperCase() === "ESCALATED TO CSO" ? "Pending" : status;
-
-  const statusOptions = useMemo(
-    () => Array.from(new Set(allIncidentRows.map(item => item.statusLabel).filter(Boolean))),
-    [allIncidentRows]
-  );
+  const statusOptions = ["Pending", "Action Taken"] as const;
 
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return locationFilteredRows.filter(item => {
-      if (statusFilter !== "all" && item.statusLabel !== statusFilter) return false;
-      const displayStatus = formatCsoStatusLabel(item.statusLabel);
+      const displayStatus = normalizeCsoEntryStatus(item.statusLabel);
+      if (statusFilter !== "all" && displayStatus !== statusFilter) return false;
       if (
         q &&
-        !`${item.name} ${item.subId} ${item.contact} ${item.location} ${item.reportedBy} ${item.details} ${item.statusLabel} ${displayStatus}`
+        !`${item.name} ${item.subId} ${item.contact} ${item.location} ${item.reportedBy} ${item.details} ${displayStatus}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -2854,10 +2876,14 @@ export function CsoEntries({
 
   const tableRows = useMemo(
     () =>
-      filteredRows.map(item => ({
-        ...item,
-        statusLabel: formatCsoStatusLabel(item.statusLabel),
-      })),
+      filteredRows.map(item => {
+        const normalizedStatus = normalizeCsoEntryStatus(item.statusLabel);
+        return {
+          ...item,
+          statusLabel: normalizedStatus,
+          statusTone: normalizedStatus === "Action Taken" ? ("green" as const) : ("amber" as const),
+        };
+      }),
     [filteredRows],
   );
 
@@ -2901,7 +2927,7 @@ export function CsoEntries({
           esc(item.contact),
           esc(item.location),
           esc(item.reportedBy),
-          esc(formatCsoStatusLabel(item.statusLabel)),
+          esc(normalizeCsoEntryStatus(item.statusLabel)),
           esc(item.displayDateTime),
         ].join(",")
       );
@@ -2967,7 +2993,7 @@ export function CsoEntries({
               <option value="all">All Statuses</option>
               {statusOptions.map(status => (
                 <option key={status} value={status}>
-                  {formatCsoStatusLabel(status)}
+                  {status}
                 </option>
               ))}
             </select>
@@ -3021,6 +3047,7 @@ export function CsoEntries({
           onReportUpdated={updated => {
             setReports(prev => prev.map(item => (item.report_id === updated.report_id ? updated : item)));
             setSelectedReport(updated);
+            onReportUpdated?.(updated);
           }}
         />
       )}

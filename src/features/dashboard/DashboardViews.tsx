@@ -66,7 +66,7 @@ import { translatePersonCategory, translateRoleLabel, translateStatusText, useLa
 import { getLocalIsoDate } from "@/core/utils/timeUtils";
 import type { LogRecord, ReviewRecord, Role, Screen } from "@/core/types";
 import { Button, CalendarDateButton, ProfileHead, Status, TopBar } from "@/core/ui/primitives";
-import { ReportDetailModal, fetchReports, type SecurityReport } from "@/features/reports/reports";
+import { ReportDetailModal, fetchReports, isClosedReportStatus, isMisbehaveReport, type SecurityReport } from "@/features/reports/reports";
 import {
   AuditTable,
   buildUnifiedIncidentRows,
@@ -140,9 +140,9 @@ export function SupervisorHome({
     fetchReports()
       .then(data => {
         if (Array.isArray(data) && isMounted) {
-          const openReports = data.filter(r => r.status !== "ACTION TAKEN" && r.status !== "REVOKED");
-          setMisbehaviourCount(openReports.filter(r => r.classification === "AUTHORISED").length);
-          setUnauthorisedReportCount(openReports.filter(r => r.classification === "UNAUTHORISED").length);
+          const openReports = data.filter(r => !isClosedReportStatus(r.status));
+          setMisbehaviourCount(openReports.filter(isMisbehaveReport).length);
+          setUnauthorisedReportCount(openReports.filter(r => !isMisbehaveReport(r)).length);
         }
       })
       .catch(() => {});
