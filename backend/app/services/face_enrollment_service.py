@@ -97,6 +97,7 @@ def _candidate_remote_image_urls(url: str) -> List[str]:
         return [
             f"https://drive.google.com/uc?export=download&confirm=t&id={file_id}",
             f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t",
+            f"https://drive.google.com/thumbnail?id={file_id}&sz=w1200",
             f"https://lh3.googleusercontent.com/d/{file_id}=s1024",
             f"https://drive.google.com/uc?export=download&id={file_id}",
         ]

@@ -191,7 +191,7 @@ function formatPhotoPreviewSrc(photo?: string | null): string {
   const val = (photo || "").trim();
   if (!val) return "";
   const id = extractDriveFileIdFromValue(val);
-  if (id) return `https://lh3.googleusercontent.com/d/${id}=s256`;
+  if (id) return `https://drive.google.com/thumbnail?id=${id}&sz=w256`;
   return val;
 }
 
@@ -3001,6 +3001,15 @@ export function AdminBulkStudentImport({
                           <img
                             src={formatPhotoPreviewSrc(s.photo)}
                             alt=""
+                            referrerPolicy="no-referrer"
+                            onError={e => {
+                              const imgEl = e.currentTarget;
+                              const id = extractDriveFileIdFromValue(s.photo);
+                              if (id && !imgEl.dataset.fallbackTried) {
+                                imgEl.dataset.fallbackTried = "1";
+                                imgEl.src = `https://lh3.googleusercontent.com/d/${id}=s256`;
+                              }
+                            }}
                             style={{ width: "32px", height: "32px", borderRadius: "6px", objectFit: "cover" }}
                           />
                         ) : (
