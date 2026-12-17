@@ -8612,7 +8612,7 @@ function UnauthorizedEntryDetailModal({
                 <dd>{scanDisplayDateTime}</dd>
               </div>
               <div className="full-span">
-                <dt>{!isUnauth ? tr("Verified By", "சரிபார்த்தவர்") : tr("Reported By", "அறிக்கை அளித்தவர்")}</dt>
+                <dt>{!isUnauth ? tr("Scanned By", "ஸ்கேன் செய்தவர்") : tr("Reported By", "அறிக்கை அளித்தவர்")}</dt>
                 <dd>{row.guard} ({getDecisionLevel("security", row.guardNumber, row.guard)})</dd>
               </div>
             </dl>
