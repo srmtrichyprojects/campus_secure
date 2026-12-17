@@ -70,7 +70,7 @@ const WEB_ROLE_META: Record<WebPortalRole, { label: string; name: string; initia
   },
 };
 
-function getWebNavItems(role: WebPortalRole, alertCount: number): WebNavItem[] {
+function getWebNavItems(role: WebPortalRole, alertCount: number, pendingEntriesCount = 0): WebNavItem[] {
   if (role === "cso") {
     return [
       { screen: "home", label: "Dashboard", icon: <BarChart3 size={18} /> },
@@ -78,7 +78,7 @@ function getWebNavItems(role: WebPortalRole, alertCount: number): WebNavItem[] {
       { screen: "login-logs", label: "Worklog", icon: <FileClock size={18} /> },
       { screen: "create-guard", label: "Securities & Supervisors", icon: <Users size={18} /> },
       { screen: "assignments", label: "Assignments", icon: <UserCog size={18} /> },
-      { screen: "campus-entries", label: "Entries", icon: <DoorOpen size={18} /> },
+      { screen: "campus-entries", label: "Entries", icon: <DoorOpen size={18} />, badge: pendingEntriesCount > 0 ? pendingEntriesCount : undefined },
       { screen: "alerts", label: "Alerts", icon: <Bell size={18} />, badge: alertCount > 0 ? alertCount : undefined },
     ];
   }
@@ -147,6 +147,7 @@ export default function WebPortalLayout({
   go,
   session,
   alertCount = 0,
+  pendingEntriesCount = 0,
   notifications = [],
 }: {
   children: ReactNode;
@@ -156,6 +157,7 @@ export default function WebPortalLayout({
   session?: StoredSession | null;
   onLogout?: () => void;
   alertCount?: number;
+  pendingEntriesCount?: number;
   notifications?: WebAlertNotification[];
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -172,7 +174,7 @@ export default function WebPortalLayout({
       .join("")
       .slice(0, 2)
       .toUpperCase() || meta.initials;
-  const navItems = getWebNavItems(role, alertCount);
+  const navItems = getWebNavItems(role, alertCount, pendingEntriesCount);
   const heading = getWebScreenHeading(role, active, session);
 
   useEffect(() => {

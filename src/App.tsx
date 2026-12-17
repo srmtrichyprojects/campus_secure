@@ -47,7 +47,11 @@ import {
   ReportDetailModal,
   fetchReports,
   generateClientSubmissionId,
+  isClosedReportStatus,
+  isInvestigationCompletedStatus,
+  isMisbehaveReport,
   submitSecurityReport,
+  type ReportCaseType,
   type SecurityReport,
 } from "./reports";
 import {
@@ -483,7 +487,7 @@ function ProfileHead({ role, go }: { role: Role; go: (screen: Screen) => void })
   return <section className="profile-head">
     <button className="profile-avatar" onClick={() => go("profile")}>{meta.initials}</button>
     <div><h1>{meta.name}</h1><p><MapPin size={12} />{scopeText}</p></div>
-    {role !== "welfare" && <button className="notification-btn" onClick={() => go("alerts")} aria-label={tr("Alerts", "எச்சரிக்கைகள்")}><Bell size={19} /><i /></button>}
+    {role !== "welfare" && role !== "security" && <button className="notification-btn" onClick={() => go("alerts")} aria-label={tr("Alerts", "எச்சரிக்கைகள்")}><Bell size={19} /><i /></button>}
   </section>;
 }
 
@@ -493,7 +497,6 @@ function BottomNav({ role, active, go, alertCount = 0 }: { role: Role; active: S
     security: [
       { screen: "home", label: "Overview", icon: <Shield size={20} /> },
       { screen: "scan", label: "Scan", icon: <ScanFace size={20} /> },
-      { screen: "alerts", label: "Alerts", icon: <Bell size={20} /> },
     ],
     warden: [
       { screen: "home", label: "Overview", icon: <Shield size={20} /> },
@@ -568,6 +571,7 @@ function Page({
   session,
   onLogout,
   alertCount = 0,
+  pendingEntriesCount = 0,
   notifications = [],
 }: {
   children: ReactNode;
@@ -579,6 +583,7 @@ function Page({
   session?: StoredSession | null;
   onLogout?: () => void;
   alertCount?: number;
+  pendingEntriesCount?: number;
   notifications?: WebAlertNotification[];
 }) {
   if (webLayout && isWebPortalRole(role)) {
@@ -590,6 +595,7 @@ function Page({
         session={session}
         onLogout={onLogout}
         alertCount={alertCount}
+        pendingEntriesCount={pendingEntriesCount}
         notifications={notifications}
       >
         {children}
@@ -1908,6 +1914,7 @@ function MisbehaveForwardedView({
   const { tr } = useLanguage();
   const isCso = role === "cso";
   const isSupervisor = role === "supervisor";
+  const isMisbehave = isMisbehaveReport(report);
   const actionSummary = report.cso_comments || report.supervisor_comments || report.security_comments;
   return (
     <div className="success-page">
@@ -1925,41 +1932,46 @@ function MisbehaveForwardedView({
         {isCso
           ? tr("ACTION RECORDED", "நடவடிக்கை பதிவு செய்யப்பட்டது")
           : isSupervisor
-          ? tr("CSO & MANAGER NOTIFIED", "CSO & மேலாளருக்குத் தெரிவிக்கப்பட்டது")
-          : tr("CSO, MANAGER & SUPERVISOR NOTIFIED", "CSO, மேலாளர் & மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}
+          ? tr("FORWARDED TO CSO", "CSO-வுக்கு அனுப்பப்பட்டது")
+          : tr("SUPERVISOR & CSO NOTIFIED", "மேற்பார்வையாளர் & CSO-க்குத் தெரிவிக்கப்பட்டது")}
       </Status>
       <h1>
         {isCso
-          ? tr("Misbehaviour action recorded", "தவறான நடத்தை நடவடிக்கை பதிவு செய்யப்பட்டது")
-          : tr("Misbehaviour report forwarded", "தவறான நடத்தை புகார் அனுப்பப்பட்டது")}
+          ? isMisbehave
+            ? tr("Misbehaviour action recorded", "தவறான நடத்தை நடவடிக்கை பதிவு செய்யப்பட்டது")
+            : tr("Unauthorised action recorded", "அனுமதியற்ற நடவடிக்கை பதிவு செய்யப்பட்டது")
+          : isMisbehave
+          ? tr("Misbehaviour report forwarded", "தவறான நடத்தை புகார் அனுப்பப்பட்டது")
+          : tr("Unauthorised case forwarded", "அனுமதியற்ற வழக்கு அனுப்பப்பட்டது")}
       </h1>
       <p>
         {isCso
           ? tr(
-              "The misbehaviour action has been recorded and saved to the system records.",
-              "தவறான நடத்தை நடவடிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.",
+              "The final action has been recorded and saved to the system records.",
+              "இறுதி நடவடிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.",
             )
           : isSupervisor
           ? tr(
-              "The misbehaviour report has been recorded and forwarded to the CSO and Manager.",
-              "தவறான நடத்தை புகார் CSO மற்றும் மேலாளருக்கு அனுப்பப்பட்டது.",
+              "Your investigation details have been attached and forwarded to the CSO for final action.",
+              "உங்கள் விசாரணை விவரங்கள் இணைக்கப்பட்டு இறுதி நடவடிக்கைக்காக CSO-வுக்கு அனுப்பப்பட்டது.",
             )
           : tr(
-              "The misbehaviour report has been forwarded to the CSO, Manager, and Campus Supervisor.",
-              "தவறான நடத்தை புகார் CSO, மேலாளர் மற்றும் வளாக மேற்பார்வையாளர் ஆகியோருக்கு அனுப்பப்பட்டது.",
+              "The case notification has been forwarded to both Supervisor and CSO.",
+              "வழக்கு அறிவிப்பு மேற்பார்வையாளர் மற்றும் CSO ஆகிய இருவருக்கும் அனுப்பப்பட்டது.",
             )}
       </p>
       <section className="success-receipt">
-        <div><span>{tr("Report ID", "புகார் எண்")}</span><strong>{report.report_id}</strong></div>
+        <div><span>{tr("Case ID", "வழக்கு எண்")}</span><strong>{report.report_id}</strong></div>
+        <div><span>{tr("Case Type", "வழக்கு வகை")}</span><strong>{isMisbehave ? tr("Misbehaviour", "தவறான நடத்தை") : tr("Unauthorised", "அனுமதியற்றது")}</strong></div>
         <div><span>{tr("Person", "நபர்")}</span><strong>{report.person_name}</strong></div>
         {report.register_number ? (
           <div><span>{tr("Register Number", "பதிவு எண்")}</span><strong>{report.register_number}</strong></div>
         ) : report.mobile_number ? (
           <div><span>{tr("Mobile Number", "கைபேசி எண்")}</span><strong>{report.mobile_number}</strong></div>
         ) : null}
-        {actionSummary && (
+        {actionSummary && role !== "security" && (
           <div>
-            <span>{isCso ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை") : tr("Remarks", "குறிப்பு")}</span>
+            <span>{isCso ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை") : tr("Investigation Findings", "விசாரணை முடிவுகள்")}</span>
             <strong>{actionSummary}</strong>
           </div>
         )}
@@ -1969,12 +1981,12 @@ function MisbehaveForwardedView({
             {isCso
               ? report.status || "ACTION TAKEN"
               : isSupervisor
-              ? tr("CSO & Manager", "CSO & மேலாளர்")
-              : tr("CSO, Manager & Supervisor", "CSO, மேலாளர் & மேற்பார்வையாளர்")}
+              ? tr("CSO", "CSO")
+              : tr("Supervisor & CSO", "மேற்பார்வையாளர் & CSO")}
           </strong>
         </div>
       </section>
-      {report.voice_note && (
+      {report.voice_note && role !== "security" && (
         <div className="misbehave-receipt-audio">
           <span>{tr("Shared Voice Note", "பகிரப்பட்ட குரல் குறிப்பு")}</span>
           <audio controls preload="metadata" src={report.voice_note} className="voice-note-audio-player" />
@@ -2214,12 +2226,37 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
               type="button"
               className="btn btn-report-red"
               disabled={isRestricting || Boolean(restrictResult)}
-              onClick={() => {
+              onClick={async () => {
                 if (isRestricting || restrictResult) return;
+                setIsRestricting(true);
                 setRestrictError("");
                 setRestrictAuthExpired(false);
-                setMisbehaveLocation(location);
-                setConfirmMisbehaveOpen(true);
+                try {
+                  const created = await submitSecurityReport({
+                    classification: "AUTHORISED",
+                    case_type: "MISBEHAVE",
+                    register_number: staff ? staffMember.employeeId : activeStudent.registerNumber,
+                    location_block: location,
+                    comments: "",
+                    scan_photo: capturedPhoto || student.photo || undefined,
+                    notify_cso: true,
+                    client_submission_id: restrictSubmissionId,
+                  });
+                  setRestrictResult(created);
+                } catch (err: any) {
+                  const isAuthErr = err?.status === 401;
+                  setRestrictAuthExpired(isAuthErr);
+                  setRestrictError(
+                    isAuthErr
+                      ? tr(
+                          "Your session expired or was signed out on this device. Please sign in again to submit this report.",
+                          "உங்கள் அமர்வு காலாவதியானது அல்லது வெளியேற்றப்பட்டது. புகாரைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
+                        )
+                      : err?.message || tr("Failed to submit misbehaviour case.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."),
+                  );
+                } finally {
+                  setIsRestricting(false);
+                }
               }}
             >
               <ShieldAlert size={17} />
@@ -2227,7 +2264,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
                 ? tr("Submitting...", "பதியப்படுகிறது...")
                 : restrictResult
                 ? tr("Reported", "பதியப்பட்டது")
-                : tr("Misbehave", "தவறான நடத்தை")}
+                : tr("Misbehaviour", "தவறான நடத்தை")}
             </button>
             <Button
               variant="secondary"
@@ -2237,71 +2274,6 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
               {tr("Back to Scan", "மீண்டும் ஸ்கேன் செய்ய")}
             </Button>
           </div>
-          <SecurityActionConfirmDialog
-            open={confirmMisbehaveOpen}
-            title={tr("Confirm Misbehave Report", "தவறான நடத்தை புகாரை உறுதி செய்")}
-            message={tr(
-              "Report this authorised person for Misbehaviour and notify CSO, Manager, and Campus Supervisor.",
-              "இந்த நபரின் தவறான நடத்தையைப் பதிவு செய்து CSO, மேலாளர் மற்றும் வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கவும்.",
-            )}
-            summaryTitle=""
-            summaryDetail=""
-            confirmLabel={tr("Confirm", "உறுதி செய்")}
-            busy={isRestricting}
-            errorText={restrictError}
-            onReauthenticate={restrictAuthExpired ? onSessionExpired : undefined}
-            locationOptions={defaultCampusLocations}
-            locationValue={misbehaveLocation}
-            onChangeLocation={setMisbehaveLocation}
-            showVoiceComment
-            commentValue={misbehaveComment}
-            onChangeComment={setMisbehaveComment}
-            showVoiceNote
-            voiceNote={misbehaveVoiceNote}
-            onChangeVoiceNote={setMisbehaveVoiceNote}
-            showProofPhoto
-            proofPhoto={misbehaveProofPhoto}
-            onChangeProofPhoto={setMisbehaveProofPhoto}
-            onCancel={() => {
-              setRestrictError("");
-              setRestrictAuthExpired(false);
-              setConfirmMisbehaveOpen(false);
-            }}
-            onConfirm={async () => {
-              if (isRestricting || restrictResult) return;
-              setIsRestricting(true);
-              setRestrictError("");
-              setRestrictAuthExpired(false);
-              try {
-                const created = await submitSecurityReport({
-                  classification: "AUTHORISED",
-                  register_number: staff ? staffMember.employeeId : activeStudent.registerNumber,
-                  location_block: misbehaveLocation || location,
-                  comments: misbehaveComment.trim(),
-                  proof_photo: misbehaveProofPhoto || undefined,
-                  scan_photo: capturedPhoto || student.photo || undefined,
-                  voice_note: misbehaveVoiceNote || undefined,
-                  notify_cso: true,
-                  client_submission_id: restrictSubmissionId,
-                });
-                setConfirmMisbehaveOpen(false);
-                setRestrictResult(created);
-              } catch (err: any) {
-                const isAuthErr = err?.status === 401;
-                setRestrictAuthExpired(isAuthErr);
-                setRestrictError(
-                  isAuthErr
-                    ? tr(
-                        "Your session expired or was signed out on this device. Please sign in again to submit this report.",
-                        "உங்கள் அமர்வு காலாவதியானது அல்லது வெளியேற்றப்பட்டது. புகாரைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
-                      )
-                    : err?.message || tr("Failed to submit misbehave report.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."),
-                );
-              } finally {
-                setIsRestricting(false);
-              }
-            }}
-          />
           {restrictError && (
             <div className="report-error-banner" style={{ marginTop: 10 }}>
               <AlertTriangle size={15} />
@@ -2359,6 +2331,7 @@ function UnrecognizedResult({
   capturedPhoto,
   biometricScores,
   lowMatchCandidate,
+  lastScanLogId,
   onRecordEvent,
   onAddAuditLog,
   onSessionExpired,
@@ -2369,6 +2342,7 @@ function UnrecognizedResult({
   capturedPhoto: string | null;
   biometricScores: Record<string, number> | null;
   lowMatchCandidate?: LowMatchScanCandidate | null;
+  lastScanLogId?: string | null;
   onRecordEvent?: (
     photo: string | null,
     notes?: string,
@@ -2389,24 +2363,15 @@ function UnrecognizedResult({
   const [failedRegisterNo, setFailedRegisterNo] = useState("");
   const [recordedSuccess, setRecordedSuccess] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
-  const [restrictName, setRestrictName] = useState("");
-  const [restrictMobile, setRestrictMobile] = useState("");
-  const [unauthComment, setUnauthComment] = useState("");
-  const [unauthVoiceNote, setUnauthVoiceNote] = useState<string | null>(null);
-  const [unauthProofPhoto, setUnauthProofPhoto] = useState<string | null>(null);
-  const [restrictError, setRestrictError] = useState("");
-  const [pendingConfirmUnauthorized, setPendingConfirmUnauthorized] = useState(false);
-  const [confirmMisbehaveOpen, setConfirmMisbehaveOpen] = useState(false);
-  const [misbehaveLocation, setMisbehaveLocation] = useState(role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Main Gate");
-  const [misbehaveComment, setMisbehaveComment] = useState("");
-  const [misbehaveVoiceNote, setMisbehaveVoiceNote] = useState<string | null>(null);
-  const [misbehaveProofPhoto, setMisbehaveProofPhoto] = useState<string | null>(null);
+  const [misbehaveLocation] = useState(role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Main Gate");
   const [isSubmittingMisbehave, setIsSubmittingMisbehave] = useState(false);
   const [misbehaveError, setMisbehaveError] = useState("");
   const [misbehaveAuthExpired, setMisbehaveAuthExpired] = useState(false);
   const [misbehaveResult, setMisbehaveResult] = useState<SecurityReport | null>(null);
+  const [unauthSubmissionId] = useState(generateClientSubmissionId);
   const [misbehaveSubmissionId] = useState(generateClientSubmissionId);
   const [actionReportOpen, setActionReportOpen] = useState(false);
+  const [actionCaseType, setActionCaseType] = useState<ReportCaseType>("UNAUTHORISED");
 
   const maxSimilarityScore = biometricScores
     ? Object.values(biometricScores).reduce((max, val) => {
@@ -2442,27 +2407,60 @@ function UnrecognizedResult({
     }
   };
 
-  const handleMarkUnauthorized = () => {
-    if (role === "security" || role === "warden") {
-      setIsRecording(true);
-      const loc = role === "warden" ? "Bharathi Hostel" : "Main Gate";
-      const user = role === "warden" ? "Warden" : "Security Officer";
-      const defaultNotes =
-        unauthComment.trim() ||
-        (failedRegisterNo
-          ? `Face match ${bestSimilarityPct}% (< 75%). Entered Register No "${failedRegisterNo}" did not match database. Marked Unauthorized by ${user} at ${loc}.`
-          : `Face match ${bestSimilarityPct}% (< 75%). Identity could not be verified by ${user} at ${loc}.`);
+  const submitSecurityCase = async (targetCaseType: ReportCaseType) => {
+    if (isSubmittingMisbehave || isRecording) return;
+    setIsSubmittingMisbehave(true);
+    setMisbehaveError("");
+    setMisbehaveAuthExpired(false);
+    try {
+      const hasMatchedReg = targetCaseType === "MISBEHAVE" && Boolean(lowMatchCandidate?.registerNumber);
+      const created = await submitSecurityReport({
+        classification: hasMatchedReg ? "AUTHORISED" : "UNAUTHORISED",
+        case_type: targetCaseType,
+        person_name: "External Visitor",
+        mobile_number: "Not provided",
+        register_number: hasMatchedReg ? lowMatchCandidate?.registerNumber : (failedRegisterNo || undefined),
+        location_block: misbehaveLocation || "Main Gate",
+        comments: "",
+        scan_photo: capturedPhoto || undefined,
+        notify_cso: true,
+        client_submission_id: targetCaseType === "MISBEHAVE" ? misbehaveSubmissionId : unauthSubmissionId,
+        access_log_id: lastScanLogId || undefined,
+      });
+      setMisbehaveResult(created);
+    } catch (err: any) {
+      const isAuthErr = err?.status === 401;
+      setMisbehaveAuthExpired(isAuthErr);
+      setMisbehaveError(
+        isAuthErr
+          ? tr(
+              "Your session expired or was signed out on this device. Please sign in again to submit this case.",
+              "உங்கள் அமர்வு காலாவதியானது. வழக்கைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
+            )
+          : err?.message || tr("Failed to submit case.", "வழக்குப் பதிவு தோல்வியடைந்தது."),
+      );
+    } finally {
+      setIsSubmittingMisbehave(false);
+    }
+  };
 
+  const handleMarkUnauthorized = () => {
+    if (role === "security") {
+      void submitSecurityCase("UNAUTHORISED");
+      return;
+    }
+    if (role === "supervisor" || role === "cso") {
+      setActionCaseType("UNAUTHORISED");
+      setActionReportOpen(true);
+      return;
+    }
+    if (role === "warden") {
+      setIsRecording(true);
+      const defaultNotes = failedRegisterNo
+        ? `Face match ${bestSimilarityPct}% (< 75%). Entered Register No "${failedRegisterNo}" did not match database. Marked Unauthorized by Warden at Bharathi Hostel.`
+        : `Face match ${bestSimilarityPct}% (< 75%). Identity could not be verified by Warden at Bharathi Hostel.`;
       if (onRecordEvent) {
-        onRecordEvent(
-          capturedPhoto,
-          defaultNotes,
-          restrictMobile.trim() || undefined,
-          restrictName.trim() || "External Visitor",
-          undefined,
-          unauthVoiceNote || undefined,
-          unauthProofPhoto || undefined,
-        );
+        onRecordEvent(capturedPhoto, defaultNotes, undefined, "External Visitor");
       }
       setIsRecording(false);
       setRecordedSuccess(true);
@@ -2484,16 +2482,10 @@ function UnrecognizedResult({
         <Status tone="amber">{tr("CSO & SUPERVISOR NOTIFIED", "CSO & மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}</Status>
         <h1>{tr("Unauthorized Event Recorded", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது")}</h1>
         <p>{tr("Chief Security Officer (CSO) and Campus Supervisor have been notified.", "தலைமைப் பாதுகாப்பு அதிகாரி (CSO) மற்றும் வளாக மேற்பார்வையாளருக்கு தகவல் அனுப்பப்பட்டது.")}</p>
-        {unauthVoiceNote && (
-          <div className="misbehave-receipt-audio">
-            <span>{tr("Shared Voice Note", "பகிரப்பட்ட குரல் குறிப்பு")}</span>
-            <audio controls preload="metadata" src={unauthVoiceNote} className="voice-note-audio-player" />
-          </div>
-        )}
-        <Button onClick={() => { setRecordedSuccess(false); go("scan"); }}>
+        <Button onClick={() => go("scan")}>
           {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
         </Button>
-        <Button variant="secondary" onClick={() => { setRecordedSuccess(false); go("home"); }}>
+        <Button variant="secondary" onClick={() => go("home")}>
           {tr("Return home", "முகப்புக்குத் திரும்பு")}
         </Button>
       </div>
@@ -2549,7 +2541,7 @@ function UnrecognizedResult({
         </form>
       )}
 
-      {!showRegisterVerification && (
+      {(!showRegisterVerification || notVerified) && (
         <div style={{ marginBottom: 14 }}>
           <Button variant="secondary" onClick={() => go("scan")} icon={<ScanFace size={17} />}>
             {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
@@ -2557,197 +2549,37 @@ function UnrecognizedResult({
         </div>
       )}
 
-      {notVerified && (
-        <section className="unverified-card" role="alert">
-          <div><ShieldAlert size={21} /></div>
-          <div style={{ flex: 1 }}>
-            <span>{tr("UNAUTHORISED · DO NOT ALLOW ENTRY", "அனுமதியற்றவர் · நுழைவை அனுமதிக்க வேண்டாம்")}</span>
-            <strong>{tr("Register No does not match — Marked as Unauthorised", "பதிவு எண் பொருந்தவில்லை — அனுமதியற்றவராகக் குறிக்கப்பட்டது")}</strong>
-            <p>
-              {tr(
-                `Register No "${failedRegisterNo}" did not match any active record in the database. Entry is not allowed.`,
-                `"${failedRegisterNo}" என்ற பதிவு எண் தரவுத்தளத்தில் உள்ள எந்தச் செயலில் உள்ள பதிவுடனும் பொருந்தவில்லை. நுழைவு அனுமதிக்கப்படாது.`,
-              )}
-            </p>
-            <div className="unverified-actions-row">
-              {(role === "security" || role === "cso" || role === "supervisor") && (
-                <button
-                  type="button"
-                  className="btn btn-report-red"
-                  onClick={() => {
-                    if (role === "cso" || role === "supervisor") {
-                      setActionReportOpen(true);
-                    } else {
-                      setMisbehaveError("");
-                      setMisbehaveAuthExpired(false);
-                      setConfirmMisbehaveOpen(true);
-                    }
-                  }}
-                >
-                  <ShieldAlert size={16} />
-                  {tr("Report Misbehave", "தவறான நடத்தை புகார்")}
-                </button>
-              )}
-              <Button variant="secondary" onClick={() => go("scan")} icon={<ScanFace size={16} />}>
-                {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
-              </Button>
-            </div>
-          </div>
-        </section>
-      )}
-
       <div className="unauthorized-action">
-        <p>{tr("Unable to verify identity? Mark as Unauthorised (do not allow entry).", "அடையாளத்தைச் சரிபார்க்க முடியவில்லையா? அனுமதியற்றவர் எனக் குறிக்கவும் (நுழைவை அனுமதிக்க வேண்டாம்).")}</p>
+        <p>
+          {tr("Unable to verify identity? Mark as Unauthorised (do not allow entry).", "அடையாளத்தைச் சரிபார்க்க முடியவில்லையா? அனுமதியற்றவர் எனக் குறிக்கவும் (நுழைவை அனுமதிக்க வேண்டாம்).")}
+        </p>
         {role === "security" ? (
           <>
-            <div className="report-fields-stack" style={{ textAlign: "left", marginBottom: 4 }}>
-              <label className="field">
-                <span>{tr("Person Name", "நபரின் பெயர்")}</span>
-                <VoiceCommentField
-                  fieldId="unrecognized-person-name"
-                  as="input"
-                  value={restrictName}
-                  onChangeValue={val => {
-                    setRestrictName(val);
-                    if (restrictError) setRestrictError("");
-                  }}
-                  placeholder={tr("Enter person name", "நபரின் பெயரை உள்ளிடவும்")}
-                />
-              </label>
-              <label className="field">
-                <span>{tr("Mobile Number", "கைபேசி எண்")}</span>
-                <VoiceCommentField
-                  fieldId="unrecognized-restrict-mobile"
-                  as="input"
-                  inputType="tel"
-                  value={restrictMobile}
-                  onChangeValue={val => {
-                    setRestrictMobile(val);
-                    if (restrictError) setRestrictError("");
-                  }}
-                  placeholder={tr("e.g. +91 98765 43210", "எ.கா. +91 98765 43210")}
-                />
-              </label>
-              <label className="field">
-                <span>{tr("Voice / Text Comment", "குரல் / உரை கருத்து")}</span>
-                <VoiceCommentField
-                  fieldId="unrecognized-voice-comment"
-                  value={unauthComment}
-                  onChangeValue={setUnauthComment}
-                  rows={2}
-                  placeholder={tr("Speak or type security observation (English or தமிழ்)...", "பாதுகாப்புக் கருத்தைப் பேசவும் அல்லது தட்டச்சு செய்யவும்...")}
-                />
-              </label>
-              <VoiceNoteRecorder
-                value={unauthVoiceNote}
-                onChangeValue={setUnauthVoiceNote}
-                disabled={isRecording}
-              />
-              <ProofPhotoPicker photo={unauthProofPhoto} onChangePhoto={setUnauthProofPhoto} />
-            </div>
-            {restrictError && (
-              <div className="report-error-banner" style={{ textAlign: "left" }}>
+            {misbehaveError && (
+              <div className="report-error-banner" style={{ textAlign: "left", marginBottom: 10 }}>
                 <AlertTriangle size={15} />
-                <span>{restrictError}</span>
+                <div style={{ flex: 1 }}>
+                  <span>{misbehaveError}</span>
+                  {misbehaveAuthExpired && onSessionExpired && (
+                    <div style={{ marginTop: 6 }}>
+                      <button type="button" className="voice-note-mini-btn danger" onClick={onSessionExpired}>
+                        {tr("Sign in again", "மீண்டும் உள்நுழையவும்")}
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
             <div className="security-decision-actions">
               <Button
                 variant="danger"
-                onClick={() => setPendingConfirmUnauthorized(true)}
-                disabled={isRecording}
+                onClick={handleMarkUnauthorized}
+                disabled={isRecording || isSubmittingMisbehave}
                 icon={<ShieldAlert size={17} />}
               >
-                {isRecording ? tr("Recording...", "பதிவு செய்யப்படுகிறது...") : tr("Unauthorized", "அனுமதியற்றவர்")}
+                {isSubmittingMisbehave ? tr("Submitting...", "பதியப்படுகிறது...") : tr("Unauthorized", "அனுமதியற்றவர்")}
               </Button>
             </div>
-            <SecurityActionConfirmDialog
-              open={pendingConfirmUnauthorized}
-              title={tr("Confirm Unauthorized", "அனுமதியற்றவர் என்பதை உறுதி செய்")}
-              message={tr(
-                "Are you sure you want to mark this person as Unauthorized and notify the CSO?",
-                "இந்த நபரை அனுமதியற்றவர் எனப் பதிவு செய்து CSO-க்குத் தெரிவிக்க விரும்புகிறீர்களா?",
-              )}
-              summaryTitle={restrictName.trim() || tr("External Visitor", "வெளி பார்வையாளர்")}
-              summaryDetail={`${restrictMobile.trim() || tr("No phone provided", "கைபேசி எண் இல்லை")} · Main Gate`}
-              confirmLabel={tr("Confirm", "உறுதி செய்")}
-              busy={isRecording}
-              onCancel={() => setPendingConfirmUnauthorized(false)}
-              onConfirm={() => {
-                setPendingConfirmUnauthorized(false);
-                handleMarkUnauthorized();
-              }}
-            />
-            <SecurityActionConfirmDialog
-              open={confirmMisbehaveOpen}
-              title={tr("Confirm Misbehave Report", "தவறான நடத்தை புகாரை உறுதி செய்")}
-              message={tr(
-                "Report this unverified person as Unauthorised / Misbehave and notify CSO, Manager, and Campus Supervisor.",
-                "சரிபார்க்கப்படாத இந்த நபரை தவறான நடத்தை எனப் பதிவு செய்து CSO, மேலாளர் மற்றும் வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கவும்.",
-              )}
-              summaryTitle={restrictName.trim() || tr("External Visitor", "வெளி பார்வையாளர்")}
-              summaryDetail={failedRegisterNo ? `${tr("Entered Register No", "உள்ளிடப்பட்ட பதிவு எண்")}: ${failedRegisterNo}` : tr("Verification Required", "சரிபார்ப்பு தேவை")}
-              confirmLabel={tr("Confirm", "உறுதி செய்")}
-              busy={isSubmittingMisbehave}
-              errorText={misbehaveError}
-              onReauthenticate={misbehaveAuthExpired ? onSessionExpired : undefined}
-              locationOptions={defaultCampusLocations}
-              locationValue={misbehaveLocation}
-              onChangeLocation={setMisbehaveLocation}
-              showVoiceComment
-              commentValue={misbehaveComment}
-              onChangeComment={setMisbehaveComment}
-              showVoiceNote
-              voiceNote={misbehaveVoiceNote}
-              onChangeVoiceNote={setMisbehaveVoiceNote}
-              showProofPhoto
-              proofPhoto={misbehaveProofPhoto}
-              onChangeProofPhoto={setMisbehaveProofPhoto}
-              onCancel={() => {
-                setMisbehaveError("");
-                setMisbehaveAuthExpired(false);
-                setConfirmMisbehaveOpen(false);
-              }}
-              onConfirm={async () => {
-                if (isSubmittingMisbehave) return;
-                setIsSubmittingMisbehave(true);
-                setMisbehaveError("");
-                setMisbehaveAuthExpired(false);
-                try {
-                  const defaultObs = failedRegisterNo
-                    ? `Face match ${bestSimilarityPct}% (< 75%). Register No "${failedRegisterNo}" did not match database.`
-                    : `Face match ${bestSimilarityPct}% (< 75%). Verification failed.`;
-                  const created = await submitSecurityReport({
-                    classification: "UNAUTHORISED",
-                    person_name: restrictName.trim() || "External Visitor",
-                    mobile_number: restrictMobile.trim() || undefined,
-                    register_number: failedRegisterNo || undefined,
-                    location_block: misbehaveLocation || "Main Gate",
-                    comments: misbehaveComment.trim() || defaultObs,
-                    proof_photo: misbehaveProofPhoto || undefined,
-                    scan_photo: capturedPhoto || undefined,
-                    voice_note: misbehaveVoiceNote || undefined,
-                    notify_cso: true,
-                    client_submission_id: misbehaveSubmissionId,
-                  });
-                  setConfirmMisbehaveOpen(false);
-                  setMisbehaveResult(created);
-                } catch (err: any) {
-                  const isAuthErr = err?.status === 401;
-                  setMisbehaveAuthExpired(isAuthErr);
-                  setMisbehaveError(
-                    isAuthErr
-                      ? tr(
-                          "Your session expired or was signed out on this device. Please sign in again to submit this report.",
-                          "உங்கள் அமர்வு காலாவதியானது. புகாரைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
-                        )
-                      : err?.message || tr("Failed to submit misbehave report.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."),
-                  );
-                } finally {
-                  setIsSubmittingMisbehave(false);
-                }
-              }}
-            />
           </>
         ) : (role === "cso" || role === "supervisor") ? (
           <>
@@ -2758,11 +2590,7 @@ function UnrecognizedResult({
                 disabled={isRecording}
                 icon={<ShieldAlert size={17} />}
               >
-                {isRecording
-                  ? tr("Recording...", "பதிவு செய்யப்படுகிறது...")
-                  : role === "supervisor"
-                  ? tr("Unauthorized", "அனுமதியற்றவர்")
-                  : tr("Unauthorise", "அனுமதியற்றவர் எனக் குறி")}
+                {tr("Unauthorized", "அனுமதியற்றவர்")}
               </Button>
             </div>
             <ActionReportModal
@@ -2770,9 +2598,10 @@ function UnrecognizedResult({
               onClose={() => setActionReportOpen(false)}
               role={role}
               initialClassification="UNAUTHORISED"
-              initialPersonName={restrictName.trim() || "External Visitor"}
+              caseType="UNAUTHORISED"
+              initialPersonName="External Visitor"
               initialRegisterNumber={failedRegisterNo || ""}
-              initialMobileNumber={restrictMobile.trim()}
+              initialMobileNumber=""
               defaultLocation={misbehaveLocation}
               capturedPhoto={capturedPhoto}
               onSubmitted={(created) => {
@@ -4963,7 +4792,7 @@ function SecurityWorklogTable({
 }: {
   rows: WorklogEntry[];
   scans: LogRecord[];
-  onSelectOfficer: (name: string) => void;
+  onSelectOfficer?: (name: string) => void;
   showMisbehaviors?: boolean;
   hideAuthorized?: boolean;
   scanSummaryByName?: Record<string, { authorized: number; unauthorized: number; misbehaviors: number; scans: number }>;
@@ -5002,9 +4831,13 @@ function SecurityWorklogTable({
               <tr key={`${item.name}${item.day}${index}`}>
                 <td>{index + 1}</td>
                 <td>
-                  <button className="worklog-name-button" onClick={() => onSelectOfficer(item.name)}>
-                    {item.name}
-                  </button>
+                  {onSelectOfficer ? (
+                    <button className="worklog-name-button" onClick={() => onSelectOfficer(item.name)}>
+                      {item.name}
+                    </button>
+                  ) : (
+                    <strong>{item.name}</strong>
+                  )}
                 </td>
                 <td>
                   <span className={`designation-badge designation-${item.designation.toLowerCase().replace(" ", "-")}`}>
@@ -5195,9 +5028,9 @@ function SupervisorHome({
     fetchReports()
       .then(data => {
         if (Array.isArray(data) && isMounted) {
-          const openReports = data.filter(r => r.status !== "ACTION TAKEN" && r.status !== "REVOKED");
-          setMisbehaviourCount(openReports.filter(r => r.classification === "AUTHORISED").length);
-          setUnauthorisedReportCount(openReports.filter(r => r.classification === "UNAUTHORISED").length);
+          const openReports = data.filter(r => !isClosedReportStatus(r.status));
+          setMisbehaviourCount(openReports.filter(isMisbehaveReport).length);
+          setUnauthorisedReportCount(openReports.filter(r => !isMisbehaveReport(r)).length);
         }
       })
       .catch(() => {});
@@ -6021,26 +5854,59 @@ function CreateGuard({
     try {
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: "array" });
-      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      if (isCsoScope) {
-        const headerMatrix = XLSX.utils.sheet_to_json<unknown[]>(firstSheet, { header: 1, defval: "" });
-        const actualHeaders = Array.isArray(headerMatrix[0])
-          ? headerMatrix[0].map(h => String(h ?? "").trim())
-          : [];
-        const expectedHeaders = [...CSO_BULK_TEMPLATE_HEADERS];
-        const headersMatch =
-          actualHeaders.length === expectedHeaders.length &&
-          expectedHeaders.every((h, idx) => actualHeaders[idx] === h);
-        if (!headersMatch) {
-          setBulkError(
-            `Invalid template headings. Expected exact order: ${expectedHeaders.join(", ")}`,
-          );
-          setBulkSecRows([]);
-          setBulkSupRows([]);
-          return;
-        }
+      const firstSheetName = workbook.SheetNames[0];
+      const firstSheet = firstSheetName ? workbook.Sheets[firstSheetName] : undefined;
+      if (!firstSheet) {
+        setBulkError(tr("The uploaded spreadsheet is empty.", "பதிவேற்றப்பட்ட அட்டவணையில் தரவு இல்லை."));
+        setBulkSecRows([]);
+        setBulkSupRows([]);
+        return;
       }
-      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, { defval: "" });
+
+      const headerMatrix = XLSX.utils.sheet_to_json<unknown[]>(firstSheet, { header: 1, defval: "" });
+      const headerRowIdx = headerMatrix.findIndex(
+        r => Array.isArray(r) && r.some(cell => String(cell ?? "").trim() !== ""),
+      );
+      if (headerRowIdx < 0) {
+        setBulkError(tr("The uploaded spreadsheet is empty.", "பதிவேற்றப்பட்ட அட்டவணையில் தரவு இல்லை."));
+        setBulkSecRows([]);
+        setBulkSupRows([]);
+        return;
+      }
+
+      const actualHeaders = (headerMatrix[headerRowIdx] || []).map(h => String(h ?? "").trim());
+      const normalizedHeaders = new Set(actualHeaders.map(normalizeSheetKey).filter(Boolean));
+      const nameAliases = isSupervisor
+        ? ["fullname", "name", "supervisorname"]
+        : ["fullname", "name", "securityname", "guardname"];
+      const idAliases = isSupervisor
+        ? ["idno", "supervisorid", "supervisorcode", "employeeid", "empid", "id", "code"]
+        : ["idno", "securityid", "guardcode", "guardid", "employeeid", "empid", "id", "code"];
+
+      if (
+        !nameAliases.some(alias => normalizedHeaders.has(alias)) ||
+        !idAliases.some(alias => normalizedHeaders.has(alias))
+      ) {
+        setBulkError(
+          isCsoScope
+            ? `Invalid template headings. Ensure columns include Name and ID/No (template: ${CSO_BULK_TEMPLATE_HEADERS.join(", ")}).`
+            : tr(
+                "Invalid spreadsheet headings. Ensure Name and ID columns are present.",
+                "தவறான அட்டவணை தலைப்புகள். பெயர் மற்றும் அடையாள எண் நெடுவரிசைகள் உள்ளதா எனச் சரிபார்க்கவும்.",
+              ),
+        );
+        setBulkSecRows([]);
+        setBulkSupRows([]);
+        return;
+      }
+
+      const rawRowsAll = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, {
+        defval: "",
+        range: headerRowIdx,
+      });
+      const rawRows = rawRowsAll.filter(row =>
+        Object.values(row).some(v => String(v ?? "").trim() !== ""),
+      );
       if (!rawRows || rawRows.length === 0) {
         setBulkError(tr("The uploaded spreadsheet is empty.", "பதிவேற்றப்பட்ட அட்டவணையில் தரவு இல்லை."));
         setBulkSecRows([]);
@@ -6077,7 +5943,7 @@ function CreateGuard({
           if (supervisorCode) seenCodes.add(codeLower);
 
           return {
-            rowNum: idx + 2,
+            rowNum: headerRowIdx + idx + 2,
             supervisor_code: supervisorCode,
             name,
             phone: phone || "9876543210",
@@ -6132,7 +5998,7 @@ function CreateGuard({
           if (guardCode) seenCodes.add(codeLower);
 
           return {
-            rowNum: idx + 2,
+            rowNum: headerRowIdx + idx + 2,
             guard_code: guardCode,
             name,
             phone: phone || "9876543210",
@@ -6151,6 +6017,8 @@ function CreateGuard({
       }
     } catch {
       setBulkError(tr("Could not read spreadsheet. Upload a valid .xlsx, .xls, or .csv file matching the template.", "அட்டவணையைப் படிக்க முடியவில்லை. சரியான .xlsx, .xls, அல்லது .csv கோப்பைப் பதிவேற்றவும்."));
+    } finally {
+      e.target.value = "";
     }
   };
 
@@ -6233,6 +6101,8 @@ function CreateGuard({
             (skippedCodes.length > 0 ? ` (${skippedCodes.length} skipped: ${skippedCodes.join(", ")})` : "."),
         );
         setBulkSupRows([]);
+        setBulkFileName("");
+        if (bulkInputRef.current) bulkInputRef.current.value = "";
       } else {
         const validRows = bulkSecRows.filter(r => !r.error);
         if (validRows.length === 0) {
@@ -6303,6 +6173,8 @@ function CreateGuard({
             (skippedCodes.length > 0 ? ` (${skippedCodes.length} skipped: ${skippedCodes.join(", ")})` : "."),
         );
         setBulkSecRows([]);
+        setBulkFileName("");
+        if (bulkInputRef.current) bulkInputRef.current.value = "";
       }
     } catch {
       setBulkError(tr("Failed to complete bulk import.", "மொத்த இறக்குமதியை முடிக்க முடியவில்லை."));
@@ -7597,21 +7469,28 @@ function buildUnifiedIncidentRows(
   unauthorizedEntries: LogRecord[],
   reviews: Record<string, ReviewRecord>,
 ): UnifiedIncidentRow[] {
+  const linkedAccessLogIds = new Set(
+    reports
+      .map(r => String(r.authorisation_details?.access_log_id || "").trim())
+      .filter(Boolean),
+  );
   const reportItems: UnifiedIncidentRow[] = reports.map(report => {
     const { dateTime } = backendTimestampToLocal(report.created_at);
-    const isUnauth = report.classification === "UNAUTHORISED";
+    const isMisbehave = isMisbehaveReport(report);
+    const isUnauth = !isMisbehave;
     const detailsText =
       report.cso_comments?.trim() ||
       report.supervisor_comments?.trim() ||
       report.security_comments?.trim() ||
       report.maintenance_comments?.trim() ||
       (isUnauth ? "Unauthorised incident reported" : "Misbehave alert sent to Supervisor");
+    const upperStatus = String(report.status || "").toUpperCase();
     const tone: "green" | "amber" | "red" | "blue" =
-      report.status === "ACTION TAKEN"
+      upperStatus === "ACTION TAKEN" || upperStatus === "CLOSED"
         ? "green"
-        : report.status === "REVOKED"
+        : upperStatus === "REVOKED"
         ? "red"
-        : report.status === "ESCALATED TO CSO"
+        : isInvestigationCompletedStatus(upperStatus) || upperStatus === "UNDER INVESTIGATION"
         ? "blue"
         : "amber";
     const reporterName = report.reported_by_name || "Security Officer";
@@ -7645,7 +7524,9 @@ function buildUnifiedIncidentRows(
     };
   });
 
-  const accessItems: UnifiedIncidentRow[] = unauthorizedEntries.map(row => {
+  const accessItems: UnifiedIncidentRow[] = unauthorizedEntries
+    .filter(row => !row.logId || !linkedAccessLogIds.has(String(row.logId)))
+    .map(row => {
     const rev = reviewFor(reviews, row);
     const statusLabel = rev.status === "Pending Verification" ? "Unauthorised" : rev.status;
     const tone = rev.status === "Pending Verification" ? "red" : reviewTone(rev.status);
@@ -9456,13 +9337,25 @@ function Alerts({
 
           const entries: FeedEntry[] = [];
 
+          const linkedAccessLogIds = new Set(
+            reportsList
+              .map(r => String(r.authorisation_details?.access_log_id || "").trim())
+              .filter(Boolean),
+          );
+
           if (isReportPortal) {
             reportsList.forEach(report => {
-              const isMisbehave = report.classification === "AUTHORISED";
+              const isMisbehave = isMisbehaveReport(report);
               if (reportFilter === "alerts" && isMisbehave) return;
               if (reportFilter === "reports" && !isMisbehave) return;
-              const isClosed = report.status === "ACTION TAKEN" || report.status === "REVOKED";
-              const statusRank = report.status === "PENDING REVIEW" ? 0 : !isClosed ? 1 : 2;
+              const isClosed = isClosedReportStatus(report.status);
+              const isInvDone = isInvestigationCompletedStatus(report.status);
+              const statusRank =
+                report.status === "REPORTED" || report.status === "PENDING REVIEW" || report.status === "UNDER INVESTIGATION"
+                  ? 0
+                  : isInvDone
+                  ? 1
+                  : 2;
               const parsedTs = Date.parse(report.created_at || "") || 0;
               entries.push({
                 kind: "report",
@@ -9480,6 +9373,7 @@ function Alerts({
             alertOrder
               .map(key => alertRows.find(row => recordKey(row) === key))
               .filter((row): row is LogRecord => Boolean(row))
+              .filter(row => !row.logId || !linkedAccessLogIds.has(String(row.logId)))
               .forEach(row => {
                 const rev = reviewFor(reviews, row);
                 const isPending =
@@ -12689,7 +12583,7 @@ function Worklog({
       )
     : logs;
 
-  const selectedOfficer = rows.find(item => item.name === selectedOfficerName);
+  const selectedOfficer = !csoScope ? rows.find(item => item.name === selectedOfficerName) : undefined;
   if (selectedOfficer) {
     return (
       <OfficerDetailView
@@ -12824,13 +12718,13 @@ function Worklog({
           <div className="cso-entries-table-stack">
             <div className="cso-entries-result-bar">
               <div><strong>{rows.length}</strong> <span>worklog {rows.length === 1 ? "entry" : "entries"}</span></div>
-              <span>Click any officer name to view detailed sessions &amp; scans</span>
+              {!csoScope && <span>Click any officer name to view detailed sessions &amp; scans</span>}
             </div>
             {rows.length > 0 ? (
               <SecurityWorklogTable
                 rows={rows}
                 scans={scopedScans}
-                onSelectOfficer={name => setSelectedOfficerName(name)}
+                onSelectOfficer={csoScope ? undefined : name => setSelectedOfficerName(name)}
                 showMisbehaviors={csoScope || isAdminWebWorklog}
                 hideAuthorized={csoScope}
                 scanSummaryByName={csoScope || isAdminWebWorklog ? scanSummaryByName : undefined}
@@ -12866,16 +12760,33 @@ function Worklog({
   );
 }
 
+function normalizeCsoEntryStatus(status: string): "Pending" | "Action Taken" {
+  const upper = String(status || "").trim().toUpperCase();
+  if (
+    upper === "ACTION TAKEN" ||
+    upper === "ACTION_TAKEN" ||
+    upper === "CLOSED" ||
+    upper === "REVOKED" ||
+    upper === "AUTHORIZED" ||
+    upper === "VERIFIED"
+  ) {
+    return "Action Taken";
+  }
+  return "Pending";
+}
+
 function CsoEntries({
   reviews,
   logs,
   institutionName,
   liveLocations = [],
+  onReportUpdated,
 }: {
   reviews: Record<string, ReviewRecord>;
   logs?: LogRecord[];
   institutionName?: string;
   liveLocations?: CampusLocationItem[];
+  onReportUpdated?: (updated: SecurityReport) => void;
 }) {
   const csoInstitution = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
   const [reports, setReports] = useState<SecurityReport[]>([]);
@@ -12999,22 +12910,16 @@ function CsoEntries({
     [dateFilteredRows, locationFilter]
   );
 
-  const formatCsoStatusLabel = (status: string) =>
-    status.trim().toUpperCase() === "ESCALATED TO CSO" ? "Pending" : status;
-
-  const statusOptions = useMemo(
-    () => Array.from(new Set(allIncidentRows.map(item => item.statusLabel).filter(Boolean))),
-    [allIncidentRows]
-  );
+  const statusOptions = ["Pending", "Action Taken"] as const;
 
   const filteredRows = useMemo(() => {
     const q = query.trim().toLowerCase();
     return locationFilteredRows.filter(item => {
-      if (statusFilter !== "all" && item.statusLabel !== statusFilter) return false;
-      const displayStatus = formatCsoStatusLabel(item.statusLabel);
+      const displayStatus = normalizeCsoEntryStatus(item.statusLabel);
+      if (statusFilter !== "all" && displayStatus !== statusFilter) return false;
       if (
         q &&
-        !`${item.name} ${item.subId} ${item.contact} ${item.location} ${item.reportedBy} ${item.details} ${item.statusLabel} ${displayStatus}`
+        !`${item.name} ${item.subId} ${item.contact} ${item.location} ${item.reportedBy} ${item.details} ${displayStatus}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -13026,10 +12931,14 @@ function CsoEntries({
 
   const tableRows = useMemo(
     () =>
-      filteredRows.map(item => ({
-        ...item,
-        statusLabel: formatCsoStatusLabel(item.statusLabel),
-      })),
+      filteredRows.map(item => {
+        const normalizedStatus = normalizeCsoEntryStatus(item.statusLabel);
+        return {
+          ...item,
+          statusLabel: normalizedStatus,
+          statusTone: normalizedStatus === "Action Taken" ? ("green" as const) : ("amber" as const),
+        };
+      }),
     [filteredRows],
   );
 
@@ -13073,7 +12982,7 @@ function CsoEntries({
           esc(item.contact),
           esc(item.location),
           esc(item.reportedBy),
-          esc(formatCsoStatusLabel(item.statusLabel)),
+          esc(normalizeCsoEntryStatus(item.statusLabel)),
           esc(item.displayDateTime),
         ].join(",")
       );
@@ -13139,7 +13048,7 @@ function CsoEntries({
               <option value="all">All Statuses</option>
               {statusOptions.map(status => (
                 <option key={status} value={status}>
-                  {formatCsoStatusLabel(status)}
+                  {status}
                 </option>
               ))}
             </select>
@@ -13193,6 +13102,7 @@ function CsoEntries({
           onReportUpdated={updated => {
             setReports(prev => prev.map(item => (item.report_id === updated.report_id ? updated : item)));
             setSelectedReport(updated);
+            onReportUpdated?.(updated);
           }}
         />
       )}
@@ -15052,6 +14962,7 @@ export default function App() {
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [biometricScores, setBiometricScores] = useState<Record<string, number> | null>(null);
   const [lowMatchCandidate, setLowMatchCandidate] = useState<LowMatchScanCandidate | null>(null);
+  const [lastScanLogId, setLastScanLogId] = useState<string | null>(null);
   const [liveLocations, setLiveLocations] = useState<CampusLocationItem[]>([]);
 
   useEffect(() => {
@@ -15995,6 +15906,7 @@ export default function App() {
   ) => {
     setCapturedPhoto(capturedImage);
     setBiometricScores(scores ?? null);
+    setLastScanLogId(backendLogId ?? null);
     const nextAttempt = scanAttempts + 1;
     setScanAttempts(nextAttempt);
 
@@ -16079,6 +15991,7 @@ export default function App() {
             go("identity");
             return true;
           }
+          if (data.log_id) setLastScanLogId(String(data.log_id));
           appendScanAccessLog({
             logId: data.log_id,
             name: "External Visitor",
@@ -16303,12 +16216,13 @@ export default function App() {
   else if (screen === "add-student" && role === "cso") content = <AccessDenied role={role} go={go} />;
   else if (screen === "login-logs" && role !== "admin" && role !== "cso") content = <AccessDenied role={role} go={go} />;
   else if (screen === "profile") content = <Profile role={role} session={session} back={back} onLogout={() => { void handleLogout(); }} />;
+  else if (screen === "alerts" && role === "security") content = <AccessDenied role={role} go={go} />;
   else if (screen === "alerts") content = <Alerts role={role} go={go} back={back} reviews={reviews} updateReview={updateReview} logs={logs} deleteLog={deleteLog} onAddAuditLog={addAuditLog} institutionName={role === "cso" ? getSessionInstitution(session) : undefined} />;
   else if (role === "security" || role === "warden" || role === "staff") {
     if (screen === "home") content = <LevelOneHome role={role} go={go} />;
     else if (screen === "scan") content = <LevelOneScan role={role} go={go} completeScan={completeScan} logs={logs} />;
     else if (screen === "logs") content = <Logs role={role} reviews={reviews} logs={logs} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role={role} go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onSessionExpired={() => { void forceReauthenticate(); }} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role={role} go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onSessionExpired={() => { void forceReauthenticate(); }} />;
     else if (screen === "identity") content = <IdentityResult role={role} go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onSessionExpired={() => { void forceReauthenticate(); }} />;
     else if (screen === "unauthorised") {
       if (role === "security" || role === "warden") {
@@ -16328,7 +16242,7 @@ export default function App() {
     else content = <AccessSupervisorHome go={go} todayCount={todayPassCount} />;
   } else if (role === "supervisor") {
     if (screen === "scan") content = <LevelOneScan role="supervisor" go={go} completeScan={completeScan} logs={logs} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role="supervisor" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role="supervisor" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
     else if (screen === "identity") content = <IdentityResult role="supervisor" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="supervisor" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="supervisor" go={go} />;
@@ -16339,14 +16253,24 @@ export default function App() {
     const csoInst = getSessionInstitution(session);
     const csoActorName = session?.fullName || roleMeta.cso.name;
     if (screen === "scan") content = <LevelOneScan role="cso" go={go} completeScan={completeScan} logs={logs} institutionName={csoInst} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role="cso" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role="cso" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
     else if (screen === "identity") content = <IdentityResult role="cso" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={adminLogFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="cso" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="cso" go={go} />;
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} />;
     else if (screen === "create-guard") content = <CreateGuard accountType="security" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} />;
     else if (screen === "create-supervisor") content = <CreateGuard accountType="supervisor" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} />;
-    else if (screen === "campus-entries") content = <CsoEntries reviews={reviews} logs={logs} institutionName={csoInst} liveLocations={liveLocations} />;
+    else if (screen === "campus-entries") content = (
+      <CsoEntries
+        reviews={reviews}
+        logs={logs}
+        institutionName={csoInst}
+        liveLocations={liveLocations}
+        onReportUpdated={updated =>
+          setWebReports(prev => prev.map(item => (item.report_id === updated.report_id ? updated : item)))
+        }
+      />
+    );
     else if (screen === "audit" || screen === "logs" || screen === "manager-students" || screen === "add-student") content = <AccessDenied role={role} go={go} />;
     else if (screen === "login-logs") content = <Worklog go={go} scope="cso" session={session} logs={logs} institutionName={csoInst} />;
     else content = <OversightHome role="cso" go={go} logs={logs} reviews={reviews} institutionName={csoInst} liveLocations={liveLocations} />;
@@ -16409,7 +16333,7 @@ export default function App() {
   const hasPortalReports =
     screen !== "login" &&
     screen !== "forgot" &&
-    ["security", "supervisor", "cso", "manager", "admin"].includes(role);
+    ["supervisor", "cso", "manager", "admin"].includes(role);
   const [webReports, setWebReports] = useState<SecurityReport[]>([]);
   const [webAdminRequests, setWebAdminRequests] = useState<any[]>([]);
   useEffect(() => {
@@ -16444,23 +16368,31 @@ export default function App() {
   }, [hasPortalReports, session?.token, role, screen, logs, reviews]);
 
   const webNotifications = useMemo<WebAlertNotification[]>(() => {
+    if (role === "security") return [];
+    const linkedAccessLogIds = new Set(
+      webReports
+        .map(r => String(r.authorisation_details?.access_log_id || "").trim())
+        .filter(Boolean),
+    );
     const reportItems: WebAlertNotification[] = webReports
-      .filter(r => r.status !== "ACTION TAKEN" && r.status !== "REVOKED")
-      .map(r => ({
-        id: `rpt-${r.report_id}`,
-        kind: r.classification === "UNAUTHORISED" ? "unauthorised" : "misbehave",
-        title: r.person_name || "Incident Alert",
-        subtitle:
-          r.classification === "UNAUTHORISED"
-            ? r.security_comments || "Unauthorised entry escalated for review"
-            : r.security_comments || "Misbehaviour report awaiting CSO review",
-        location: r.location_block || "Main Gate",
-        time: formatUnauthorizedDateTime(backendTimestampToLocal(r.created_at).dateTime),
-        status: r.status,
-        tone: r.classification === "UNAUTHORISED" ? "red" : "amber",
-      }));
+      .filter(r => !isClosedReportStatus(r.status))
+      .map(r => {
+        const misbehave = isMisbehaveReport(r);
+        return {
+          id: `rpt-${r.report_id}`,
+          kind: misbehave ? "misbehave" : "unauthorised",
+          title: r.person_name || "Incident Alert",
+          subtitle: misbehave
+            ? r.supervisor_comments || r.security_comments || "Misbehaviour report awaiting CSO review"
+            : r.supervisor_comments || r.security_comments || "Unauthorised entry reported for review",
+          location: r.location_block || "Main Gate",
+          time: formatUnauthorizedDateTime(backendTimestampToLocal(r.created_at).dateTime),
+          status: r.status,
+          tone: misbehave ? "amber" : "red",
+        };
+      });
     const accessItems: WebAlertNotification[] = logs
-      .filter(row => row.accessCategory === "Unauthorized")
+      .filter(row => row.accessCategory === "Unauthorized" && (!row.logId || !linkedAccessLogIds.has(String(row.logId))))
       .slice(0, 12)
       .map(row => {
         const rev = reviewFor(reviews, row);
@@ -16477,14 +16409,41 @@ export default function App() {
         };
       });
     return [...reportItems, ...accessItems].slice(0, 15);
-  }, [webReports, logs, reviews]);
+  }, [webReports, logs, reviews, role]);
 
   const portalAlertsCount = useMemo(() => {
+    if (role === "security") return 0;
+    const linkedAccessLogIds = new Set(
+      webReports
+        .map(r => String(r.authorisation_details?.access_log_id || "").trim())
+        .filter(Boolean),
+    );
     const reportCount = getDedupedPortalReports(webReports, role).length;
-    const alertRowCount = getDedupedAlertRows(logs, role).length;
+    const alertRowCount = getDedupedAlertRows(logs, role).filter(
+      row => !row.logId || !linkedAccessLogIds.has(String(row.logId)),
+    ).length;
     const requestCount = role === "admin" ? webAdminRequests.length : 0;
     return reportCount + alertRowCount + requestCount;
   }, [webReports, logs, role, webAdminRequests]);
+  const csoPendingEntriesCount = useMemo(() => {
+    if (role !== "cso") return 0;
+    const csoInstitution = normalizeInstitutionName(getSessionInstitution(session));
+    const scopedReports = webReports.filter(r => {
+      const inst =
+        r.institution_name ||
+        (typeof r.institution_id === "number" ? institutionNameFromId(r.institution_id) : undefined);
+      return !inst || normalizeInstitutionName(inst) === csoInstitution;
+    });
+    const unauthLogs = logs.filter(
+      row =>
+        normalizeInstitutionName(row.institution || DEFAULT_INSTITUTION) === csoInstitution &&
+        (row.accessCategory === "Unauthorized" || isRowUnauthorized(row, reviewFor(reviews, row))),
+    );
+    return buildUnifiedIncidentRows(scopedReports, unauthLogs, reviews).filter(
+      item => normalizeCsoEntryStatus(item.statusLabel) === "Pending",
+    ).length;
+  }, [role, session, webReports, logs, reviews]);
+
   const navScreens: Screen[] = ["home", "scan", "logs", "workload", "assignments", "audit", "users", "institution-users", "campus-entries", "login-logs", "visitor-pass", "pass-records", "welfare-logs", "manager-students", "admin-locations", "admin-audit-logs", "admin-access-settings", "admin-bulk-students", "admin-securities", "accommodation-details"];
   const showNav = !isWebPortal && screen !== "login" && (navScreens.includes(screen) || (role === "manager" && screen === "profile"));
   return (
@@ -16499,6 +16458,7 @@ export default function App() {
           session={session}
           onLogout={() => { void handleLogout(); }}
           alertCount={portalAlertsCount}
+          pendingEntriesCount={csoPendingEntriesCount}
           notifications={webNotifications}
         >
           {content}
