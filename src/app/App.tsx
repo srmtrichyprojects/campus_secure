@@ -82,6 +82,9 @@ import {
   formatUnauthorizedDateTime,
   getDedupedAlertRows,
   getDedupedPortalReports,
+  hasCsoFinalDecision,
+  hasSupervisorReviewDecision,
+  isCsoFinalReviewAction,
   getUnauthorizedAction,
   getUnauthorizedDateTime,
   getUnauthorizedLocation,
@@ -98,7 +101,7 @@ import { Worklog } from "@/features/users/Worklog";
 import { AccommodationDetails, WelfareBlockLogs, WelfareHome } from "@/features/students/WelfareViews";
 import { AdminHome, LevelOneHome, OversightHome, StudentAffairsHome, SupervisorHome } from "@/features/dashboard/DashboardViews";
 
-const FRESH_RESET_EPOCH = "clean-2026-testing-v1";
+const FRESH_RESET_EPOCH = "clean-2026-testing-v2";
 try {
   if (typeof window !== "undefined" && window.localStorage) {
     if (window.localStorage.getItem("campus_secure_fresh_epoch") !== FRESH_RESET_EPOCH) {
@@ -1254,8 +1257,11 @@ export default function App() {
     incidentData?: IncidentData
   ) => {
     const key = recordKey(row);
-    const actorName = roleMeta[role].name;
-    const actorNumber = roleMeta[role].supervisorNumber ?? "SUP-B-0004";
+    const isCsoActor = role === "cso" || role === "admin";
+    const actorName = session?.fullName || roleMeta[role].name;
+    const actorNumber = isCsoActor
+      ? (roleMeta.cso.supervisorNumber || "CSO-0001")
+      : (roleMeta[role].supervisorNumber ?? "SUP-B-0004");
     const timestamp = new Date().toLocaleString("en-GB", { hour12: false }).replace(",", "");
     const incDate = incidentData?.dateTime ? incidentData.dateTime.split("T")[0] : undefined;
     const incTime = incidentData?.dateTime ? incidentData.dateTime.split("T")[1] : undefined;
@@ -1266,6 +1272,8 @@ export default function App() {
       type,
       actor: actorName,
       actorNumber: actorNumber,
+      actor_role: role,
+      is_final_decision: isCsoActor,
       timestamp,
       reason: actionReason,
       event_id: row.logId || key,
@@ -1290,12 +1298,20 @@ export default function App() {
       const existing = reviewFor(current, row);
       if (
         existing.status === "Revoked" ||
-        (type === "Unauthorised" && existing.status === "Unauthorised") ||
+        hasCsoFinalDecision(existing) ||
+        (!isCsoActor && type === "Unauthorised" && hasSupervisorReviewDecision(existing)) ||
         (type === "Authorised" && (existing.status === "Authorised" || existing.status === "Verified"))
       ) {
         return current;
       }
-      return { ...current, [key]: { status: type, actions: [action] } };
+      const retainedActions = existing.actions.filter(
+        a =>
+          a.actorNumber !== "GUARD-AUTO" &&
+          !(isCsoActor
+            ? isCsoFinalReviewAction(a)
+            : (!isCsoFinalReviewAction(a) && a.type === type)),
+      );
+      return { ...current, [key]: { status: type, actions: [...retainedActions, action] } };
     });
     setLogs(current =>
       current.map(l => {
@@ -1346,9 +1362,22 @@ export default function App() {
         proof_photo: incidentData?.proofPhoto,
         voice_note: incidentData?.voiceNote,
       }),
-    }).catch(err => {
-      console.warn("Could not sync supervisor review to backend:", err);
-    });
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(saved => {
+        if (saved && Array.isArray(saved.review_actions) && saved.review_actions.length > 0) {
+          setReviews(current => ({
+            ...current,
+            [key]: {
+              status: (saved.review_status as ReviewStatus) || type,
+              actions: saved.review_actions,
+            },
+          }));
+        }
+      })
+      .catch(err => {
+        console.warn("Could not sync supervisor review to backend:", err);
+      });
   };
   const createVisitorPass = (draft: VisitorPassDraft) => {
     const pass: VisitorPass = {

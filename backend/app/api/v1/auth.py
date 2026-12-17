@@ -24,18 +24,8 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 def _should_enforce_single_device(req: Request) -> bool:
-    """Enforce single-device login in hosted/non-local environments, but allow multi-tab/local testing on localhost."""
-    if (
-        os.getenv("RAILWAY_ENVIRONMENT")
-        or os.getenv("RAILWAY_SERVICE_ID")
-        or os.getenv("VERCEL")
-        or os.getenv("RENDER")
-    ):
-        return True
-    hostname = (req.url.hostname or "").strip("[]").lower()
-    if hostname in {"localhost", "127.0.0.1", "::1"}:
-        return False
-    return True
+    """Allow the same account/mobile number to log in across multiple devices simultaneously."""
+    return False
 
 
 def _client_ip(req: Request) -> str:

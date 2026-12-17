@@ -774,17 +774,14 @@ export function Worklog({
             <div className="cso-kpi-card">
               <span className="cso-kpi-label">TOTAL USERS</span>
               <strong>{rows.length}</strong>
-              <small>Filtered shift entries</small>
             </div>
             <div className="cso-kpi-card auth">
               <span className="cso-kpi-label">TOTAL LOGGED TIME</span>
               <strong>{formatDuration(totalMinutes)}</strong>
-              <small>Cumulative active hours</small>
             </div>
             <div className="cso-kpi-card pending">
               <span className="cso-kpi-label">ACTIVE SHIFT</span>
               <strong>{activeShiftCount}</strong>
-              <small>Currently active on shift</small>
             </div>
           </div>
         ) : !isAdminWebWorklog ? (

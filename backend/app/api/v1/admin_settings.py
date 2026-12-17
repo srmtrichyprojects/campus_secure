@@ -184,3 +184,41 @@ def update_manager_permissions(
         actor=current_user,
         action_label="Access Permissions Updated",
     )
+
+
+@router.post("/flush-data")
+def flush_operational_data(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["admin"])),
+):
+    """
+    Flush fed/student/log/report data for clean testing while keeping
+    12 institutions, portal user accounts, guards, supervisors, locations, and permission settings.
+    """
+    from app.models.access_log import AccessLog
+    from app.models.biometric import BiometricTemplate
+    from app.models.manager_request import ManagerRequest
+    from app.models.notification import Notification
+    from app.models.report import Report, ReportHistory
+    from app.models.student import AccommodationHistory, Student
+    from app.models.user_device import UserDeviceSession
+    from app.models.visitor_pass import VisitorPass
+
+    deleted: Dict[str, int] = {}
+    for label, model in [
+        ("report_history", ReportHistory),
+        ("reports", Report),
+        ("access_logs", AccessLog),
+        ("accommodation_history", AccommodationHistory),
+        ("students", Student),
+        ("biometric_templates", BiometricTemplate),
+        ("notifications", Notification),
+        ("visitor_passes", VisitorPass),
+        ("manager_requests", ManagerRequest),
+        ("audit_logs", AuditLog),
+        ("user_device_sessions", UserDeviceSession),
+    ]:
+        deleted[label] = db.query(model).delete(synchronize_session=False)
+
+    db.commit()
+    return {"status": "flushed", "deleted": deleted}

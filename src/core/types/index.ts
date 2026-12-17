@@ -36,6 +36,8 @@ export type ReviewAction = {
   incident_date?: string;
   incident_time?: string;
   incident_datetime?: string;
+  actor_role?: string;
+  is_final_decision?: boolean;
 };
 
 export type IncidentData = {

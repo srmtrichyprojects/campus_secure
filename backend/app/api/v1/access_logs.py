@@ -92,6 +92,7 @@ def review_log_endpoint(
     effective_sup_id = 1
     actor_name = "Campus Supervisor"
     actor_number = "SUP-01"
+    actor_role = "supervisor"
 
     if review.action_type == "Revoked" and current_user.role != "cso":
         raise HTTPException(
@@ -109,9 +110,11 @@ def review_log_endpoint(
         else:
             actor_number = f"SUP-{current_user.id:02d}"
         actor_name = current_user.full_name
+        actor_role = "supervisor"
     elif current_user.role in ("admin", "cso"):
         actor_name = current_user.full_name
-        actor_number = f"ADM-{current_user.id:02d}"
+        actor_number = f"CSO-{current_user.id:02d}" if current_user.role == "cso" else f"ADM-{current_user.id:02d}"
+        actor_role = current_user.role
         effective_sup_id = None
     else:
         raise HTTPException(
@@ -131,6 +134,7 @@ def review_log_endpoint(
             review=review,
             actor_name=actor_name,
             actor_number=actor_number,
+            actor_role=actor_role,
             effective_sup_id=effective_sup_id,
             cso_institution_id=effective_cso_institution_id(current_user),
         )

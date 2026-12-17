@@ -142,9 +142,47 @@ export function getDedupedPortalReports(reports: SecurityReport[], role: Role): 
   });
   return role === "manager" ? deduped.filter(r => r.classification === "AUTHORISED") : deduped;
 }
+export const isCsoFinalReviewAction = (action: ReviewAction): boolean => {
+  const actorRole = String(action.actor_role || "").toLowerCase();
+  const actorNum = String(action.actorNumber || action.supervisor_id || "").toUpperCase();
+  return (
+    Boolean(action.is_final_decision) ||
+    action.type === "Revoked" ||
+    actorRole === "cso" ||
+    actorRole === "admin" ||
+    actorNum.startsWith("CSO-") ||
+    actorNum.startsWith("ADM-")
+  );
+};
+
+export const hasCsoFinalDecision = (review: ReviewRecord): boolean =>
+  review.status === "Revoked" || review.actions.some(isCsoFinalReviewAction);
+
+export const hasSupervisorReviewDecision = (review: ReviewRecord): boolean =>
+  review.actions.some(action => {
+    if (isCsoFinalReviewAction(action)) return false;
+    if (action.actorNumber === "GUARD-AUTO") return false;
+    const actorRole = String(action.actor_role || "").toLowerCase();
+    const actorNum = String(action.actorNumber || action.supervisor_id || "").toUpperCase();
+    const isSupervisor = actorRole === "supervisor" || actorNum.startsWith("SUP-");
+    return (
+      isSupervisor &&
+      (action.type === "Unauthorised" || action.type === "Authorised" || action.type === "Verified")
+    );
+  });
+
 export const deduplicateReviewActions = (actions?: ReviewAction[]): ReviewAction[] => {
   if (!Array.isArray(actions) || actions.length === 0) return [];
-  return [actions[actions.length - 1]];
+  const byRoleAndType = new Map<string, ReviewAction>();
+  actions.forEach(action => {
+    const roleTag = isCsoFinalReviewAction(action)
+      ? "cso"
+      : action.actorNumber === "GUARD-AUTO"
+      ? "guard-auto"
+      : "supervisor";
+    byRoleAndType.set(`${roleTag}:${action.type}`, action);
+  });
+  return Array.from(byRoleAndType.values());
 };
 
 export const reviewFor = (reviews: Record<string, ReviewRecord>, row: LogRecord): ReviewRecord => {

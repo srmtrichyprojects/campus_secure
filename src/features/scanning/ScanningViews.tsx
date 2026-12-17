@@ -1722,7 +1722,7 @@ export function UnrecognizedResult({
       )}
 
       <div className="unauthorized-action">
-        <p>{tr("Unable to verify identity? Mark as Unauthorised or Misbehave (do not allow entry).", "அடையாளத்தைச் சரிபார்க்க முடியவில்லையா? அனுமதியற்றவர் அல்லது தவறான நடத்தை எனக் குறிக்கவும்.")}</p>
+        <p>{tr("Unable to verify identity? Mark as Unauthorised (do not allow entry).", "அடையாளத்தைச் சரிபார்க்க முடியவில்லையா? அனுமதியற்றவர் எனக் குறிக்கவும் (நுழைவை அனுமதிக்க வேண்டாம்).")}</p>
         {role === "security" ? (
           <>
             <div className="report-fields-stack" style={{ textAlign: "left", marginBottom: 4 }}>
@@ -1785,22 +1785,6 @@ export function UnrecognizedResult({
               >
                 {isRecording ? tr("Recording...", "பதிவு செய்யப்படுகிறது...") : tr("Unauthorized", "அனுமதியற்றவர்")}
               </Button>
-              <button
-                type="button"
-                className="btn btn-report-red"
-                onClick={() => {
-                  setMisbehaveError("");
-                  setMisbehaveAuthExpired(false);
-                  if (unauthComment.trim() && !misbehaveComment) setMisbehaveComment(unauthComment);
-                  if (unauthVoiceNote && !misbehaveVoiceNote) setMisbehaveVoiceNote(unauthVoiceNote);
-                  if (unauthProofPhoto && !misbehaveProofPhoto) setMisbehaveProofPhoto(unauthProofPhoto);
-                  setConfirmMisbehaveOpen(true);
-                }}
-                disabled={isRecording || isSubmittingMisbehave}
-              >
-                <ShieldAlert size={17} />
-                {tr("Misbehave", "தவறான நடத்தை")}
-              </button>
             </div>
             <SecurityActionConfirmDialog
               open={pendingConfirmUnauthorized}
@@ -1905,14 +1889,6 @@ export function UnrecognizedResult({
                   ? tr("Unauthorized", "அனுமதியற்றவர்")
                   : tr("Unauthorise", "அனுமதியற்றவர் எனக் குறி")}
               </Button>
-              <button
-                type="button"
-                className="btn btn-report-red"
-                onClick={() => setActionReportOpen(true)}
-              >
-                <ShieldAlert size={17} />
-                {tr("Misbehave", "தவறான நடத்தை")}
-              </button>
             </div>
             <ActionReportModal
               isOpen={actionReportOpen}
