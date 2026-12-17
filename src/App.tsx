@@ -8411,7 +8411,7 @@ function UnauthorizedEntryDetailModal({
   const resolvedVoiceNote = resolveMediaSrc(row.voiceNote || (actionMedia as any)?.voice_note);
   const attachedImages = [
     resolvedPhoto ? { src: resolvedPhoto, label: tr("Captured Scan Image", "ஸ்கேன் புகைப்படம்") } : null,
-    resolvedProof && resolvedProof !== resolvedPhoto
+    isUnauth && resolvedProof && resolvedProof !== resolvedPhoto
       ? { src: resolvedProof, label: tr("Proof Photograph", "ஆதாரப் புகைப்படம்") }
       : null,
   ].filter(Boolean) as Array<{ src: string; label: string }>;
@@ -8676,7 +8676,11 @@ function UnauthorizedEntryDetailModal({
 
             {isCsoEntries ? (
               <div className="report-sub-block">
-                <span className="report-sub-label">{tr("Captured / Proof Images", "புகைப்படங்கள்")}</span>
+                <span className="report-sub-label">
+                  {!isUnauth
+                    ? tr("Captured Image", "கைப்பற்றப்பட்ட படம்")
+                    : tr("Captured / Proof Images", "புகைப்படங்கள்")}
+                </span>
                 {attachedImages.length > 0 ? (
                   <div className="report-media-grid">
                     {attachedImages.map((imgItem, idx) => (
@@ -8690,18 +8694,24 @@ function UnauthorizedEntryDetailModal({
                             if (tile) tile.style.display = "none";
                           }}
                         />
-                        <span className="report-media-caption">{imgItem.label}</span>
+                        {isUnauth && <span className="report-media-caption">{imgItem.label}</span>}
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p className="report-empty-note" style={{ margin: "4px 0 0" }}>{tr("No proof image", "ஆதாரப் படம் இல்லை")}</p>
+                  <p className="report-empty-note" style={{ margin: "4px 0 0" }}>
+                    {!isUnauth ? tr("No captured image", "படம் இல்லை") : tr("No proof image", "ஆதாரப் படம் இல்லை")}
+                  </p>
                 )}
               </div>
             ) : (
               attachedImages.length > 0 && (
                 <div className="report-sub-block">
-                  <span className="report-sub-label">{tr("Captured / Proof Images", "புகைப்படங்கள்")}</span>
+                  <span className="report-sub-label">
+                    {!isUnauth
+                      ? tr("Captured Image", "கைப்பற்றப்பட்ட படம்")
+                      : tr("Captured / Proof Images", "புகைப்படங்கள்")}
+                  </span>
                   <div className="report-media-grid">
                     {attachedImages.map((imgItem, idx) => (
                       <div key={`${imgItem.label}-${idx}`} className="report-media-item">
@@ -8714,7 +8724,7 @@ function UnauthorizedEntryDetailModal({
                             if (tile) tile.style.display = "none";
                           }}
                         />
-                        <span className="report-media-caption">{imgItem.label}</span>
+                        {isUnauth && <span className="report-media-caption">{imgItem.label}</span>}
                       </div>
                     ))}
                   </div>
