@@ -125,7 +125,7 @@ def _apply_residence_details(
         student.hostel_name = _clean_opt(hostel_name)
         student.hostel_block = _clean_opt(hostel_block)
         student.room_number = _clean_opt(room_number)
-        student.hostel_address = _clean_opt(hostel_address) or "Campus Hostel Zone, SRM Trichy"
+        student.hostel_address = _clean_opt(hostel_address)
         student.pg_name = None
         student.pg_address = None
         student.pg_contact = None
