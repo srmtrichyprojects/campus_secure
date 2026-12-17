@@ -194,7 +194,7 @@ function formatPhotoPreviewSrc(photo?: string | null): string {
   const val = (photo || "").trim();
   if (!val) return "";
   const id = extractDriveFileIdFromValue(val);
-  if (id) return `https://lh3.googleusercontent.com/d/${id}=s256`;
+  if (id) return `https://drive.google.com/thumbnail?id=${id}&sz=w256`;
   return sanitizeMediaSrc(val);
 }
 
@@ -2164,8 +2164,8 @@ export function AdminBulkStudentImport({
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Template download function (Styled bold headers, larger font, spacious single-cell columns)
-  const downloadTemplate = () => {
+  // Template download & cleaned Google-Form workbook generator
+  const buildTemplateWorkbookBlob = (rowsData: any[][] = []): Blob => {
     const headers = [
       "Name",
       "Register Number",
@@ -2203,11 +2203,12 @@ export function AdminBulkStudentImport({
       ["Photo", "Required (< 1 MB)", "Google Form uploaded image (Drive link) or image pasted directly in Excel cell (< 1 MB)"],
     ];
 
-    const wsStudents = XLSX.utils.aoa_to_sheet([headers]);
+    const sheetAoa = rowsData.length > 0 ? [headers, ...rowsData] : [headers];
+    const wsStudents = XLSX.utils.aoa_to_sheet(sheetAoa);
     wsStudents["!cols"] = headers.map(h => ({
       wch: Math.max(Math.ceil(h.length * 1.45) + 12, 26),
     }));
-    wsStudents["!rows"] = [{ hpt: 36 }];
+    wsStudents["!rows"] = sheetAoa.map((_, i) => ({ hpt: i === 0 ? 36 : 24 }));
 
     const wsGuide = XLSX.utils.aoa_to_sheet(instructionsRows);
     wsGuide["!cols"] = [{ wch: 30 }, { wch: 32 }, { wch: 76 }];
@@ -2280,25 +2281,51 @@ export function AdminBulkStudentImport({
       styleWorksheet("/xl/worksheets/sheet2.xml", true);
 
       const styledBuf = cfb.write(pkg, { type: "array", fileType: "zip" });
-      const blob = new Blob([new Uint8Array(styledBuf)], {
+      return new Blob([new Uint8Array(styledBuf)], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       });
-      void saveOrShareBlob(
-        blob,
-        "CampusSecure_Student_Bulk_Template.xlsx",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      );
     } catch {
       const wbOut = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-      const blob = new Blob([new Uint8Array(wbOut)], {
+      return new Blob([new Uint8Array(wbOut)], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       });
-      void saveOrShareBlob(
-        blob,
-        "CampusSecure_Student_Bulk_Template.xlsx",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-      );
     }
+  };
+
+  const downloadTemplate = () => {
+    const blob = buildTemplateWorkbookBlob();
+    void saveOrShareBlob(
+      blob,
+      "CampusSecure_Student_Bulk_Template.xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
+  };
+
+  const downloadCleanedWorkbook = () => {
+    if (parsedRows.length === 0) return;
+    const rowsData = parsedRows.map(s => [
+      s.name,
+      s.registerNumber,
+      s.institute,
+      s.department,
+      s.year,
+      s.batch,
+      s.section || "A",
+      s.accommodationType,
+      s.accommodationType === "Hosteller" ? (s.hostelName || "") : "",
+      s.accommodationType === "Hosteller" ? (s.roomNumber || "") : "",
+      s.accommodationType === "Day Scholar" ? (s.transportationType || "") : "",
+      s.residentialAddress || s.residentialLocation || s.location || "",
+      s.accommodationType === "Day Scholar" && (s.transportationType === "Transport" || s.transportationType === "College Bus") ? (s.boardingPoint || "") : "",
+      s.accommodationType === "Day Scholar" && (s.transportationType === "Transport" || s.transportationType === "College Bus") ? (s.routeNumber || "") : "",
+      s.photo || "",
+    ]);
+    const blob = buildTemplateWorkbookBlob(rowsData);
+    void saveOrShareBlob(
+      blob,
+      "CampusSecure_Students_Clean_With_Photos.xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    );
   };
 
   const resetUploadState = () => {
@@ -2359,23 +2386,6 @@ export function AdminBulkStudentImport({
           return;
         }
 
-        const firstSheetName = workbook.SheetNames[0];
-        const worksheet = workbook.Sheets[firstSheetName];
-        const rawJson: any[][] = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: "" });
-
-        // Track 0-based original Excel row indices so embedded cell pictures map accurately
-        const indexedRows = rawJson
-          .map((row, rIdx) => ({ row, rIdx }))
-          .filter(entry => Array.isArray(entry.row) && entry.row.some(cell => String(cell ?? "").trim() !== ""));
-
-        if (indexedRows.length === 0) {
-          setParsedRows([]);
-          setUploadError("The uploaded spreadsheet is empty.");
-          return;
-        }
-
-        const nonEmptyRows = indexedRows.map(e => e.row);
-
         // Extract embedded images from .xlsx if any rows lack a text Photo URL
         let embeddedRowPhotos: Record<string, string> = {};
         if (ext === "xlsx") {
@@ -2395,64 +2405,154 @@ export function AdminBulkStudentImport({
           } catch {}
         }
 
-        // Strict Header Validation (match by normalized column names)
-        const rawHeaders = nonEmptyRows[0].map(h =>
+        const hasEmbeddedImages = Object.keys(embeddedRowPhotos).length > 0;
+
+        // Parse and score each non-Instruction sheet so multi-tab Google Sheets workbooks
+        // ("Campus Secure Import" + "Form Responses 1") automatically pull complete rows & photo links.
+        const normalizeHeaderText = (h: any) =>
           String(h ?? "")
             .trim()
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, " ")
-            .trim()
-        );
+            .trim();
 
-        const findCol = (aliases: string[]): number =>
-          rawHeaders.findIndex(h => aliases.includes(h));
-        const findCols = (aliases: string[]): number[] =>
-          rawHeaders.reduce<number[]>((acc, h, i) => (aliases.includes(h) ? [...acc, i] : acc), []);
+        const inspectSheet = (sheetName: string) => {
+          const ws = workbook.Sheets[sheetName];
+          const rawJson: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+          const indexed = rawJson
+            .map((row, rIdx) => ({ row, rIdx }))
+            .filter(entry => Array.isArray(entry.row) && entry.row.some(cell => String(cell ?? "").trim() !== ""));
+          if (indexed.length === 0) return null;
+          const headers = indexed[0].row.map(normalizeHeaderText);
+          const findCol = (aliases: string[]): number => headers.findIndex(h => aliases.includes(h));
+          const findCols = (aliases: string[]): number[] =>
+            headers.reduce<number[]>((acc, h, i) => (aliases.includes(h) ? [...acc, i] : acc), []);
+          const photoCols = headers.reduce<number[]>((acc, h, i) => {
+            if (
+              [
+                "photo",
+                "photo upload",
+                "upload photo",
+                "student photo",
+                "photo url",
+                "image",
+                "image upload",
+                "upload image",
+                "image url",
+                "passport photo",
+                "face photo",
+              ].includes(h) ||
+              h.includes("photo") ||
+              h.includes("image") ||
+              h.includes("selfie")
+            ) {
+              acc.push(i);
+            }
+            return acc;
+          }, []);
+          const locationCols = headers.reduce<number[]>((acc, h, i) => {
+            if (["residential address", "residential location", "location", "address", "area"].includes(h) || h.includes("location")) {
+              acc.push(i);
+            }
+            return acc;
+          }, []);
+          const cols = {
+            name: findCol(["name", "full name", "student name"]),
+            regNo: findCol(["register number", "register no", "reg no", "reg number"]),
+            institution: findCol(["institution", "institute"]),
+            deptCols: findCols(["department", "dept"]),
+            year: findCol(["year", "year of study", "academic year"]),
+            batch: findCol(["batch"]),
+            section: findCol(["section", "sec"]),
+            accommodation: findCol(["accommodation type", "accommodation", "residence type", "residence"]),
+            hostelName: findCol(["hostel name", "hostel"]),
+            roomNumber: findCol(["room number", "room no", "room"]),
+            transport: findCol(["mode of transport", "transportation type", "transport mode", "transport"]),
+            locationCols,
+            boardingPoint: findCol(["boarding point", "bus boarding point"]),
+            routeNumber: findCol(["route number", "bus route", "route no"]),
+            photoCols,
+          };
+          const missing: string[] = [];
+          if (cols.name === -1) missing.push("Name");
+          if (cols.regNo === -1) missing.push("Register Number");
+          if (cols.institution === -1) missing.push("Institution");
+          if (cols.deptCols.length === 0) missing.push("Department");
+          if (cols.year === -1) missing.push("Year");
+          if (cols.section === -1) missing.push("Section");
+          if (cols.accommodation === -1) missing.push("Accommodation Type");
+          if (cols.photoCols.length === 0 && !hasEmbeddedImages) missing.push("Photo");
 
-        const colIdx = {
-          name: findCol(["name", "full name", "student name"]),
-          regNo: findCol(["register number", "register no", "reg no", "reg number"]),
-          institution: findCol(["institution", "institute"]),
-          deptCols: findCols(["department", "dept"]),
-          year: findCol(["year", "year of study", "academic year"]),
-          batch: findCol(["batch"]),
-          section: findCol(["section", "sec"]),
-          accommodation: findCol(["accommodation type", "accommodation", "residence type", "residence"]),
-          hostelName: findCol(["hostel name", "hostel"]),
-          roomNumber: findCol(["room number", "room no", "room"]),
-          transport: findCol(["mode of transport", "transportation type", "transport mode", "transport"]),
-          locationCols: findCols(["residential address", "residential location", "location", "address", "area"]),
-          boardingPoint: findCol(["boarding point", "bus boarding point"]),
-          routeNumber: findCol(["route number", "bus route", "route no"]),
-          photo: (() => {
-            const exact = findCol([
-              "photo",
-              "photo upload",
-              "upload photo",
-              "student photo",
-              "photo url",
-              "image",
-              "image upload",
-              "upload image",
-              "image url",
-              "passport photo",
-              "face photo",
-            ]);
-            if (exact !== -1) return exact;
-            return rawHeaders.findIndex(h => h.includes("photo") || h.includes("image"));
-          })(),
+          const dataRows = indexed.slice(1);
+          let photoCount = 0;
+          dataRows.forEach(({ row, rIdx }) => {
+            for (const cIdx of cols.photoCols) {
+              const link = String(ws[XLSX.utils.encode_cell({ r: rIdx, c: cIdx })]?.l?.Target || "").trim();
+              const txt = String(row[cIdx] ?? "").trim();
+              if (link || txt) {
+                photoCount++;
+                break;
+              }
+            }
+          });
+          return {
+            sheetName,
+            ws,
+            indexed,
+            dataRows,
+            cols,
+            missing,
+            photoCount,
+          };
         };
 
-        const hasEmbeddedImages = Object.keys(embeddedRowPhotos).length > 0;
-        const missingHeaders: string[] = [];
-        if (colIdx.name === -1) missingHeaders.push("Name");
-        if (colIdx.regNo === -1) missingHeaders.push("Register Number");
-        if (colIdx.institution === -1) missingHeaders.push("Institution");
-        if (colIdx.deptCols.length === 0) missingHeaders.push("Department");
-        if (colIdx.year === -1) missingHeaders.push("Year");
-        if (colIdx.section === -1) missingHeaders.push("Section");
-        if (colIdx.accommodation === -1) missingHeaders.push("Accommodation Type");
-        if (colIdx.photo === -1 && !hasEmbeddedImages) missingHeaders.push("Photo");
+        const candidateNames = workbook.SheetNames.filter(n => n.trim().toLowerCase() !== "instructions");
+        const inspected = (candidateNames.length > 0 ? candidateNames : workbook.SheetNames)
+          .map(inspectSheet)
+          .filter((x): x is NonNullable<ReturnType<typeof inspectSheet>> => Boolean(x));
+
+        if (inspected.length === 0) {
+          setParsedRows([]);
+          setUploadError("The uploaded spreadsheet is empty.");
+          return;
+        }
+
+        // Build cross-sheet lookup maps (photos & departments by Register Number) so even if
+        // Sheet 1 ("Campus Secure Import") missed photos, we pull them directly from "Form Responses 1".
+        const photoFallbackByReg: Record<string, string> = {};
+        const photoFallbackByName: Record<string, string> = {};
+        inspected.forEach(info => {
+          info.dataRows.forEach(({ row, rIdx }) => {
+            const regVal = info.cols.regNo >= 0 ? String(row[info.cols.regNo] ?? "").trim().toUpperCase() : "";
+            const nameVal = info.cols.name >= 0 ? String(row[info.cols.name] ?? "").trim().toLowerCase() : "";
+            let foundPhoto = "";
+            for (const cIdx of info.cols.photoCols) {
+              const link = String(info.ws[XLSX.utils.encode_cell({ r: rIdx, c: cIdx })]?.l?.Target || "").trim();
+              const txt = String(row[cIdx] ?? "").trim();
+              const candidate = link || (txt.includes(",") && !txt.startsWith("data:") ? txt.split(",")[0].trim() : txt);
+              if (candidate) {
+                foundPhoto = candidate;
+                break;
+              }
+            }
+            if (foundPhoto) {
+              if (regVal && !photoFallbackByReg[regVal]) photoFallbackByReg[regVal] = foundPhoto;
+              if (nameVal && !photoFallbackByName[nameVal]) photoFallbackByName[nameVal] = foundPhoto;
+            }
+          });
+        });
+
+        const validHeaderSheets = inspected.filter(s => s.missing.length === 0 && s.dataRows.length > 0);
+        const primarySheet =
+          validHeaderSheets.sort((a, b) => {
+            const scoreA = a.photoCount * 1000 + a.dataRows.length * 10 + (a.sheetName.toLowerCase().includes("import") ? 1 : 0);
+            const scoreB = b.photoCount * 1000 + b.dataRows.length * 10 + (b.sheetName.toLowerCase().includes("import") ? 1 : 0);
+            return scoreB - scoreA;
+          })[0] ||
+          inspected.find(s => s.missing.length === 0) ||
+          inspected[0];
+
+        const { ws: worksheet, dataRows: dataEntries, cols: colIdx, missing: missingHeaders } = primarySheet;
 
         if (missingHeaders.length > 0) {
           setParsedRows([]);
@@ -2462,7 +2562,6 @@ export function AdminBulkStudentImport({
           return;
         }
 
-        const dataEntries = indexedRows.slice(1);
         if (dataEntries.length === 0) {
           setParsedRows([]);
           setUploadError("No student rows found below the header row. Please enter student details before uploading.");
@@ -2503,13 +2602,23 @@ export function AdminBulkStudentImport({
           const residentialAddress = firstNonEmptyCell(colIdx.locationCols);
           const boardingPoint = cell(colIdx.boardingPoint);
           const routeNumber = cell(colIdx.routeNumber);
-          const rawPhotoText = cell(colIdx.photo);
-          const rawPhotoLink = cellHyperlink(colIdx.photo);
+
+          let rowPhotoRaw = "";
+          for (const pIdx of colIdx.photoCols) {
+            const pLink = cellHyperlink(pIdx);
+            const pText = cell(pIdx);
+            const candidate =
+              pLink ||
+              (pText.includes(",") && !pText.startsWith("data:") ? pText.split(",")[0].trim() : pText);
+            if (candidate) {
+              rowPhotoRaw = candidate;
+              break;
+            }
+          }
           const resolvedPhotoRaw = (
-            rawPhotoLink ||
-            (rawPhotoText.includes(",") && !rawPhotoText.startsWith("data:")
-              ? rawPhotoText.split(",")[0].trim()
-              : rawPhotoText) ||
+            rowPhotoRaw ||
+            (registerNumber ? photoFallbackByReg[registerNumber] : "") ||
+            (name ? photoFallbackByName[name.toLowerCase()] : "") ||
             embeddedRowPhotos[String(rIdx)] ||
             ""
           ).trim();
@@ -2865,13 +2974,19 @@ export function AdminBulkStudentImport({
 
         {parsedRows.length > 0 && (
           <div style={{ marginTop: "16px" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px", marginBottom: "8px" }}>
               <span style={{ fontSize: "12px", fontWeight: "700", color: "#334155" }}>
                 Found {parsedRows.length} Valid Student{parsedRows.length === 1 ? "" : "s"} Ready for Import
               </span>
-              <button className="text-action" onClick={resetUploadState}>
-                Clear
-              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                <button type="button" className="cso-bulk-toggle-btn" style={{ height: "30px", padding: "0 10px", fontSize: "12px" }} onClick={downloadCleanedWorkbook}>
+                  <Download size={13} />
+                  Download Clean Template (.xlsx)
+                </button>
+                <button className="text-action" onClick={resetUploadState}>
+                  Clear
+                </button>
+              </div>
             </div>
 
             <div className="audit-table-wrap">
@@ -2894,6 +3009,15 @@ export function AdminBulkStudentImport({
                           <img
                             src={formatPhotoPreviewSrc(s.photo)}
                             alt=""
+                            referrerPolicy="no-referrer"
+                            onError={e => {
+                              const imgEl = e.currentTarget;
+                              const id = extractDriveFileIdFromValue(s.photo);
+                              if (id && !imgEl.dataset.fallbackTried) {
+                                imgEl.dataset.fallbackTried = "1";
+                                imgEl.src = `https://lh3.googleusercontent.com/d/${id}=s256`;
+                              }
+                            }}
                             style={{ width: "32px", height: "32px", borderRadius: "6px", objectFit: "cover" }}
                           />
                         ) : (
