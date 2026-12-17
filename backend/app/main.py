@@ -78,7 +78,7 @@ def ensure_accommodation_columns():
 
                 guard_cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(security_guards)").fetchall()}
                 for col_name, col_type in [
-                    ("institution", "VARCHAR(150) DEFAULT 'SRM Institute of Science and Technology'"),
+                    ("institution", "VARCHAR(150) DEFAULT 'Faculty of Engineering and Technology'"),
                     ("is_active", "BOOLEAN DEFAULT 1"),
                 ]:
                     if guard_cols and col_name not in guard_cols:
@@ -86,7 +86,7 @@ def ensure_accommodation_columns():
 
                 sup_cols = {r[1] for r in conn.exec_driver_sql("PRAGMA table_info(supervisors)").fetchall()}
                 for col_name, col_type in [
-                    ("institution", "VARCHAR(150) DEFAULT 'SRM Institute of Science and Technology'"),
+                    ("institution", "VARCHAR(150) DEFAULT 'Faculty of Engineering and Technology'"),
                     ("is_active", "BOOLEAN DEFAULT 1"),
                 ]:
                     if sup_cols and col_name not in sup_cols:
@@ -326,7 +326,7 @@ app = FastAPI(
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
     docs_url=f"{settings.API_V1_STR}/docs",
     redoc_url=f"{settings.API_V1_STR}/redoc",
-    description="Campus Security Mobile Application Backend API - SRM Institute of Science and Technology, SRM TRP Engineering College & TSRMMCHRC",
+    description="Campus Security Mobile Application Backend API - SRM Group of Institutions Trichy",
     version="1.0.0",
 )
 
@@ -371,6 +371,6 @@ def health_check():
 def root_endpoint():
     return {
         "message": "Welcome to Campus Secure API",
-        "institution": "SRM Institute of Science and Technology",
+        "institution": "Faculty of Engineering and Technology",
         "documentation": f"{settings.API_V1_STR}/docs",
     }

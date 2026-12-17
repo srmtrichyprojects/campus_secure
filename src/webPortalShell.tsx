@@ -60,7 +60,7 @@ const WEB_ROLE_META: Record<WebPortalRole, { label: string; name: string; initia
     label: "Institute Manager",
     name: "Priya Raman",
     initials: "PR",
-    scope: "SRM Institute of Science and Technology",
+    scope: DEFAULT_INSTITUTION,
   },
   admin: {
     label: "Super admin",

@@ -4,7 +4,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from app.api.deps import get_current_user_optional, require_roles
 from app.core.database import get_db
-from app.core.institutions import get_institution_name_by_id
+from app.core.institutions import get_institution_name_by_id, normalize_institution_name
 from app.models.institution import Institution
 from app.models.location import CampusLocation
 from app.models.user import User
@@ -14,10 +14,14 @@ router = APIRouter(prefix="/locations", tags=["Blocks & Locations"])
 
 
 def _to_out(loc: CampusLocation) -> LocationOut:
-    inst_name = (
+    raw_inst_name = (
         loc.institution.name
         if getattr(loc, "institution", None) is not None and getattr(loc.institution, "name", None)
         else get_institution_name_by_id(loc.institution_id)
+    )
+    inst_name = get_institution_name_by_id(
+        loc.institution_id,
+        normalize_institution_name(raw_inst_name),
     )
     return LocationOut(
         id=loc.id,

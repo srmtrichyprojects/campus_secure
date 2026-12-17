@@ -323,16 +323,16 @@ function buildAuthoritativeStudentMatch(
 }
 
 const roleMeta: Record<Role, { label: string; name: string; initials: string; scope: string; guardNumber?: string; supervisorNumber?: string; phoneNumber?: string }> = {
-  security: { label: "Security", name: "Arun Kumar", initials: "AK", scope: "Main Gate · SRM Institute of Science and Technology", guardNumber: "GRD-B-0017", phoneNumber: "1234567890" },
-  warden: { label: "Warden", name: "Lakshmi Iyer", initials: "LI", scope: "Bharathi Hostel · SRM Institute of Science and Technology", guardNumber: "WRD-B-0011", phoneNumber: "1234567895" },
-  staff: { label: "Staff", name: "Vijay Nair", initials: "VN", scope: "Block A · SRM Institute of Science and Technology", phoneNumber: "1234567896" },
-  supervisor: { label: "Campus Supervisor", name: "Meera Nair", initials: "MN", scope: "SRM Institute of Science and Technology", supervisorNumber: "SUP-B-0004", phoneNumber: "1234567891" },
-  "access-supervisor": { label: "Access Supervisor", name: "Arun Sharma", initials: "AS", scope: "Main Gate · SRM Institute of Science and Technology", supervisorNumber: "ACS-B-0012", phoneNumber: "1234567897" },
-  students: { label: "Student Affairs", name: "Daniel Thomas", initials: "DT", scope: "SRM Institute of Science and Technology · Students", phoneNumber: "1234567898" },
-  welfare: { label: "Student Welfare", name: "Dr. Kavitha Rao", initials: "KR", scope: "SRM Institute of Science and Technology · Blockwise student logs", phoneNumber: "1234567899" },
+  security: { label: "Security", name: "Arun Kumar", initials: "AK", scope: `Main Gate · ${DEFAULT_INSTITUTION}`, guardNumber: "GRD-B-0017", phoneNumber: "1234567890" },
+  warden: { label: "Warden", name: "Lakshmi Iyer", initials: "LI", scope: `Bharathi Hostel · ${DEFAULT_INSTITUTION}`, guardNumber: "WRD-B-0011", phoneNumber: "1234567895" },
+  staff: { label: "Staff", name: "Vijay Nair", initials: "VN", scope: `Block A · ${DEFAULT_INSTITUTION}`, phoneNumber: "1234567896" },
+  supervisor: { label: "Campus Supervisor", name: "Meera Nair", initials: "MN", scope: DEFAULT_INSTITUTION, supervisorNumber: "SUP-B-0004", phoneNumber: "1234567891" },
+  "access-supervisor": { label: "Access Supervisor", name: "Arun Sharma", initials: "AS", scope: `Main Gate · ${DEFAULT_INSTITUTION}`, supervisorNumber: "ACS-B-0012", phoneNumber: "1234567897" },
+  students: { label: "Student Affairs", name: "Daniel Thomas", initials: "DT", scope: `${DEFAULT_INSTITUTION} · Students`, phoneNumber: "1234567898" },
+  welfare: { label: "Student Welfare", name: "Dr. Kavitha Rao", initials: "KR", scope: `${DEFAULT_INSTITUTION} · Blockwise student logs`, phoneNumber: "1234567899" },
   admin: { label: "Super admin", name: "Avery Williams", initials: "AW", scope: "All 12 Institutions", phoneNumber: "1234567894" },
   cso: { label: "Chief Security Officer", name: "Rohan Mehta", initials: "RM", scope: DEFAULT_INSTITUTION, supervisorNumber: "CSO-0001", phoneNumber: "1234567892" },
-  manager: { label: "Institute Manager", name: "Priya Raman", initials: "PR", scope: "SRM Institute of Science and Technology", phoneNumber: "1234567893" },
+  manager: { label: "Institute Manager", name: "Priya Raman", initials: "PR", scope: DEFAULT_INSTITUTION, phoneNumber: "1234567893" },
 };
 
 const roleIcons: Record<Role, ReactNode> = {
@@ -5765,7 +5765,7 @@ function CreateGuard({
               "Full Name": "K. Karthik",
               "Supervisor ID": "SUP-10",
               Phone: "9876543215",
-              Institution: "SRM Institute of Science and Technology",
+              Institution: DEFAULT_INSTITUTION,
               Department: "Campus Security & Safety",
               "Assigned Zone": "Main Gate & North Campus",
               Active: "Active",
@@ -5785,7 +5785,7 @@ function CreateGuard({
               "Full Name": "R. Karthick",
               "Security ID": "SG-201",
               Phone: "9876543230",
-              Institution: "SRM Institute of Science and Technology",
+              Institution: DEFAULT_INSTITUTION,
               Location: "Gate 1 Main Entrance",
               Shift: "Morning Shift",
               Status: "On Duty",
@@ -11243,7 +11243,7 @@ function InstitutionUserDirectory({ go: _go }: { go: (screen: Screen) => void })
             </button>
             <div className="cso-toolbar-title-group">
               <h2>User Details</h2>
-              <p>SRM Institute of Science and Technology · Read-only profile</p>
+              <p>{DEFAULT_INSTITUTION} · Read-only profile</p>
             </div>
           </div>
           <Status tone={selected.status === "Active" ? "green" : "gray"}>{selected.status}</Status>
@@ -15288,51 +15288,71 @@ export default function App() {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers["Authorization"] = `Bearer ${token}`;
 
-    const resp = await fetch(`${API_BASE_URL}/api/v1/students/bulk-import`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        upsert_existing: true,
-        updated_by: roleMeta[role]?.name || "A. Balaji",
-        records: newStudents.map(st => ({
-          register_number: st.registerNumber,
-          name: st.name,
-          initials: st.initials,
-          department: st.department || "General",
-          year_roman: st.year || "I Year",
-          batch: st.batch || "2026-2030",
-          institution: normalizeInstitutionName(st.institute),
-          institution_id: institutionIdFromName(st.institute),
-          residence_type: st.accommodationType || "Day Scholar",
-          hostel_name: st.accommodationType === "Hosteller" ? st.hostelName : null,
-          room_number: st.accommodationType === "Hosteller" ? st.roomNumber : null,
-          transportation_type: st.accommodationType === "Day Scholar" ? (st.transportationType || st.transport || null) : null,
-          bus_route: st.accommodationType === "Day Scholar" ? st.routeNumber : null,
-          bus_boarding_point: st.accommodationType === "Day Scholar" ? st.boardingPoint : null,
-          residential_address: st.residentialAddress || st.residentialLocation || st.location || null,
-          photo_url: st.photo,
-          phone_number: st.phoneNumber || st.contactNumber,
-          contact_number: st.contactNumber || st.phoneNumber,
-        })),
-      }),
-    });
+    const mappedRecords = newStudents.map(st => ({
+      register_number: st.registerNumber,
+      name: st.name,
+      initials: st.initials,
+      department: st.department || "General",
+      year_roman: st.year || "I Year",
+      batch: st.batch || "2026-2030",
+      institution: normalizeInstitutionName(st.institute),
+      institution_id: institutionIdFromName(st.institute),
+      residence_type: st.accommodationType || "Day Scholar",
+      hostel_name: st.accommodationType === "Hosteller" ? st.hostelName : null,
+      room_number: st.accommodationType === "Hosteller" ? st.roomNumber : null,
+      transportation_type: st.accommodationType === "Day Scholar" ? (st.transportationType || st.transport || null) : null,
+      bus_route: st.accommodationType === "Day Scholar" ? st.routeNumber : null,
+      bus_boarding_point: st.accommodationType === "Day Scholar" ? st.boardingPoint : null,
+      residential_address: st.residentialAddress || st.residentialLocation || st.location || null,
+      photo_url: st.photo,
+      phone_number: st.phoneNumber || st.contactNumber,
+      contact_number: st.contactNumber || st.phoneNumber,
+    }));
 
-    if (!resp.ok) {
-      const errJson = await resp.json().catch(() => null);
-      throw new Error(errJson?.detail || `Bulk student import failed (${resp.status}).`);
+    // Chunk batches cleanly so embedded < 1 MB photos stay well under serverless body limits
+    const batches: typeof mappedRecords[] = [];
+    let currentBatch: typeof mappedRecords = [];
+    let currentBytes = 0;
+    mappedRecords.forEach(rec => {
+      const recSize = JSON.stringify(rec).length;
+      if (currentBatch.length > 0 && (currentBatch.length >= 10 || currentBytes + recSize > 2_000_000)) {
+        batches.push(currentBatch);
+        currentBatch = [];
+        currentBytes = 0;
+      }
+      currentBatch.push(rec);
+      currentBytes += recSize;
+    });
+    if (currentBatch.length > 0) batches.push(currentBatch);
+
+    const allEnrolledItems: any[] = [];
+    for (const batchRecords of batches) {
+      const resp = await fetch(`${API_BASE_URL}/api/v1/students/bulk-import`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          upsert_existing: true,
+          updated_by: roleMeta[role]?.name || "A. Balaji",
+          records: batchRecords,
+        }),
+      });
+
+      if (!resp.ok) {
+        const errJson = await resp.json().catch(() => null);
+        throw new Error(errJson?.detail || `Bulk student import failed (${resp.status}).`);
+      }
+
+      const data = await resp.json();
+      summary.created_count += Number(data?.created_count || 0);
+      summary.updated_count += Number(data?.updated_count || 0);
+      summary.trained_count += Number(data?.trained_count || 0);
+      summary.failed_count += Number(data?.failed_count || 0);
+      if (Array.isArray(data?.errors)) summary.errors.push(...data.errors);
+      if (Array.isArray(data?.enrolled_students)) allEnrolledItems.push(...data.enrolled_students);
     }
 
-    const data = await resp.json();
-    summary = {
-      created_count: Number(data?.created_count || 0),
-      updated_count: Number(data?.updated_count || 0),
-      trained_count: Number(data?.trained_count || 0),
-      failed_count: Number(data?.failed_count || 0),
-      errors: Array.isArray(data?.errors) ? data.errors : [],
-    };
-
-    const dbEnrolled: StudentMatch[] = Array.isArray(data?.enrolled_students)
-      ? data.enrolled_students.map((item: any) => {
+    const dbEnrolled: StudentMatch[] = allEnrolledItems.length > 0
+      ? allEnrolledItems.map((item: any) => {
           const orig = newStudents.find(
             s => s.registerNumber.toUpperCase() === String(item.register_number || "").toUpperCase(),
           );

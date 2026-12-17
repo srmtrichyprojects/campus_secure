@@ -175,6 +175,26 @@ export function computeBatchFromYear(yr?: string): string {
   return "2026-2030";
 }
 
+function extractDriveFileIdFromValue(raw?: string | null): string | null {
+  const val = (raw || "").trim();
+  if (!val) return null;
+  const first = val.includes(",") && !val.startsWith("data:") ? val.split(",")[0].trim() : val;
+  if (/^[A-Za-z0-9_-]{24,64}$/.test(first)) return first;
+  const dMatch = first.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i);
+  if (dMatch?.[1]) return dMatch[1];
+  const qMatch = first.match(/[?&]id=([^&#]+)/i);
+  if (qMatch?.[1] && /google\.com/i.test(first)) return qMatch[1];
+  return null;
+}
+
+function formatPhotoPreviewSrc(photo?: string | null): string {
+  const val = (photo || "").trim();
+  if (!val) return "";
+  const id = extractDriveFileIdFromValue(val);
+  if (id) return `https://lh3.googleusercontent.com/d/${id}=s256`;
+  return val;
+}
+
 // Helper: dynamic class code formatter
 export function computeClassCode(dept: string, yr: string, sec: string, reg?: string): string {
   let deptCode = "GEN";
@@ -550,7 +570,7 @@ export function ManualAddStudent({
           </button>
           <div className="cso-toolbar-title-group">
             <h2>Add Student</h2>
-            <p>SRM Institute of Science and Technology · Manual Entry &amp; Face Enrollment</p>
+            <p>{DEFAULT_INSTITUTION} · Manual Entry &amp; Face Enrollment</p>
           </div>
         </div>
       </section>
@@ -1279,7 +1299,7 @@ export function ManagerStudentDirectory({
           message: trimmed,
           manager_name: editorName,
           manager_username: "manager",
-          institution: "SRM Institute of Science and Technology",
+          institution: DEFAULT_INSTITUTION,
         }),
       });
 
@@ -2013,7 +2033,7 @@ export function ManagerStudentDirectory({
                     color: "#475569"
                   }}>
                     <div><strong>From:</strong> {editorName} ({editorRole})</div>
-                    <div><strong>Institution:</strong> SRM Institute of Science and Technology</div>
+                    <div><strong>Institution:</strong> {DEFAULT_INSTITUTION}</div>
                   </div>
 
                   <label className="field">
@@ -2158,7 +2178,7 @@ export function AdminBulkStudentImport({
       "Location",
       "Boarding Point",
       "Route Number",
-      "Photo URL",
+      "Photo",
     ];
 
     const instructionsRows = [
@@ -2177,7 +2197,7 @@ export function AdminBulkStudentImport({
       ["Location", "Required if Day Scholar (Optional for Hosteller)", "e.g. Thillai Nagar, Trichy"],
       ["Boarding Point", "Required if Transport", "e.g. Trichy Central Junction"],
       ["Route Number", "Required if Transport", "e.g. Route M-14"],
-      ["Photo URL", "Required", "Google Drive link or HTTPS image URL (https://...)"],
+      ["Photo", "Required (< 1 MB)", "Google Form uploaded image (Drive link) or image pasted directly in Excel cell (< 1 MB)"],
     ];
 
     const wsStudents = XLSX.utils.aoa_to_sheet([headers]);
@@ -2396,9 +2416,26 @@ export function AdminBulkStudentImport({
           locationCols: findCols(["residential address", "residential location", "location", "address", "area"]),
           boardingPoint: findCol(["boarding point", "bus boarding point"]),
           routeNumber: findCol(["route number", "bus route", "route no"]),
-          photo: findCol(["photo url", "photo", "image url", "image"]),
+          photo: (() => {
+            const exact = findCol([
+              "photo",
+              "photo upload",
+              "upload photo",
+              "student photo",
+              "photo url",
+              "image",
+              "image upload",
+              "upload image",
+              "image url",
+              "passport photo",
+              "face photo",
+            ]);
+            if (exact !== -1) return exact;
+            return rawHeaders.findIndex(h => h.includes("photo") || h.includes("image"));
+          })(),
         };
 
+        const hasEmbeddedImages = Object.keys(embeddedRowPhotos).length > 0;
         const missingHeaders: string[] = [];
         if (colIdx.name === -1) missingHeaders.push("Name");
         if (colIdx.regNo === -1) missingHeaders.push("Register Number");
@@ -2407,7 +2444,7 @@ export function AdminBulkStudentImport({
         if (colIdx.year === -1) missingHeaders.push("Year");
         if (colIdx.section === -1) missingHeaders.push("Section");
         if (colIdx.accommodation === -1) missingHeaders.push("Accommodation Type");
-        if (colIdx.photo === -1) missingHeaders.push("Photo URL");
+        if (colIdx.photo === -1 && !hasEmbeddedImages) missingHeaders.push("Photo");
 
         if (missingHeaders.length > 0) {
           setParsedRows([]);
@@ -2431,6 +2468,11 @@ export function AdminBulkStudentImport({
         dataEntries.forEach(({ row: r, rIdx }, idx) => {
           const excelRowNum = idx + 2;
           const cell = (cIdx: number) => (cIdx >= 0 ? String(r[cIdx] ?? "").trim() : "");
+          const cellHyperlink = (cIdx: number): string => {
+            if (cIdx < 0) return "";
+            const addr = XLSX.utils.encode_cell({ r: rIdx, c: cIdx });
+            return String(worksheet[addr]?.l?.Target || "").trim();
+          };
           const firstNonEmptyCell = (cols: number[]) => {
             for (const cIdx of cols) {
               const v = cell(cIdx);
@@ -2453,7 +2495,21 @@ export function AdminBulkStudentImport({
           const residentialAddress = firstNonEmptyCell(colIdx.locationCols);
           const boardingPoint = cell(colIdx.boardingPoint);
           const routeNumber = cell(colIdx.routeNumber);
-          const photo = cell(colIdx.photo) || embeddedRowPhotos[String(rIdx)] || "";
+          const rawPhotoText = cell(colIdx.photo);
+          const rawPhotoLink = cellHyperlink(colIdx.photo);
+          const resolvedPhotoRaw = (
+            rawPhotoLink ||
+            (rawPhotoText.includes(",") && !rawPhotoText.startsWith("data:")
+              ? rawPhotoText.split(",")[0].trim()
+              : rawPhotoText) ||
+            embeddedRowPhotos[String(rIdx)] ||
+            ""
+          ).trim();
+          const driveIdFromRaw = extractDriveFileIdFromValue(resolvedPhotoRaw);
+          const photo =
+            driveIdFromRaw && !resolvedPhotoRaw.startsWith("http")
+              ? `https://drive.google.com/uc?export=view&id=${driveIdFromRaw}`
+              : resolvedPhotoRaw;
 
           const rowErrs: string[] = [];
 
@@ -2526,9 +2582,10 @@ export function AdminBulkStudentImport({
               photo.startsWith("https://") ||
               photo.startsWith("data:image/") ||
               photo.startsWith("/faces/") ||
+              Boolean(extractDriveFileIdFromValue(photo)) ||
               /\.(jpe?g|png|webp)$/i.test(photo));
           if (!isValidPhoto) {
-            rowErrs.push("missing or invalid Photo URL (expected http(s)://, Google Drive link, /faces/..., data:image/..., or image filename)");
+            rowErrs.push("missing or invalid Photo (upload an image < 1 MB in Google Forms/Excel or provide a valid image link)");
           }
 
           if (rowErrs.length > 0) {
@@ -2726,7 +2783,7 @@ export function AdminBulkStudentImport({
       <section className="cso-web-toolbar-card">
         <div className="cso-toolbar-title-group">
           <h2>Bulk Student Creation</h2>
-          <p>Upload Excel (.xlsx, .xls, .csv) student sheets to enroll records and train face recognition</p>
+          <p>Upload Excel (.xlsx, .xls, .csv) from Google Form responses or with embedded photos (&lt; 1 MB) to enroll &amp; train face recognition</p>
         </div>
         <button type="button" className="cso-bulk-toggle-btn manager-filter-btn" onClick={downloadTemplate}>
           <Download size={15} />
@@ -2758,7 +2815,7 @@ export function AdminBulkStudentImport({
             {fileName ? fileName : "Upload Student Spreadsheet"}
           </strong>
           <span style={{ fontSize: "12px", color: "#64748b" }}>
-            Click or drop an Excel (.xlsx, .xls, .csv) file with student details and photo URLs
+            Click or drop an Excel (.xlsx, .xls, .csv) sheet exported from Google Form responses or containing uploaded student photos (&lt; 1 MB)
           </span>
         </div>
 
@@ -2827,7 +2884,7 @@ export function AdminBulkStudentImport({
                       <td>
                         {s.photo ? (
                           <img
-                            src={s.photo}
+                            src={formatPhotoPreviewSrc(s.photo)}
                             alt=""
                             style={{ width: "32px", height: "32px", borderRadius: "6px", objectFit: "cover" }}
                           />
@@ -3773,6 +3830,9 @@ export function AdminLocationsDirectory({
       setShowCreate(false);
       await loadLocations();
       if (onAddAuditLog) {
+        const createdInst = normalizeInstitutionName(
+          created.institution_name || institutionNameFromId(created.institution_id),
+        );
         const { timestamp, dateTime } = nowLocalAuditTimestamps();
         onAddAuditLog({
           id: `AUD-LOC-ADD-${Date.now()}`,
@@ -3781,9 +3841,9 @@ export function AdminLocationsDirectory({
           editedBy: session?.fullName || "A. Balaji",
           editorRole: "Super admin",
           action: "Location Created",
-          institution: created.institution_name,
+          institution: createdInst,
           block: created.name,
-          actionDetails: `Added block/location "${created.name}" for ${created.institution_name}`,
+          actionDetails: `Added block/location "${created.name}" for ${createdInst}`,
           comments: "Assigned block/location to institution via Admin portal.",
         });
       }
@@ -4053,7 +4113,11 @@ export function AdminLocationsDirectory({
                   <tr key={loc.id}>
                     <td style={{ textAlign: "center", fontWeight: 700, color: "#64748b" }}>{idx + 1}</td>
                     <td><strong>{loc.name}</strong></td>
-                    <td><span className="admin-role-pill">{loc.institution_name}</span></td>
+                    <td>
+                      <span className="admin-role-pill">
+                        {normalizeInstitutionName(loc.institution_name || institutionNameFromId(loc.institution_id))}
+                      </span>
+                    </td>
                     <td>
                       <span className={`status ${loc.is_active ? "green" : "red"}`}>
                         {loc.is_active ? "Active" : "Inactive"}

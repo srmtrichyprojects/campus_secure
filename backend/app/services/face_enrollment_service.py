@@ -69,24 +69,34 @@ def _decode_image_bytes(img_bytes: bytes) -> Optional[np.ndarray]:
 
 
 def _extract_google_drive_file_id(url: str) -> Optional[str]:
-    raw = url.strip()
+    raw = (url or "").strip()
+    if not raw:
+        return None
+    if "," in raw and not raw.lower().startswith("data:"):
+        raw = raw.split(",", 1)[0].strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]{24,64}", raw):
+        return raw
     drive_match = re.search(r"drive\.google\.com/file/d/([^/?#]+)", raw, re.IGNORECASE)
     if drive_match:
         return drive_match.group(1)
     parsed = urllib.parse.urlparse(raw)
-    if "drive.google.com" in parsed.netloc.lower() and parsed.path in ("/open", "/uc"):
+    host = parsed.netloc.lower()
+    if "drive.google.com" in host or "drive.usercontent.google.com" in host or "docs.google.com" in host:
         qs = urllib.parse.parse_qs(parsed.query)
-        return (qs.get("id") or [None])[0]
+        cand = (qs.get("id") or [None])[0]
+        if cand:
+            return cand.strip()
     return None
 
 
 def _candidate_remote_image_urls(url: str) -> List[str]:
-    """Return ordered remote URLs, expanding Google Drive share links into direct download candidates."""
+    """Return ordered remote URLs, expanding Google Drive share/upload links into direct download candidates."""
     raw = url.strip()
     file_id = _extract_google_drive_file_id(raw)
     if file_id:
         return [
             f"https://drive.google.com/uc?export=download&confirm=t&id={file_id}",
+            f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t",
             f"https://lh3.googleusercontent.com/d/{file_id}=s1024",
             f"https://drive.google.com/uc?export=download&id={file_id}",
         ]
@@ -96,7 +106,8 @@ def _candidate_remote_image_urls(url: str) -> List[str]:
 def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
     """
     Decode a student's photo from:
-      - http(s):// remote URLs (including Google Drive share links)
+      - http(s):// remote URLs (including Google Drive upload/share links)
+      - bare Google Drive file IDs
       - /faces/... or /media/... static paths
       - bare filenames or relative paths under public/faces/ or uploads/
       - data:image/... base64 URIs or raw base64 payloads
@@ -107,9 +118,12 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
     raw = photo_str.strip()
     if not raw:
         return None
+    if "," in raw and not raw.lower().startswith("data:"):
+        raw = raw.split(",", 1)[0].strip()
 
-    # 1. Remote HTTP(S) image URLs (from bulk spreadsheet Photo URL column)
-    if raw.lower().startswith(("http://", "https://")):
+    # 1. Remote HTTP(S) image URLs or bare Google Drive File IDs (from Google Form uploads)
+    drive_file_id = _extract_google_drive_file_id(raw)
+    if raw.lower().startswith(("http://", "https://")) or drive_file_id:
         for fetch_url in _candidate_remote_image_urls(raw):
             try:
                 req = urllib.request.Request(
@@ -120,8 +134,11 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
                     },
                 )
                 with urllib.request.urlopen(req, timeout=15) as resp:
+                    ctype = (resp.headers.get("Content-Type") or "").lower()
                     img_bytes = resp.read(15 * 1024 * 1024 + 1)
                     if len(img_bytes) > 15 * 1024 * 1024:
+                        continue
+                    if "text/html" in ctype or img_bytes.lstrip().startswith((b"<!DOCTYPE", b"<html")):
                         continue
                     decoded = _decode_image_bytes(img_bytes)
                     if decoded is not None:
@@ -316,6 +333,10 @@ def enroll_student_biometrics(
     img = decode_student_photo(source_photo)
     if img is None:
         if strict:
+            if _extract_google_drive_file_id(source_photo):
+                raise ValueError(
+                    "Could not download uploaded Google Form image — set the Drive 'File responses' folder sharing to 'Anyone with the link -> Viewer' (or run the Apps Script sync) and retry."
+                )
             raise ValueError("Could not decode the uploaded student photo.")
         return False
 
