@@ -17,6 +17,25 @@ def is_serverless_env() -> bool:
     return bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
 
 
+def sanitize_media_ref(raw: Optional[str], *, allow_audio: bool = False) -> Optional[str]:
+    """Allow only safe image/audio data URIs, relative /faces or /media paths, or http(s) URLs."""
+    if not raw or not isinstance(raw, str):
+        return None
+    val = raw.strip()
+    if not val:
+        return None
+    low = val.lower()
+    if low.startswith("data:image/"):
+        if low.startswith("data:image/svg+xml"):
+            return None  # Reject SVG data URIs that can carry scripts
+        return val if "," in val else None
+    if allow_audio and low.startswith("data:audio/"):
+        return val if "," in val else None
+    if low.startswith(("/faces/", "/media/", "https://", "http://")):
+        return val
+    return None
+
+
 def encode_bgr_to_data_uri(image_bgr: np.ndarray, max_dim: int = 640, quality: int = 82) -> Optional[str]:
     """Resize if oversized and encode an OpenCV BGR image as a compact JPEG data URI."""
     if image_bgr is None or getattr(image_bgr, "size", 0) == 0:

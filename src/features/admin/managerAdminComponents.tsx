@@ -1,11 +1,14 @@
 import { useState, useRef, useEffect, useMemo, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import * as XLSX from "xlsx";
-import { API_BASE_URL } from "./apiConfig";
-import { getStoredSession } from "./authSession";
-import { saveOrShareBlob } from "./mobileDownloads";
-import { ensureCameraPermission } from "./cameraPermissions";
-import { getPhotoDeviationClass } from "./photoTheme";
-import { nowLocalAuditTimestamps } from "./timeUtils";
+import { API_BASE_URL } from "@/core/api/apiConfig"
+import { apiFetch } from "@/core/api/httpClient"
+import { MAX_EXCEL_FILE_BYTES } from "@/core/security/excelSafe"
+import { sanitizeMediaSrc } from "@/core/security/mediaSanitize";
+import { getStoredSession } from "@/core/auth/authSession";
+import { saveOrShareBlob } from "@/core/platform/mobileDownloads";
+import { ensureCameraPermission } from "@/core/platform/cameraPermissions";
+import { getPhotoDeviationClass } from "@/core/config/photoTheme";
+import { nowLocalAuditTimestamps } from "@/core/utils/timeUtils";
 import {
   CANONICAL_INSTITUTIONS,
   DEFAULT_INSTITUTION,
@@ -17,7 +20,7 @@ import {
   normalizeInstitutionName,
   type CampusLocationItem,
   type CanonicalInstitution,
-} from "./institutions";
+} from "@/core/config/institutions";
 import {
   AlertTriangle,
   Building2,
@@ -63,7 +66,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import type { StudentMatch, Screen, Role } from "./App";
+import type { StudentMatch, Screen, Role } from "@/core/types";
 
 export type AuditLogItem = {
   id: string;
@@ -192,7 +195,7 @@ function formatPhotoPreviewSrc(photo?: string | null): string {
   if (!val) return "";
   const id = extractDriveFileIdFromValue(val);
   if (id) return `https://lh3.googleusercontent.com/d/${id}=s256`;
-  return val;
+  return sanitizeMediaSrc(val);
 }
 
 // Helper: dynamic class code formatter
@@ -1030,7 +1033,7 @@ export function ManagerStudentDirectory({
         const url = isCsoAllInstitutions
           ? `${API_BASE_URL}/api/v1/students/?limit=500`
           : `${API_BASE_URL}/api/v1/students/?institution_id=1&limit=500`;
-        const resp = await fetch(url);
+        const resp = await apiFetch(url);
         if (resp.ok && active) {
           const data = await resp.json();
           if (Array.isArray(data)) {
@@ -1291,7 +1294,7 @@ export function ManagerStudentDirectory({
 
     setIsSending(true);
     try {
-      const resp = await fetch(`${API_BASE_URL}/api/v1/manager-requests/`, {
+      const resp = await apiFetch(`${API_BASE_URL}/api/v1/manager-requests/`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -2344,7 +2347,12 @@ export function AdminBulkStudentImport({
           return;
         }
 
-        const workbook = XLSX.read(data, { type: "array" });
+        if (file.size > MAX_EXCEL_FILE_BYTES) {
+          setParsedRows([]);
+          setUploadError("Excel file exceeds the 15 MB upload limit.");
+          return;
+        }
+        const workbook = XLSX.read(data, { type: "array", cellFormula: false, cellHTML: false });
         if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
           setParsedRows([]);
           setUploadError("The uploaded workbook contains no sheets.");
@@ -2374,7 +2382,7 @@ export function AdminBulkStudentImport({
           try {
             const fd = new FormData();
             fd.append("file", file);
-            const imgResp = await fetch(`${API_BASE_URL}/api/v1/students/extract-excel-photos`, {
+            const imgResp = await apiFetch(`${API_BASE_URL}/api/v1/students/extract-excel-photos`, {
               method: "POST",
               body: fd,
             });

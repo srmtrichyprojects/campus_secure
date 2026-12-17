@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
 import { Camera, ImagePlus, Loader2, Mic, RotateCcw, Square, Trash2 } from "lucide-react";
-import { API_BASE_URL } from "./apiConfig";
-import { getStoredSession } from "./authSession";
-import { ensureCameraPermission } from "./cameraPermissions";
-import { useLanguage } from "./i18n";
+import { API_BASE_URL } from "@/core/api/apiConfig";
+import { getStoredSession } from "@/core/auth/authSession";
+import { ensureCameraPermission } from "@/core/platform/cameraPermissions";
+import { useLanguage } from "@/core/i18n/i18n";
 
 export const CAMPUS_LOCATION_OPTIONS = [
   "Main Gate",

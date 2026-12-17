@@ -16,17 +16,17 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { API_BASE_URL } from "./apiConfig";
-import { getStoredSession } from "./authSession";
-import { translateStatusText, useLanguage } from "./i18n";
-import { getPhotoDeviationClass } from "./photoTheme";
-import { parseBackendUtcDate } from "./timeUtils";
+import { API_BASE_URL } from "@/core/api/apiConfig";
+import { getStoredSession } from "@/core/auth/authSession";
+import { translateStatusText, useLanguage } from "@/core/i18n/i18n";
+import { getPhotoDeviationClass } from "@/core/config/photoTheme";
+import { parseBackendUtcDate } from "@/core/utils/timeUtils";
 import {
   CAMPUS_LOCATION_OPTIONS,
   ProofPhotoPicker,
   VoiceCommentField,
   VoiceNoteRecorder,
-} from "./voiceToText";
+} from "@/features/voice/voiceToText";
 
 export type ReportClassification = "AUTHORISED" | "UNAUTHORISED";
 export type ReportStatus = "PENDING REVIEW" | "ESCALATED TO CSO" | "ACTION TAKEN" | "REVOKED";

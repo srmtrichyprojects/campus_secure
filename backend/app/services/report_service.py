@@ -30,7 +30,7 @@ from app.services.institution_scope import (
     effective_cso_institution_id,
     resolve_report_institution_id,
 )
-from app.services.media_utils import persist_captured_photo
+from app.services.media_utils import persist_captured_photo, sanitize_media_ref
 
 
 def _utcnow() -> datetime:
@@ -40,7 +40,12 @@ def _utcnow() -> datetime:
 def _persist_proof_photo(proof_photo: Optional[str]) -> Optional[str]:
     if not proof_photo or not proof_photo.strip():
         return None
-    raw = proof_photo.strip()
+    raw = sanitize_media_ref(proof_photo, allow_audio=False)
+    if not raw:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported or unsafe proof photo format.",
+        )
     if raw.startswith("data:image/"):
         try:
             header, b64_part = raw.split(",", 1)
@@ -64,7 +69,12 @@ def _persist_proof_photo(proof_photo: Optional[str]) -> Optional[str]:
 def _persist_voice_note(voice_note: Optional[str]) -> Optional[str]:
     if not voice_note or not voice_note.strip():
         return None
-    raw = voice_note.strip()
+    raw = sanitize_media_ref(voice_note, allow_audio=True)
+    if not raw:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported or unsafe voice note format.",
+        )
     if raw.startswith("data:audio/"):
         if "," not in raw:
             raise HTTPException(

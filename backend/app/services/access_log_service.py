@@ -103,6 +103,12 @@ def list_access_logs(
     elif role == "students":
         # Student Affairs
         q = q.filter(AccessLog.person_type == "Student")
+    elif role == "manager":
+        # Managers only see authorised/verified institutional entries, never unauthorized security alerts
+        q = q.filter(
+            AccessLog.verification_status != "Unauthorized",
+            AccessLog.review_status != "Unauthorised",
+        )
 
     if person_type and person_type != "All":
         q = q.filter(AccessLog.person_type == person_type)

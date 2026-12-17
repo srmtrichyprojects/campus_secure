@@ -1,19 +1,7 @@
 import { Preferences } from "@capacitor/preferences";
-import type { Role } from "./App";
+import type { StoredSession } from "../types";
 
-export interface StoredSession {
-  role: Role;
-  username: string;
-  email?: string;
-  phoneNumber?: string;
-  fullName: string;
-  institutionId?: number | null;
-  institutionName?: string;
-  token?: string;
-  refreshToken?: string;
-  deviceId?: string;
-  timestamp: number;
-}
+export type { StoredSession };
 
 const SESSION_KEY = "campus_secure_auth_session";
 const DEVICE_ID_KEY = "campus_secure_device_id";

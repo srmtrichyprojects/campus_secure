@@ -5,11 +5,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
+from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
 from app.core.institutions import normalize_institution_name
 from app.models.manager_request import ManagerRequest
 from app.models.notification import Notification
 from app.models.audit_log import AuditLog
+from app.models.user import User
 from app.schemas.manager_request import (
     ManagerRequestCreate,
     AdminReplyCreate,
@@ -53,6 +55,7 @@ def to_response_dict(req: ManagerRequest) -> dict:
 def create_manager_request(
     data: ManagerRequestCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["manager", "admin"])),
 ):
     subject = data.subject.strip()
     message = data.message.strip()
@@ -68,9 +71,9 @@ def create_manager_request(
     now = datetime.now(timezone.utc)
     time_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
-    manager_name = (data.manager_name or "Priya Raman").strip()
+    manager_name = (current_user.full_name or data.manager_name or "Institute Manager").strip()
     institution = normalize_institution_name(data.institution)
-    manager_username = (data.manager_username or "manager").strip()
+    manager_username = (current_user.username or data.manager_username or "manager").strip()
 
     new_request = ManagerRequest(
         request_id=req_id,
@@ -190,11 +193,14 @@ def list_manager_requests(
     status_filter: Optional[str] = Query(None, alias="status"),
     manager_username: Optional[str] = Query(None),
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["manager", "admin"])),
 ):
     q = db.query(ManagerRequest)
     if status_filter and status_filter != "All":
         q = q.filter(ManagerRequest.status == status_filter)
-    if manager_username:
+    if current_user.role == "manager":
+        q = q.filter(ManagerRequest.manager_username == current_user.username)
+    elif manager_username:
         q = q.filter(ManagerRequest.manager_username == manager_username)
 
     requests = q.order_by(desc(ManagerRequest.id)).all()
@@ -205,24 +211,30 @@ def list_manager_requests(
 def get_manager_request(
     request_id: str,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["manager", "admin"])),
 ):
     req = db.query(ManagerRequest).filter(ManagerRequest.request_id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Request not found.")
+    if current_user.role == "manager" and req.manager_username != current_user.username:
+        raise HTTPException(status_code=403, detail="Access denied.")
     return to_response_dict(req)
 
 
 @router.post("/{request_id}/view")
 def mark_request_viewed(
     request_id: str,
-    admin_name: Optional[str] = Query("Avery Williams"),
-    admin_username: Optional[str] = Query("admin"),
+    admin_name: Optional[str] = Query(None),
+    admin_username: Optional[str] = Query(None),
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["admin"])),
 ):
     req = db.query(ManagerRequest).filter(ManagerRequest.request_id == request_id).first()
     if not req:
         raise HTTPException(status_code=404, detail="Request not found.")
 
+    resolved_admin_name = current_user.full_name or admin_name or "Super Admin"
+    resolved_admin_username = current_user.username or admin_username or "admin"
     now = datetime.now(timezone.utc)
     time_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -230,8 +242,8 @@ def mark_request_viewed(
     if req.status == "Sent":
         req.status = "Viewed"
         req.admin_viewed_at = now
-        req.admin_name = admin_name
-        req.admin_username = admin_username
+        req.admin_name = resolved_admin_name
+        req.admin_username = resolved_admin_username
 
         # Mark notification as read
         notif = (
@@ -244,7 +256,7 @@ def mark_request_viewed(
 
         # AuditLog entry: Admin viewed request
         audit_viewed = AuditLog(
-            actor_username=admin_username or "admin",
+            actor_username=resolved_admin_username,
             actor_role="Super admin",
             action="Request Viewed by Admin",
             target_type="ManagerRequest",
@@ -271,7 +283,7 @@ def mark_request_viewed(
                 "requestId": request_id,
                 "timestamp": time_str,
                 "dateTime": now.isoformat(),
-                "editedBy": admin_name or "Avery Williams",
+                "editedBy": resolved_admin_name,
                 "editorRole": "Super admin",
                 "action": "Request Viewed by Admin",
                 "institution": req.institution,
@@ -288,6 +300,7 @@ def reply_to_manager_request(
     request_id: str,
     data: AdminReplyCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["admin"])),
 ):
     reply_msg = data.reply_message.strip()
     if not reply_msg:
@@ -302,8 +315,8 @@ def reply_to_manager_request(
     now = datetime.now(timezone.utc)
     time_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
-    admin_name = (data.admin_name or "Avery Williams").strip()
-    admin_username = (data.admin_username or "admin").strip()
+    admin_name = (current_user.full_name or data.admin_name or "Super Admin").strip()
+    admin_username = (current_user.username or data.admin_username or "admin").strip()
 
     req.status = "Replied"
     req.reply_message = reply_msg
@@ -412,6 +425,7 @@ def reply_to_manager_request(
 @router.get("/audit-logs/all")
 def get_request_audit_logs(
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["manager", "admin"])),
 ):
     logs = (
         db.query(AuditLog)

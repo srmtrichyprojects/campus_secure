@@ -1,7 +1,7 @@
-import React from 'react'
-import ReactDOM from 'react-dom/client'
-import App from './App'
-import './index.css'
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App';
+import './index.css';
 
 class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
   constructor(props: { children: React.ReactNode }) {
@@ -17,9 +17,22 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { err
   render() {
     if (this.state.error) {
       return (
-        <div style={{ padding: '24px', color: '#b91c1c', background: '#fef2f2', fontFamily: 'monospace', maxWidth: '600px', margin: '40px auto', borderRadius: '12px', border: '1px solid #fecaca' }}>
+        <div
+          style={{
+            padding: '24px',
+            color: '#b91c1c',
+            background: '#fef2f2',
+            fontFamily: 'monospace',
+            maxWidth: '600px',
+            margin: '40px auto',
+            borderRadius: '12px',
+            border: '1px solid #fecaca',
+          }}
+        >
           <h2 style={{ margin: '0 0 12px' }}>Runtime Error</h2>
-          <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '12px' }}>{String(this.state.error.stack || this.state.error.message)}</pre>
+          <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '12px' }}>
+            {String(this.state.error.message || 'An unexpected application error occurred.')}
+          </pre>
         </div>
       );
     }
@@ -30,7 +43,18 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { err
 window.addEventListener('error', (event) => {
   const el = document.getElementById('root');
   if (el && (!el.children.length || el.children[0]?.id === 'root')) {
-    el.innerHTML = `<div style="padding:24px;color:#b91c1c;background:#fef2f2;font-family:monospace;max-width:600px;margin:40px auto;border-radius:12px;border:1px solid #fecaca"><h2 style="margin:0 0 12px">Uncaught Script Error</h2><pre style="white-space:pre-wrap;word-break:break-word;font-size:12px">${event.message}\n${event.filename}:${event.lineno}:${event.colno}</pre></div>`;
+    const box = document.createElement('div');
+    box.style.cssText =
+      'padding:24px;color:#b91c1c;background:#fef2f2;font-family:monospace;max-width:600px;margin:40px auto;border-radius:12px;border:1px solid #fecaca';
+    const heading = document.createElement('h2');
+    heading.style.margin = '0 0 12px';
+    heading.textContent = 'Uncaught Script Error';
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'white-space:pre-wrap;word-break:break-word;font-size:12px';
+    pre.textContent = `${event.message || 'Unknown error'}\n${event.filename || ''}:${event.lineno || 0}:${event.colno || 0}`;
+    box.appendChild(heading);
+    box.appendChild(pre);
+    el.replaceChildren(box);
   }
 });
 
@@ -40,4 +64,4 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <App />
     </ErrorBoundary>
   </React.StrictMode>,
-)
+);

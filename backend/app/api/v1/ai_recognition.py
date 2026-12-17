@@ -20,9 +20,9 @@ from app.models.staff import Staff
 from app.models.access_log import AccessLog
 from app.models.biometric import BiometricTemplate
 from app.services.access_log_service import log_access_event
-from app.services.media_utils import persist_captured_photo
+from app.services.media_utils import persist_captured_photo, sanitize_media_ref
 from app.schemas.access_log import AccessLogCreate
-from app.api.deps import get_current_user_optional
+from app.api.deps import get_current_user_optional, require_roles
 from app.models.user import User
 
 from app.core.config import settings
@@ -85,7 +85,11 @@ def _norm_residence_label(raw: Optional[str]) -> Optional[str]:
 def decode_base64_image(base64_str: str) -> np.ndarray:
     if "," in base64_str:
         base64_str = base64_str.split(",", 1)[1]
+    if len(base64_str) > 15 * 1024 * 1024:
+        raise ValueError("Image payload exceeds maximum allowed size.")
     img_bytes = base64.b64decode(base64_str)
+    if len(img_bytes) > 10 * 1024 * 1024:
+        raise ValueError("Decoded image exceeds 10 MB limit.")
     nparr = np.frombuffer(img_bytes, np.uint8)
     img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
     return img
@@ -96,7 +100,7 @@ def _save_scan_snapshot(image_base64: Optional[str] = None, probe_img: Optional[
         if image_base64 and image_base64.strip():
             raw = image_base64.strip()
             if raw.startswith(("/", "http://", "https://")):
-                return raw
+                return sanitize_media_ref(raw, allow_audio=False)
             if probe_img is None:
                 probe_img = decode_base64_image(raw)
         if probe_img is not None and getattr(probe_img, "size", 0) > 0:
@@ -757,7 +761,10 @@ def verify_face_endpoint(
 
 
 @router.post("/evaluate")
-def evaluate_ai_pipeline(db: Session = Depends(get_db)):
+def evaluate_ai_pipeline(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(["admin", "cso"])),
+):
     from ai.evaluator import run_benchmark, evaluate_enrolled_dataset
     benchmarks = run_benchmark()
     eval_results = evaluate_enrolled_dataset()

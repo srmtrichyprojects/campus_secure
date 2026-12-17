@@ -12,7 +12,6 @@ from app.schemas.student import (
     StudentBulkImportResponse,
     AccommodationUpdateRequest,
     StudentAccommodationOut,
-    AccommodationHistoryOut,
 )
 from app.services.student_service import (
     get_student_by_register_number,
@@ -23,7 +22,7 @@ from app.services.student_service import (
     get_student_accommodation,
     update_student_accommodation,
 )
-from app.api.deps import get_current_user, get_current_user_optional
+from app.api.deps import get_current_user
 from app.api.v1.admin_settings import (
     DEFAULT_MANAGER_EDIT_PERMISSIONS,
     KEY_MANAGER_PERMISSIONS,
@@ -33,12 +32,23 @@ from app.models.user import User
 
 router = APIRouter(prefix="/students", tags=["Students"])
 
+MAX_EXCEL_UPLOAD_BYTES = 15 * 1024 * 1024  # 15 MB cap
+
 
 def _forbid_cso(current_user: Optional[User]) -> None:
     if current_user and current_user.role == "cso":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="CSO cannot access student data.",
+        )
+
+
+def _ensure_student_write_role(current_user: User) -> None:
+    _forbid_cso(current_user)
+    if current_user.role not in ("admin", "manager", "welfare", "students", "supervisor"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not permitted to modify student records.",
         )
 
 
@@ -51,14 +61,18 @@ def list_students_endpoint(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
+    _forbid_cso(current_user)
+    scoped_inst_id = institution_id
+    if current_user.role == "manager" and current_user.institution_id:
+        scoped_inst_id = int(current_user.institution_id)
     return search_students(
         db,
         query=query,
         department=department,
         residence_type=residence_type,
-        institution_id=institution_id,
+        institution_id=scoped_inst_id,
         skip=skip,
         limit=limit,
     )
@@ -68,7 +82,7 @@ def list_students_endpoint(
 def get_accommodation_endpoint(
     register_number: str,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
     _forbid_cso(current_user)
     res = get_student_accommodation(db, register_number)
@@ -86,34 +100,32 @@ def update_accommodation_endpoint(
     register_number: str,
     payload: AccommodationUpdateRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
-    _forbid_cso(current_user)
+    _ensure_student_write_role(current_user)
     try:
-        updated_by = payload.updated_by
-        if current_user and current_user.full_name:
-            updated_by = current_user.full_name
-        elif not updated_by:
-            updated_by = "Student Welfare"
+        updated_by = current_user.full_name or payload.updated_by or "Student Welfare"
         payload.updated_by = updated_by
-
         return update_student_accommodation(db, register_number, payload)
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to update student accommodation details.",
+        )
 
 
 @router.post("/bulk-import", response_model=StudentBulkImportResponse)
 def bulk_import_students_endpoint(
     payload: StudentBulkImportRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
     _forbid_cso(current_user)
-    if current_user and current_user.role in ("security", "staff"):
+    if current_user.role not in ("admin", "manager", "welfare", "students"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted to bulk import students.")
-    actor_name = (payload.updated_by or (current_user.full_name if current_user else None) or "A. Balaji").strip()
+    actor_name = (current_user.full_name or payload.updated_by or "Admin").strip()
     return bulk_import_students_with_training(
         db,
         payload.records,
@@ -125,11 +137,19 @@ def bulk_import_students_endpoint(
 @router.post("/extract-excel-photos")
 async def extract_excel_embedded_photos(
     file: UploadFile = File(...),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
     """Extract embedded images anchored in Excel rows (0-based Excel row index -> data URI)."""
     _forbid_cso(current_user)
-    content = await file.read()
+    if current_user.role not in ("admin", "manager", "welfare", "students"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted to process student Excel files.")
+    if not (file.filename or "").lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Please upload a valid .xlsx workbook.")
+
+    content = await file.read(MAX_EXCEL_UPLOAD_BYTES + 1)
+    if len(content) > MAX_EXCEL_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Workbook exceeds 15 MB limit.")
+
     row_images: Dict[int, str] = {}
     try:
         import openpyxl
@@ -164,7 +184,7 @@ async def extract_excel_embedded_photos(
 def get_student_by_register_endpoint(
     register_number: str,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
     _forbid_cso(current_user)
     student = get_student_by_register_number(db, register_number)
@@ -177,11 +197,13 @@ def get_student_by_register_endpoint(
 def create_student_endpoint(
     student_in: StudentCreate,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
     _forbid_cso(current_user)
-    if current_user and current_user.role in ("security", "staff"):
+    if current_user.role not in ("admin", "manager", "welfare", "students"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted to enroll students.")
+    if current_user.role == "manager" and current_user.institution_id and not student_in.institution_id:
+        student_in.institution_id = int(current_user.institution_id)
     existing = get_student_by_register_number(db, student_in.register_number)
     if existing:
         raise HTTPException(status_code=400, detail="Student register number already exists.")
@@ -197,12 +219,12 @@ def update_student_endpoint(
     register_number: str,
     payload: StudentUpdate,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
     _forbid_cso(current_user)
-    if current_user and current_user.role in ("security", "staff"):
+    if current_user.role not in ("admin", "manager", "welfare", "students"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted to update student records.")
-    if current_user and current_user.role == "manager":
+    if current_user.role == "manager":
         perm_cfg, _ = get_permission_config(db, KEY_MANAGER_PERMISSIONS, DEFAULT_MANAGER_EDIT_PERMISSIONS)
         existing_student = get_student_by_register_number(db, register_number)
         if not existing_student:
@@ -257,7 +279,7 @@ def update_student_endpoint(
                         status_code=status.HTTP_403_FORBIDDEN,
                         detail=f"Field '{label}' is locked by Super admin.",
                     )
-    if current_user and current_user.full_name and not payload.updated_by:
+    if current_user.full_name and not payload.updated_by:
         payload.updated_by = current_user.full_name
     try:
         updated = update_student_record(db, register_number, payload)
@@ -275,7 +297,7 @@ def enroll_student_face_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _forbid_cso(current_user)
+    _ensure_student_write_role(current_user)
     from app.services.face_enrollment_service import enroll_student_biometrics
 
     student = get_student_by_register_number(db, register_number)
@@ -289,4 +311,3 @@ def enroll_student_face_endpoint(
     except ValueError as ve:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
-

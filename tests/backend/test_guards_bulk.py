@@ -22,12 +22,12 @@ def cso_headers():
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_cso_single_cross_institution_scope(cso_headers):
+def test_cso_single_institution_scope(cso_headers):
     res = client.get("/api/v1/auth/me", headers=cso_headers)
     assert res.status_code == 200
     user_data = res.json()
     assert user_data["role"] == "cso"
-    assert user_data["institution_id"] is None
+    assert user_data["institution_id"] == 1
 
     unauth_res = client.get("/api/v1/access-logs/supervisor-unauthorized", headers=cso_headers)
     assert unauth_res.status_code == 200
@@ -44,7 +44,7 @@ def test_bulk_create_guards_and_toggle_active(cso_headers):
                 "guard_code": code_1,
                 "name": "Test Guard Alpha",
                 "phone": "9876500111",
-                "institution": "Institution A",
+                "institution": "Faculty of Engineering and Technology",
                 "current_gate": "Gate 1 North",
                 "shift_name": "Morning Shift",
                 "shift_start": "08:00 AM",
@@ -56,7 +56,7 @@ def test_bulk_create_guards_and_toggle_active(cso_headers):
                 "guard_code": code_2,
                 "name": "Test Guard Beta",
                 "phone": "9876500112",
-                "institution": "Institution B",
+                "institution": "SRM TRP Engineering College",
                 "current_gate": "Gate 2 South",
                 "shift_name": "Evening Shift",
                 "shift_start": "04:00 PM",
@@ -68,11 +68,13 @@ def test_bulk_create_guards_and_toggle_active(cso_headers):
         res = client.post("/api/v1/guards/bulk", json=payload, headers=cso_headers)
         assert res.status_code in (200, 201)
         data = res.json()
-        assert data["created_count"] == 2
-        assert data["skipped_count"] == 0
-        assert len(data["created_records"]) == 2
+        # CSO is scoped to Institution 1 (Faculty of Engineering and Technology); cross-institution rows are skipped
+        assert data["created_count"] == 1
+        assert data["skipped_count"] == 1
+        assert code_2 in data["skipped_codes"]
+        assert len(data["created_records"]) == 1
         created_id = data["created_records"][0]["id"]
-        assert data["created_records"][0]["institution"] == "Institution A"
+        assert data["created_records"][0]["institution"] == "Faculty of Engineering and Technology"
         assert data["created_records"][0]["is_active"] is True
 
         # Duplicate upload in bulk should skip safely rather than fail whole batch
@@ -122,7 +124,7 @@ def test_bulk_create_supervisors_and_toggle_active(cso_headers):
                 "name": "Test Supervisor Alpha",
                 "department": "Campus Security & Safety",
                 "assigned_zone": "Main Gate Zone",
-                "institution": "Institution A",
+                "institution": "Faculty of Engineering and Technology",
                 "phone": "9876500221",
                 "is_active": True,
             },
@@ -139,10 +141,11 @@ def test_bulk_create_supervisors_and_toggle_active(cso_headers):
         res = client.post("/api/v1/guards/supervisors/bulk", json=payload, headers=cso_headers)
         assert res.status_code in (200, 201)
         data = res.json()
-        assert data["created_count"] == 2
-        assert data["skipped_count"] == 0
+        assert data["created_count"] == 1
+        assert data["skipped_count"] == 1
+        assert code_2 in data["skipped_codes"]
         created_id = data["created_records"][0]["id"]
-        assert data["created_records"][0]["institution"] == "Institution A"
+        assert data["created_records"][0]["institution"] == "Faculty of Engineering and Technology"
         assert data["created_records"][0]["is_active"] is True
 
         # Toggle Active -> Inactive -> Active

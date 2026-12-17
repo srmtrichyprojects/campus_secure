@@ -19,9 +19,9 @@ import {
   UserCog,
   Users,
 } from "lucide-react";
-import type { StoredSession } from "./authSession";
-import { DEFAULT_INSTITUTION, getSessionInstitution } from "./institutions";
-import type { Role, Screen } from "./App";
+import type { StoredSession } from "@/core/auth/authSession";
+import { DEFAULT_INSTITUTION, getSessionInstitution } from "@/core/config/institutions";
+import type { Role, Screen } from "@/core/types";
 
 export type WebAlertNotification = {
   id: string;

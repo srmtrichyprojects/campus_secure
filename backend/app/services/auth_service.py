@@ -95,11 +95,14 @@ def record_device_logout(db: Session, user_id: int, device_id: Optional[str] = N
     return len(sessions)
 
 
-def get_active_device_counts(db: Session) -> List[DeviceCountOut]:
+def get_active_device_counts(
+    db: Session,
+    institution_id: Optional[int] = None,
+) -> List[DeviceCountOut]:
     from sqlalchemy import case
 
     active_sum = func.sum(case((UserDeviceSession.is_active.is_(True), 1), else_=0))
-    rows = (
+    query = (
         db.query(
             User.id,
             User.username,
@@ -114,7 +117,11 @@ def get_active_device_counts(db: Session) -> List[DeviceCountOut]:
             func.max(UserDeviceSession.logged_out_at).label("logged_out_at"),
         )
         .join(UserDeviceSession, UserDeviceSession.user_id == User.id)
-        .group_by(User.id)
+    )
+    if institution_id is not None:
+        query = query.filter(User.institution_id == int(institution_id))
+    rows = (
+        query.group_by(User.id)
         .order_by(func.max(UserDeviceSession.last_login_at).desc())
         .all()
     )

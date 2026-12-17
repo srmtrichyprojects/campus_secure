@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "./apiConfig";
+import { API_BASE_URL } from "../api/apiConfig";
 
 export const CANONICAL_INSTITUTIONS = [
   "Faculty of Engineering and Technology",
@@ -265,7 +265,8 @@ export async function fetchScopedLocations(
 ): Promise<CampusLocationItem[]> {
   try {
     const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
+    const authToken = token || (typeof localStorage !== "undefined" ? localStorage.getItem("campus_token") : null);
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
     const res = await fetch(
       `${API_BASE_URL}/api/v1/locations/?active_only=${activeOnly ? "true" : "false"}`,
       { headers },

@@ -4,12 +4,17 @@ from pydantic import BaseModel, Field
 
 
 class LoginRequest(BaseModel):
-    username: str = Field(..., example="security")
-    password: str = Field(..., example="12345")
+    username: str = Field(..., max_length=150)
+    password: str = Field(..., max_length=256)
     device_id: Optional[str] = Field(None, max_length=128)
 
 
 class LogoutRequest(BaseModel):
+    device_id: Optional[str] = Field(None, max_length=128)
+
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=16, max_length=2048)
     device_id: Optional[str] = Field(None, max_length=128)
 
 

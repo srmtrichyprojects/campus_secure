@@ -53,7 +53,13 @@ def mark_read_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    notif = mark_notification_read(db, notification_id)
+    notif = db.query(Notification).filter(Notification.id == notification_id).first()
     if not notif:
         raise HTTPException(status_code=404, detail="Notification not found.")
+    if current_user.role != "admin":
+        if notif.recipient_role and notif.recipient_role != current_user.role:
+            raise HTTPException(status_code=403, detail="Access denied for this notification.")
+        if notif.recipient_username and notif.recipient_username != current_user.username:
+            raise HTTPException(status_code=403, detail="Access denied for this notification.")
+    notif = mark_notification_read(db, notification_id)
     return {"success": True, "id": notif.id, "is_read": notif.is_read}

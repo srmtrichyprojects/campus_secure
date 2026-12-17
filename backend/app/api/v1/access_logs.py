@@ -31,8 +31,8 @@ from app.services.institution_scope import (
     resolve_report_institution_id,
 )
 from app.core.institutions import normalize_institution_name
-from app.services.media_utils import persist_captured_photo
-from app.api.deps import get_current_user, get_current_user_optional, require_roles
+from app.services.media_utils import persist_captured_photo, sanitize_media_ref
+from app.api.deps import get_current_user, require_roles
 from app.models.user import User
 
 router = APIRouter(prefix="/access-logs", tags=["Access Logs & Audits"])
@@ -47,18 +47,21 @@ def get_logs(
     skip: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=500),
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
+    scoped_inst_id = effective_cso_institution_id(current_user)
+    if scoped_inst_id is None and current_user.role == "manager" and current_user.institution_id:
+        scoped_inst_id = int(current_user.institution_id)
     return list_access_logs(
         db,
-        role=current_user.role if current_user else "admin",
+        role=current_user.role,
         person_type=person_type,
         review_status=review_status,
         verification_status=verification_status,
         query=query,
         skip=skip,
         limit=limit,
-        institution_id=effective_cso_institution_id(current_user),
+        institution_id=scoped_inst_id,
     )
 
 
@@ -66,10 +69,16 @@ def get_logs(
 def record_access_log(
     log_data: AccessLogCreate,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
+    if log_data.snapshot_url:
+        log_data.snapshot_url = sanitize_media_ref(log_data.snapshot_url, allow_audio=False)
+    if log_data.proof_photo:
+        log_data.proof_photo = sanitize_media_ref(log_data.proof_photo, allow_audio=False)
+    if log_data.voice_note:
+        log_data.voice_note = sanitize_media_ref(log_data.voice_note, allow_audio=True)
     if not log_data.guard_name:
-        log_data.guard_name = current_user.full_name if current_user else "Security Officer"
+        log_data.guard_name = current_user.full_name or "Security Officer"
     return log_access_event(db, log_data)
 
 
@@ -78,45 +87,42 @@ def review_log_endpoint(
     log_id: str,
     review: AccessLogReviewRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
     effective_sup_id = 1
     actor_name = "Campus Supervisor"
     actor_number = "SUP-01"
 
-    if review.action_type == "Revoked":
-        if not current_user or current_user.role != "cso":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only CSO can revoke records.",
-            )
+    if review.action_type == "Revoked" and current_user.role != "cso":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only CSO can revoke records.",
+        )
 
-    if current_user:
-        if current_user.role == "supervisor":
-            sup = db.query(Supervisor).filter(
-                (Supervisor.user_id == current_user.id) | (Supervisor.name == current_user.full_name)
-            ).first()
-            if sup:
-                effective_sup_id = sup.id
-                actor_number = sup.supervisor_code
-            else:
-                actor_number = f"SUP-{current_user.id:02d}"
-            actor_name = current_user.full_name
-        elif current_user.role in ("admin", "cso"):
-            actor_name = current_user.full_name
-            actor_number = f"ADM-{current_user.id:02d}"
-            effective_sup_id = None
+    if current_user.role == "supervisor":
+        sup = db.query(Supervisor).filter(
+            (Supervisor.user_id == current_user.id) | (Supervisor.name == current_user.full_name)
+        ).first()
+        if sup:
+            effective_sup_id = sup.id
+            actor_number = sup.supervisor_code
         else:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Forbidden: User role does not have permission to review access logs.",
-            )
+            actor_number = f"SUP-{current_user.id:02d}"
+        actor_name = current_user.full_name
+    elif current_user.role in ("admin", "cso"):
+        actor_name = current_user.full_name
+        actor_number = f"ADM-{current_user.id:02d}"
+        effective_sup_id = None
     else:
-        # Browser frontend / unauthenticated local context defaults to campus supervisor
-        if review.supervisor_name:
-            actor_name = review.supervisor_name
-        if review.supervisor_id:
-            actor_number = review.supervisor_id
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: User role does not have permission to review access logs.",
+        )
+
+    if review.proof_photo:
+        review.proof_photo = sanitize_media_ref(review.proof_photo, allow_audio=False)
+    if review.voice_note:
+        review.voice_note = sanitize_media_ref(review.voice_note, allow_audio=True)
 
     try:
         return review_access_log(
@@ -138,7 +144,7 @@ def review_log_endpoint(
 def review_event_endpoint(
     review: AccessLogReviewRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
     target_id = review.event_id or "unauthorized-event"
     return review_log_endpoint(
@@ -242,7 +248,7 @@ def get_supervisor_unauthorized_records(
     to_date: Optional[str] = Query(None),
     supervisor_id: Optional[int] = Query(None),
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Retrieve unauthorized person records within the Campus Supervisor's scope.
@@ -387,19 +393,20 @@ def record_unauthorized_report(
     if req.image_base64 and req.image_base64.strip():
         raw_img = req.image_base64.strip()
         if raw_img.startswith(("/", "http://", "https://")):
-            snapshot_url = raw_img
+            snapshot_url = sanitize_media_ref(raw_img, allow_audio=False)
         else:
             try:
                 b64_str = raw_img
                 if "," in b64_str:
                     _, b64_str = b64_str.split(",", 1)
-                raw_bytes = base64.b64decode(b64_str)
-                snapshot_url = persist_captured_photo(
-                    raw_bytes=raw_bytes,
-                    upload_subdir="intruders",
-                    public_subdir="captured",
-                    prefix="intruder",
-                )
+                if len(b64_str) <= 15 * 1024 * 1024:
+                    raw_bytes = base64.b64decode(b64_str)
+                    snapshot_url = persist_captured_photo(
+                        raw_bytes=raw_bytes,
+                        upload_subdir="intruders",
+                        public_subdir="captured",
+                        prefix="intruder",
+                    )
             except Exception as e:
                 print(f"Error saving intruder image: {e}")
 
@@ -466,7 +473,7 @@ class WorklogOfficerScanSummary(BaseModel):
 @router.get("/worklog-scan-summary", response_model=List[WorklogOfficerScanSummary])
 def get_worklog_scan_summary(
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(require_roles(["admin", "cso", "supervisor"])),
 ):
     """Aggregate per-officer Authorised, Unauthorised, and Misbehavior scan counts.
 

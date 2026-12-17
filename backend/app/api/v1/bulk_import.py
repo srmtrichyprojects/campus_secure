@@ -50,18 +50,26 @@ def download_sample_template():
     return Response(content=output.getvalue(), headers=headers, media_type=headers["Content-Type"])
 
 
+MAX_BULK_EXCEL_BYTES = 15 * 1024 * 1024  # 15 MB cap
+
+
 @router.post("/preview", response_model=BulkImportPreviewResponse)
 async def preview_bulk_excel(
     file: UploadFile = File(...),
     current_user: User = Depends(require_roles(["access-supervisor", "supervisor", "admin"])),
 ):
-    if not file.filename.endswith((".xlsx", ".xls")):
+    if not (file.filename or "").lower().endswith((".xlsx", ".xls")):
         raise HTTPException(
             status_code=400,
             detail="Invalid file format. Please upload a valid Excel (.xlsx) file.",
         )
 
-    content = await file.read()
+    content = await file.read(MAX_BULK_EXCEL_BYTES + 1)
+    if len(content) > MAX_BULK_EXCEL_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Excel file exceeds 15 MB limit.",
+        )
     try:
         preview = parse_bulk_excel(content)
         return preview

@@ -1,9 +1,12 @@
 import base64
 import io
+import ipaddress
 import json
 import os
 import re
+import socket
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -43,6 +46,67 @@ def _get_models() -> Tuple[FaceDetector, FaceEmbedder]:
 
 def _resolve_repo_path(*parts: str) -> str:
     return os.path.abspath(os.path.join(_REPO_ROOT, *parts))
+
+
+def _is_within_dir(base_dir: str, target_path: str) -> bool:
+    try:
+        base_real = os.path.realpath(base_dir)
+        target_real = os.path.realpath(target_path)
+        return os.path.commonpath([base_real, target_real]) == base_real
+    except Exception:
+        return False
+
+
+def _is_safe_public_url(url: str) -> bool:
+    """Block SSRF against loopback, private, link-local (AWS metadata), and reserved IP ranges."""
+    try:
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme.lower() not in ("http", "https"):
+            return False
+        host = (parsed.hostname or "").strip().lower()
+        if not host or host in {"localhost", "ip6-localhost", "metadata.google.internal"}:
+            return False
+        try:
+            ip_literal = ipaddress.ip_address(host)
+            return not (
+                ip_literal.is_private
+                or ip_literal.is_loopback
+                or ip_literal.is_link_local
+                or ip_literal.is_multicast
+                or ip_literal.is_reserved
+                or ip_literal.is_unspecified
+            )
+        except ValueError:
+            pass
+
+        addr_infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        if not addr_infos:
+            return False
+        for info in addr_infos:
+            resolved_ip = info[4][0]
+            ip_obj = ipaddress.ip_address(resolved_ip.split("%", 1)[0])
+            if (
+                ip_obj.is_private
+                or ip_obj.is_loopback
+                or ip_obj.is_link_local
+                or ip_obj.is_multicast
+                or ip_obj.is_reserved
+                or ip_obj.is_unspecified
+            ):
+                return False
+        return True
+    except Exception:
+        return False
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _is_safe_public_url(newurl):
+            raise urllib.error.URLError("Blocked unsafe redirect target")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_SAFE_URL_OPENER = urllib.request.build_opener(_SafeRedirectHandler)
 
 
 def _decode_image_bytes(img_bytes: bytes) -> Optional[np.ndarray]:
@@ -125,6 +189,9 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
     drive_file_id = _extract_google_drive_file_id(raw)
     if raw.lower().startswith(("http://", "https://")) or drive_file_id:
         for fetch_url in _candidate_remote_image_urls(raw):
+            if not _is_safe_public_url(fetch_url):
+                print(f"[FaceEnrollment] Blocked unsafe remote photo URL: '{fetch_url}'")
+                continue
             try:
                 req = urllib.request.Request(
                     fetch_url,
@@ -133,7 +200,7 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
                         "Accept": "image/*,*/*;q=0.8",
                     },
                 )
-                with urllib.request.urlopen(req, timeout=15) as resp:
+                with _SAFE_URL_OPENER.open(req, timeout=15) as resp:
                     ctype = (resp.headers.get("Content-Type") or "").lower()
                     img_bytes = resp.read(15 * 1024 * 1024 + 1)
                     if len(img_bytes) > 15 * 1024 * 1024:
@@ -147,11 +214,12 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
                 print(f"[FaceEnrollment] Failed downloading remote photo '{fetch_url}': {exc}")
         return None
 
-    # 2. Local /faces/... or /media/... relative asset paths
+    # 2. Local /faces/... or /media/... relative asset paths (strict containment against path traversal)
     if raw.startswith("/faces/"):
         rel = raw.lstrip("/")
+        public_faces_dir = _resolve_repo_path("public", "faces")
         local_path = _resolve_repo_path("public", rel)
-        if os.path.exists(local_path):
+        if _is_within_dir(public_faces_dir, local_path) and os.path.isfile(local_path):
             with open(local_path, "rb") as f:
                 return _decode_image_bytes(f.read())
         return None
@@ -159,7 +227,7 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
     if raw.startswith("/media/"):
         rel = raw[len("/media/"):].lstrip("/")
         local_path = os.path.join(settings.LOCAL_STORAGE_DIR, rel)
-        if os.path.exists(local_path):
+        if _is_within_dir(settings.LOCAL_STORAGE_DIR, local_path) and os.path.isfile(local_path):
             with open(local_path, "rb") as f:
                 return _decode_image_bytes(f.read())
         return None
@@ -168,7 +236,11 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
     if raw.startswith("data:"):
         if "," not in raw:
             return None
-        b64_part = raw.split(",", 1)[1]
+        header, b64_part = raw.split(",", 1)
+        if not header.lower().startswith("data:image/"):
+            return None
+        if len(b64_part) > 20 * 1024 * 1024:
+            return None
         try:
             return _decode_image_bytes(base64.b64decode(b64_part))
         except Exception:
@@ -177,17 +249,18 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
     # 4. Relative path or filename from spreadsheet (e.g. "sur_crop.jpg" or "photos/ananya.jpg")
     if not re.match(r"^[A-Za-z0-9+/=\s]{64,}$", raw):
         base_name = os.path.basename(raw.replace("\\", "/"))
+        public_faces_dir = _resolve_repo_path("public", "faces")
         candidates = [
-            _resolve_repo_path("public", raw.lstrip("/")),
-            _resolve_repo_path("public", "faces", raw.lstrip("/")),
-            _resolve_repo_path("public", "faces", base_name),
-            _resolve_repo_path("public", "faces", "enrolled", base_name),
-            _resolve_repo_path("public", "faces", "student_details", base_name),
-            os.path.join(settings.LOCAL_STORAGE_DIR, raw.lstrip("/")),
-            os.path.join(settings.LOCAL_STORAGE_DIR, "student_photos", base_name),
+            (public_faces_dir, _resolve_repo_path("public", raw.lstrip("/"))),
+            (public_faces_dir, _resolve_repo_path("public", "faces", raw.lstrip("/"))),
+            (public_faces_dir, _resolve_repo_path("public", "faces", base_name)),
+            (public_faces_dir, _resolve_repo_path("public", "faces", "enrolled", base_name)),
+            (public_faces_dir, _resolve_repo_path("public", "faces", "student_details", base_name)),
+            (settings.LOCAL_STORAGE_DIR, os.path.join(settings.LOCAL_STORAGE_DIR, raw.lstrip("/"))),
+            (settings.LOCAL_STORAGE_DIR, os.path.join(settings.LOCAL_STORAGE_DIR, "student_photos", base_name)),
         ]
-        for cand in candidates:
-            if os.path.isfile(cand):
+        for allowed_root, cand in candidates:
+            if _is_within_dir(allowed_root, cand) and os.path.isfile(cand):
                 try:
                     with open(cand, "rb") as f:
                         return _decode_image_bytes(f.read())
@@ -195,6 +268,8 @@ def decode_student_photo(photo_str: Optional[str]) -> Optional[np.ndarray]:
                     continue
 
     # 5. Raw base64 fallback
+    if len(raw) > 20 * 1024 * 1024:
+        return None
     try:
         img_bytes = base64.b64decode(raw, validate=True)
         return _decode_image_bytes(img_bytes)

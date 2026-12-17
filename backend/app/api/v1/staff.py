@@ -8,7 +8,7 @@ from app.services.staff_service import (
     search_staff,
     create_staff,
 )
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_roles
 from app.models.user import User
 
 router = APIRouter(prefix="/staff", tags=["Staff"])
@@ -42,7 +42,7 @@ def get_staff_by_id_endpoint(
 def create_staff_endpoint(
     staff_in: StaffCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles(["admin", "manager"])),
 ):
     existing = get_staff_by_employee_id(db, staff_in.employee_id)
     if existing:
