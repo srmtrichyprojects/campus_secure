@@ -126,7 +126,7 @@ import {
   AdminSecuritiesDirectory,
 } from "./managerAdminComponents";
 
-const FRESH_RESET_EPOCH = "clean-2026-testing-v1";
+const FRESH_RESET_EPOCH = "clean-2026-testing-v2";
 try {
   if (typeof window !== "undefined" && window.localStorage) {
     if (window.localStorage.getItem("campus_secure_fresh_epoch") !== FRESH_RESET_EPOCH) {
