@@ -4,7 +4,14 @@ import { API_BASE_URL } from "./apiConfig";
 import { getInitialLocalSession, getOrCreateDeviceId, getStoredSession, saveSession, clearSession, type StoredSession } from "./authSession";
 import { getPhotoDeviationClass, getPhotoDeviationLabel, resolvePhotoDeviationCategory } from "./photoTheme";
 import { saveOrShareBlob } from "./mobileDownloads";
-import { ensureCameraPermission } from "./cameraPermissions";
+import {
+  ensureCameraPermission,
+  markCameraPermissionGranted,
+  openFrontCameraStream,
+  openRearCameraStream,
+  releaseMediaStream,
+  setStreamTorchEnabled,
+} from "./cameraPermissions";
 import {
   CANONICAL_INSTITUTIONS,
   DEFAULT_INSTITUTION,
@@ -62,6 +69,8 @@ import {
   FileSpreadsheet,
   FileText,
   Filter,
+  Flashlight,
+  FlashlightOff,
   HeartHandshake,
   History,
   Home,
@@ -85,6 +94,7 @@ import {
   Shield,
   ShieldAlert,
   ShieldCheck,
+  SwitchCamera,
   CheckCircle2,
   TicketCheck,
   Trash2,
@@ -1073,9 +1083,59 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
   const [scanError, setScanError] = useState<string | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment");
+  const [torchOn, setTorchOn] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraSessionIdRef = useRef(0);
+  const isInitializingCameraRef = useRef(false);
+  const autoTorchOnStartRef = useRef(true);
+  const useRearFlashCamera = role === "security" || role === "supervisor";
+  const mirrorPreview = !useRearFlashCamera || cameraFacing === "user";
+
+  const stopCameraSession = (updateState = true) => {
+    cameraSessionIdRef.current += 1;
+    isInitializingCameraRef.current = false;
+    const activeStream = streamRef.current;
+    streamRef.current = null;
+    if (updateState) {
+      setCameraActive(false);
+      setTorchOn(false);
+    }
+    if (useRearFlashCamera) {
+      void releaseMediaStream(activeStream, videoRef.current);
+    } else {
+      if (activeStream) {
+        activeStream.getTracks().forEach((track) => track.stop());
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
+      }
+    }
+  };
+
+  const handleToggleTorch = async () => {
+    if (!useRearFlashCamera || cameraFacing !== "environment" || !cameraActive || !streamRef.current || scanning) {
+      return;
+    }
+    const nextTorch = !torchOn;
+    const applied = await setStreamTorchEnabled(streamRef.current, nextTorch);
+    if (applied) {
+      setTorchOn(nextTorch);
+    } else {
+      setTorchOn(false);
+    }
+  };
+
+  const handleSwitchCamera = () => {
+    if (!useRearFlashCamera || scanning) return;
+    autoTorchOnStartRef.current = false;
+    setCameraActive(false);
+    setTorchOn(false);
+    setCameraError(null);
+    setCameraFacing((prev) => (prev === "environment" ? "user" : "environment"));
+  };
 
   const [selectedHistoryRecord, setSelectedHistoryRecord] = useState<LogRecord | null>(null);
   const [unrecognizedHistory, setUnrecognizedHistory] = useState<LogRecord[]>(() => {
@@ -1153,8 +1213,57 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
     let mounted = true;
 
     async function initCamera() {
+      if (isInitializingCameraRef.current || streamRef.current) {
+        return;
+      }
+      const sessionId = ++cameraSessionIdRef.current;
+      isInitializingCameraRef.current = true;
+      if (mounted) {
+        setCameraError(null);
+      }
+
       try {
-        await ensureCameraPermission();
+        if (useRearFlashCamera) {
+          const stream =
+            cameraFacing === "environment"
+              ? await openRearCameraStream(640, 800)
+              : await openFrontCameraStream(640, 800);
+          if (!mounted || sessionId !== cameraSessionIdRef.current) {
+            void releaseMediaStream(stream);
+            return;
+          }
+
+          streamRef.current = stream;
+          if (videoRef.current) {
+            videoRef.current.srcObject = stream;
+            await videoRef.current.play().catch(() => {});
+          }
+          if (!mounted || sessionId !== cameraSessionIdRef.current) {
+            streamRef.current = null;
+            void releaseMediaStream(stream, videoRef.current);
+            return;
+          }
+
+          setCameraActive(true);
+          if (cameraFacing === "environment" && autoTorchOnStartRef.current) {
+            autoTorchOnStartRef.current = false;
+            void setStreamTorchEnabled(stream, true).then((torchEnabled) => {
+              if (!mounted || sessionId !== cameraSessionIdRef.current) {
+                if (torchEnabled) void setStreamTorchEnabled(stream, false);
+                return;
+              }
+              setTorchOn(torchEnabled);
+            });
+          } else {
+            setTorchOn(false);
+          }
+          return;
+        }
+
+        const granted = await ensureCameraPermission();
+        if (!granted) {
+          throw new Error("Camera access permission was denied or device is unavailable.");
+        }
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
           throw new Error("Camera access is not supported on this phone.");
         }
@@ -1166,8 +1275,9 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
           },
           audio: false,
         });
+        markCameraPermissionGranted();
 
-        if (!mounted) {
+        if (!mounted || sessionId !== cameraSessionIdRef.current) {
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
@@ -1176,29 +1286,56 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           videoRef.current.play().then(() => {
-            if (mounted) setCameraActive(true);
+            if (mounted && sessionId === cameraSessionIdRef.current) setCameraActive(true);
           }).catch(() => {
-            if (mounted) setCameraActive(true);
+            if (mounted && sessionId === cameraSessionIdRef.current) setCameraActive(true);
           });
         }
       } catch (err: any) {
         console.warn("Camera init error:", err);
-        if (mounted) {
+        if (mounted && sessionId === cameraSessionIdRef.current) {
+          setCameraActive(false);
+          setTorchOn(false);
           setCameraError(err?.message || "Camera access permission was denied or device is unavailable.");
+        }
+      } finally {
+        if (sessionId === cameraSessionIdRef.current) {
+          isInitializingCameraRef.current = false;
         }
       }
     }
 
-    initCamera();
+    void initCamera();
+
+    const handleVisibilityChange = () => {
+      if (!useRearFlashCamera) return;
+      if (document.visibilityState === "hidden") {
+        stopCameraSession(true);
+      } else if (document.visibilityState === "visible" && mounted && !streamRef.current && !isInitializingCameraRef.current) {
+        void initCamera();
+      }
+    };
+
+    const handlePageHide = () => {
+      if (useRearFlashCamera) {
+        stopCameraSession(false);
+      }
+    };
+
+    if (useRearFlashCamera) {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      window.addEventListener("pagehide", handlePageHide);
+    }
 
     return () => {
       mounted = false;
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
+      if (useRearFlashCamera) {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+        window.removeEventListener("pagehide", handlePageHide);
       }
+      stopCameraSession(false);
     };
-  }, []);
+  }, [useRearFlashCamera, cameraFacing]);
 
   const triggerScan = async () => {
     if (scanning) return;
@@ -1219,8 +1356,10 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
         canvas.height = videoRef.current.videoHeight;
         const ctx = canvas.getContext("2d");
         if (ctx) {
-          ctx.translate(canvas.width, 0);
-          ctx.scale(-1, 1);
+          if (mirrorPreview) {
+            ctx.translate(canvas.width, 0);
+            ctx.scale(-1, 1);
+          }
           ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
           capturedDataUrl = canvas.toDataURL("image/jpeg", 0.90);
 
@@ -1301,10 +1440,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
     }
 
     window.setTimeout(() => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
-      }
+      stopCameraSession(false);
       completeScan(capturedDataUrl, evalMatch, evalScores, evalLowMatch, evalLogId, evalSnapshotUrl);
     }, 1200);
   };
@@ -1314,10 +1450,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
     setScanning(true);
 
     window.setTimeout(() => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
-      }
+      stopCameraSession(false);
       completeScan(profile.photo ?? null, { ...profile, similarity: 98 }, {
         Sur: profile.name === "Sur" ? 98 : 22,
         Mon: profile.name === "Mon" ? 98 : 20,
@@ -1409,10 +1542,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
         setScanning(true);
 
         window.setTimeout(() => {
-          if (streamRef.current) {
-            streamRef.current.getTracks().forEach((track) => track.stop());
-            streamRef.current = null;
-          }
+          stopCameraSession(false);
           completeScan(dataUrl, match ?? null, scores, lowMatch, logId, snapshotUrl);
         }, 900);
       };
@@ -1449,10 +1579,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
 
   return <>
     <TopBar title={tr("Face verification", "முகச் சரிபார்ப்பு")} subtitle={location} back={() => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-        streamRef.current = null;
-      }
+      stopCameraSession(false);
       go("home");
     }} />
     <div className="camera-view">
@@ -1462,6 +1589,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
         playsInline
         muted
         className="camera-video"
+        style={mirrorPreview ? undefined : { transform: "none" }}
       />
       <canvas ref={canvasRef} style={{ display: "none" }} />
       <div className="camera-noise" />
@@ -1483,6 +1611,50 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
       <Status tone={scanning ? "blue" : cameraActive ? "green" : "amber"}>
         {scanning ? tr("Scanning", "ஸ்கேன் ஆகிறது") : cameraActive ? tr("Live Camera", "நேரலை கேமரா") : tr("Starting camera", "கேமரா தொடக்கம்")}
       </Status>
+      {useRearFlashCamera && (
+        <div className="camera-floating-controls">
+          <button
+            type="button"
+            className={`camera-control-btn ${torchOn && cameraFacing === "environment" ? "torch-on" : ""}`}
+            onClick={() => {
+              void handleToggleTorch();
+            }}
+            disabled={scanning || cameraFacing !== "environment" || !cameraActive}
+            aria-label={
+              torchOn && cameraFacing === "environment"
+                ? tr("Turn off flashlight", "ஃப்ளாஷ்லைட்டை அணைக்கவும்")
+                : tr("Turn on flashlight", "ஃப்ளாஷ்லைட்டை இயக்கவும்")
+            }
+            title={
+              cameraFacing !== "environment"
+                ? tr("Flashlight is only available with rear camera", "பின்பக்க கேமராவில் மட்டுமே ஃப்ளாஷ்லைட் கிடைக்கும்")
+                : torchOn
+                ? tr("Flashlight ON", "ஃப்ளாஷ்லைட் இயக்கப்பட்டது")
+                : tr("Flashlight OFF", "ஃப்ளாஷ்லைட் அணைக்கப்பட்டது")
+            }
+          >
+            {torchOn && cameraFacing === "environment" ? <Flashlight size={18} /> : <FlashlightOff size={18} />}
+          </button>
+          <button
+            type="button"
+            className="camera-control-btn"
+            onClick={handleSwitchCamera}
+            disabled={scanning}
+            aria-label={
+              cameraFacing === "environment"
+                ? tr("Switch to front camera", "முன்பக்க கேமராவிற்கு மாற்றவும்")
+                : tr("Switch to back camera", "பின்பக்க கேமராவிற்கு மாற்றவும்")
+            }
+            title={
+              cameraFacing === "environment"
+                ? tr("Switch to front camera", "முன்பக்க கேமராவிற்கு மாற்றவும்")
+                : tr("Switch to back camera", "பின்பக்க கேமராவிற்கு மாற்றவும்")
+            }
+          >
+            <SwitchCamera size={18} />
+          </button>
+        </div>
+      )}
     </div>
     <div className="scan-panel">
       <span className="overline">{tr("BIOMETRIC FACE SCAN", "பயோமெட்ரிக் முக ஸ்கேன்")}</span>

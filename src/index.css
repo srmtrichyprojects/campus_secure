@@ -153,6 +153,12 @@ h1, h2, h3, p, dl, dd { margin: 0; }
 .scan-message { z-index: 3; margin-top: 26px; display: grid; place-items: center; gap: 5px; text-shadow: 0 1px 4px rgba(0,0,0,0.6); }
 .scan-message strong { font-size: 12px; }.scan-message span { color: #b9c7d7; font-size: 8px; }
 .camera-view > .status { position: absolute; top: 15px; z-index: 3; }
+.camera-floating-controls { position: absolute; right: 14px; bottom: 14px; z-index: 6; display: flex; align-items: center; gap: 8px; }
+.camera-control-btn { width: 40px; height: 40px; border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 9999px; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: rgba(9, 23, 41, 0.72); backdrop-filter: blur(8px); cursor: pointer; transition: transform 0.15s ease, background-color 0.15s ease, opacity 0.15s ease; }
+.camera-control-btn:hover:not(:disabled) { background: rgba(15, 34, 59, 0.88); }
+.camera-control-btn:active:not(:disabled) { transform: scale(0.95); }
+.camera-control-btn.torch-on { color: #091729; background: rgba(250, 204, 21, 0.94); border-color: rgba(253, 224, 71, 0.95); }
+.camera-control-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .scan-panel { padding: 18px; background: #fff; }
 .scan-panel > p { margin: 4px 0 12px; color: var(--muted); font-size: 8px; }
 .scan-panel > button:not(.btn) { width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid #edf0f4; background: #fff; display: flex; align-items: center; gap: 10px; text-align: left; }
