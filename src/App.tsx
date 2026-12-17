@@ -5635,7 +5635,7 @@ function Assignments({
                 disabled={selectedRowKeys.length === 0}
                 onClick={openBulkReassign}
               >
-                {tr("Reassign Selected", "தேர்ந்தெடுத்தவர்களை மறு ஒதுக்கீடு செய்")} ({selectedRowKeys.length})
+                {tr("Reassign", "மறு ஒதுக்கீடு")}
               </button>
             </div>
           </div>
