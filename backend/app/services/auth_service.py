@@ -30,7 +30,7 @@ def record_device_login(
     user: User,
     device_id: str,
     user_agent: Optional[str] = None,
-    enforce_single_device: bool = True,
+    enforce_single_device: bool = False,
 ) -> UserDeviceSession:
     now = datetime.now(timezone.utc)
     if enforce_single_device:
