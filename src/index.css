@@ -2821,6 +2821,11 @@ h1, h2, h3, p, dl, dd { margin: 0; }
   flex-shrink: 0;
 }
 
+.report-modal-icon.authorised {
+  background: #eaf9f2;
+  color: #08744e;
+}
+
 .report-modal-header h3 {
   margin: 0;
   font-size: 14px;
@@ -7276,6 +7281,42 @@ h1, h2, h3, p, dl, dd { margin: 0; }
   background: #fef9c3;
   color: #a16207;
   border: 1px solid #fde047;
+}
+
+.report-class-tag.authorised {
+  background: #eaf9f2;
+  color: #08744e;
+  border: 1px solid #a7f3d0;
+}
+
+.student-details-dropdown {
+  display: grid;
+  gap: 8px;
+}
+
+.student-details-dropdown-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f3a6d;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.student-details-dropdown-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.student-details-dropdown-panel {
+  margin: 0;
 }
 
 .report-primary-box {
