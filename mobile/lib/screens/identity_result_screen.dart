@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../config/theme.dart';
 import '../l10n/app_strings.dart';
+import '../services/api_service.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/app_button.dart';
+import '../widgets/voice_comment_field.dart';
 
-class IdentityResultScreen extends StatelessWidget {
+class IdentityResultScreen extends StatefulWidget {
   final Map<String, dynamic> person;
   final VoidCallback onConfirmEntry;
   final VoidCallback onCancel;
@@ -17,7 +19,166 @@ class IdentityResultScreen extends StatelessWidget {
   }) : super(key: key);
 
   @override
+  State<IdentityResultScreen> createState() => _IdentityResultScreenState();
+}
+
+class _IdentityResultScreenState extends State<IdentityResultScreen> {
+  static const List<String> _locations = [
+    'Gate 1 Main Entrance',
+    'Gate 2 Hospital Entrance',
+    'Hostel Gate North',
+    'Library & Admin Gate',
+    'Main Campus',
+  ];
+
+  bool _misbehaveSubmitted = false;
+
+  Future<void> _openMisbehaveForm(BuildContext context, String personName, String regNo) async {
+    final commentController = TextEditingController();
+    String selectedLocation = _locations.first;
+    bool submitting = false;
+    String? formError;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 20,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: AppColors.redBg,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(Icons.warning_amber_rounded, color: AppColors.red),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                AppStrings.tr('Confirm Misbehave Report', 'தவறான நடத்தை புகாரை உறுதி செய்'),
+                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.text),
+                              ),
+                              Text(
+                                '$personName · $regNo',
+                                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      AppStrings.tr('Location', 'இடம்'),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF45546B)),
+                    ),
+                    const SizedBox(height: 5),
+                    DropdownButtonFormField<String>(
+                      value: selectedLocation,
+                      isExpanded: true,
+                      style: const TextStyle(fontSize: 12, color: AppColors.text),
+                      decoration: InputDecoration(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: AppColors.line)),
+                      ),
+                      items: _locations
+                          .map((loc) => DropdownMenuItem(value: loc, child: Text(loc, overflow: TextOverflow.ellipsis)))
+                          .toList(),
+                      onChanged: submitting ? null : (val) => setSheetState(() => selectedLocation = val ?? selectedLocation),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      AppStrings.tr('Voice / Text Comment', 'குரல் / உரை கருத்து'),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF45546B)),
+                    ),
+                    const SizedBox(height: 5),
+                    VoiceCommentField(
+                      fieldId: 'flutter_misbehave_comment',
+                      controller: commentController,
+                      maxLines: 3,
+                      hintText: AppStrings.tr('Speak or type security observation...', 'பாதுகாப்புக் கருத்தைப் பேசவும் அல்லது தட்டச்சு செய்யவும்...'),
+                      borderRadius: 11,
+                      contentPadding: const EdgeInsets.all(12),
+                    ),
+                    if (formError != null) ...[
+                      const SizedBox(height: 10),
+                      Text(formError!, style: const TextStyle(color: AppColors.redText, fontSize: 11)),
+                    ],
+                    const SizedBox(height: 16),
+                    AppButton(
+                      text: AppStrings.tr('Submit Misbehaviour Report', 'தவறான நடத்தை புகாரைச் சமர்ப்பி'),
+                      variant: ButtonVariant.danger,
+                      isLoading: submitting,
+                      onPressed: () async {
+                        setSheetState(() {
+                          submitting = true;
+                          formError = null;
+                        });
+                        try {
+                          await ApiService.submitSecurityReport({
+                            'classification': 'AUTHORISED',
+                            'case_type': 'MISBEHAVE',
+                            'register_number': regNo.toString(),
+                            'person_name': personName,
+                            'location_block': selectedLocation,
+                            'comments': commentController.text.trim(),
+                            'notify_cso': true,
+                          });
+                          if (!mounted) return;
+                          setState(() => _misbehaveSubmitted = true);
+                          Navigator.of(sheetCtx).pop();
+                          widget.onConfirmEntry();
+                        } catch (e) {
+                          setSheetState(() {
+                            submitting = false;
+                            formError = e.toString().replaceAll('Exception: ', '');
+                          });
+                        }
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    AppButton(
+                      text: AppStrings.tr('Cancel', 'ரத்து செய்'),
+                      variant: ButtonVariant.secondary,
+                      onPressed: submitting ? null : () => Navigator.of(sheetCtx).pop(),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    commentController.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final person = widget.person;
     final name = person['name'] ?? 'Kavitha R';
     final regNo = person['identifier'] ?? person['register_number'] ?? '22MBBS041';
     final dept = person['department'] ?? 'MBBS';
@@ -35,7 +196,7 @@ class IdentityResultScreen extends StatelessWidget {
         subtitle: isStudent
             ? AppStrings.tr('Student Record Matched', 'மாணவர் பதிவு பொருந்தியது')
             : AppStrings.tr('Faculty Record Matched', 'பணியாளர் பதிவு பொருந்தியது'),
-        onBack: onCancel,
+        onBack: widget.onCancel,
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
@@ -180,14 +341,25 @@ class IdentityResultScreen extends StatelessWidget {
             // Confirm Button
             AppButton(
               text: AppStrings.tr('Confirm & Log Entry', 'உறுதிசெய்து நுழைவைப் பதிவு செய்க'),
-              onPressed: onConfirmEntry,
+              onPressed: widget.onConfirmEntry,
               icon: const Icon(Icons.check, size: 18, color: Colors.white),
+            ),
+            const SizedBox(height: 10),
+            AppButton(
+              text: _misbehaveSubmitted
+                  ? AppStrings.tr('Reported', 'பதியப்பட்டது')
+                  : AppStrings.tr('Misbehaviour', 'தவறான நடத்தை'),
+              variant: ButtonVariant.danger,
+              onPressed: _misbehaveSubmitted
+                  ? null
+                  : () => _openMisbehaveForm(context, name.toString(), regNo.toString()),
+              icon: const Icon(Icons.warning_amber_rounded, size: 18, color: AppColors.redText),
             ),
             const SizedBox(height: 10),
             AppButton(
               text: AppStrings.tr('Cancel', 'ரத்து செய்'),
               variant: ButtonVariant.secondary,
-              onPressed: onCancel,
+              onPressed: widget.onCancel,
             ),
           ],
         ),
