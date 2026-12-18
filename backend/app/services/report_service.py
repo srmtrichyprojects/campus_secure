@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, List, Optional, Tuple
 from fastapi import HTTPException, status
-from sqlalchemy import desc, func, or_
+from sqlalchemy import and_, desc, func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.report import Report, ReportHistory
@@ -416,6 +416,39 @@ def purge_expired_misbehave_reports(db: Session) -> int:
     return execute_auto_clearance(db, force=False)
 
 
+def _security_report_ownership_filter(viewer_user: User):
+    conds = [Report.reported_by_user_id == viewer_user.id]
+    if viewer_user.username:
+        conds.append(
+            and_(
+                Report.reported_by_user_id.is_(None),
+                Report.reported_by_username == viewer_user.username,
+            )
+        )
+    if viewer_user.full_name and viewer_user.full_name.strip():
+        conds.append(
+            and_(
+                Report.reported_by_user_id.is_(None),
+                func.lower(Report.reported_by_name) == viewer_user.full_name.strip().lower(),
+            )
+        )
+    return or_(*conds)
+
+
+def _is_security_report_owner(report: Report, viewer_user: User) -> bool:
+    if report.reported_by_user_id is not None:
+        return int(report.reported_by_user_id) == int(viewer_user.id)
+    if viewer_user.username and report.reported_by_username == viewer_user.username:
+        return True
+    if (
+        viewer_user.full_name
+        and report.reported_by_name
+        and report.reported_by_name.strip().lower() == viewer_user.full_name.strip().lower()
+    ):
+        return True
+    return False
+
+
 def list_reports(
     db: Session,
     viewer_role: str,
@@ -427,7 +460,7 @@ def list_reports(
     purge_expired_misbehave_reports(db)
     query = db.query(Report).options(selectinload(Report.history))
     if viewer_role == "security" and viewer_user is not None:
-        query = query.filter(Report.reported_by_user_id == viewer_user.id)
+        query = query.filter(_security_report_ownership_filter(viewer_user))
     elif viewer_role == "manager":
         # Manager only sees Authorised person misbehaviour (Unauthorised is CSO/Supervisor)
         query = query.filter(Report.classification == CLASSIFICATION_AUTHORISED)
@@ -468,7 +501,7 @@ def get_report(
     viewer_user: Optional[User] = None,
 ) -> Report:
     report = _fetch_report_or_404(db, report_id)
-    if viewer_role == "security" and viewer_user is not None and report.reported_by_user_id != viewer_user.id:
+    if viewer_role == "security" and viewer_user is not None and not _is_security_report_owner(report, viewer_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Security can only view cases they reported.",

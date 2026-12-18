@@ -72,7 +72,7 @@ export type AuditLogItem = {
   timestamp: string;
   dateTime: string;
   editedBy: string;
-  editorRole: "Institute Manager" | "Super admin" | "Campus Supervisor" | "CSO" | "Student Welfare" | "System";
+  editorRole: "Institute Manager" | "Super admin" | "Campus Supervisor" | "CSO" | "System";
   action:
     | "Student Added"
     | "Student Details Updated"
@@ -248,7 +248,23 @@ function formatPhotoPreviewSrc(photo?: string | null): string {
   if (!val) return "";
   const id = extractDriveFileIdFromValue(val);
   if (id) return `https://drive.google.com/thumbnail?id=${id}&sz=w256`;
+  if (val.startsWith("/media/") || val.startsWith("/uploads/")) return `${API_BASE_URL}${val}`;
   return val;
+}
+
+function getFallbackMediaSrc(photo?: string | null): string | null {
+  const val = (photo || "").trim();
+  if (!val) return null;
+  if (val.startsWith("/faces/enrolled/")) {
+    const filename = val.slice("/faces/enrolled/".length);
+    if (filename) return `${API_BASE_URL}/media/student_photos/${filename}`;
+  }
+  if (val.startsWith("/faces/captured/")) {
+    const filename = val.slice("/faces/captured/".length);
+    const subdir = filename.startsWith("proof_") ? "proofs" : "intruders";
+    if (filename) return `${API_BASE_URL}/media/${subdir}/${filename}`;
+  }
+  return null;
 }
 
 // Helper: dynamic class code formatter
@@ -300,15 +316,18 @@ export function ManualAddStudent({
   onAddStudent,
   editorName = "Priya Raman",
   editorRole = "Institute Manager",
+  institutionName,
 }: {
   go: (screen: Screen) => void;
   onAddStudent: (student: StudentMatch, auditLog: AuditLogItem) => Promise<StudentMatch | void> | void;
   editorName?: string;
   editorRole?: AuditLogItem["editorRole"];
+  institutionName?: string;
 }) {
+  const managerInstitution = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
   const [name, setName] = useState("");
   const [registerNumber, setRegisterNumber] = useState("");
-  const [institute, setInstitute] = useState<string>(DEFAULT_INSTITUTION);
+  const [institute, setInstitute] = useState<string>(managerInstitution);
   const availableDepartments =
     INSTITUTION_DEPARTMENTS[normalizeInstitutionName(institute) as CanonicalInstitution] ||
     INSTITUTION_DEPARTMENTS[DEFAULT_INSTITUTION];
@@ -448,7 +467,7 @@ export function ManualAddStudent({
         batch,
         section,
         classCode,
-        institute: editorRole === "Institute Manager" ? DEFAULT_INSTITUTION : normalizeInstitutionName(institute),
+        institute: editorRole === "Institute Manager" ? managerInstitution : normalizeInstitutionName(institute),
         similarity: 98,
         accommodationType,
         hostelName: accommodationType === "Hosteller" ? hostelName : undefined,
@@ -474,10 +493,10 @@ export function ManualAddStudent({
         editedBy: editorName,
         editorRole,
         action: "Student Added",
-        institution: editorRole === "Institute Manager" ? DEFAULT_INSTITUTION : normalizeInstitutionName(institute),
+        institution: editorRole === "Institute Manager" ? managerInstitution : normalizeInstitutionName(institute),
         block: "Main Campus",
-        actionDetails: `Added ${newStudent.name} (${newStudent.registerNumber}) · Class ${classCode}`,
-        comments: enrollmentComment.trim() || "Manual student enrollment & biometric face training.",
+        actionDetails: `Added student ${newStudent.name}`,
+        comments: formatAuditComment(enrollmentComment),
         changes: [
           { field: "Full Name", oldVal: "(New Record)", newVal: newStudent.name },
           { field: "Register Number", oldVal: "(New Record)", newVal: newStudent.registerNumber },
@@ -626,7 +645,7 @@ export function ManualAddStudent({
           </button>
           <div className="cso-toolbar-title-group">
             <h2>Add Student</h2>
-            <p>{DEFAULT_INSTITUTION} · Manual Entry &amp; Face Enrollment</p>
+            <p>{editorRole === "Institute Manager" ? managerInstitution : normalizeInstitutionName(institute)} · Manual Entry &amp; Face Enrollment</p>
           </div>
         </div>
       </section>
@@ -657,7 +676,7 @@ export function ManualAddStudent({
           <label className="field">
             <span>Institution</span>
             {editorRole === "Institute Manager" ? (
-              <input readOnly value={DEFAULT_INSTITUTION} className="locked-input" />
+              <input readOnly value={managerInstitution} className="locked-input" />
             ) : (
               <select
                 value={institute}
@@ -1044,6 +1063,7 @@ export function ManagerStudentDirectory({
   editorRole = "Institute Manager",
   onAddAuditLog,
   allowAddStudent,
+  institutionName,
 }: {
   go: (screen: Screen) => void;
   students: StudentMatch[];
@@ -1053,15 +1073,20 @@ export function ManagerStudentDirectory({
   editorRole?: AuditLogItem["editorRole"];
   onAddAuditLog?: (log: AuditLogItem) => void;
   allowAddStudent?: boolean;
+  institutionName?: string;
 }) {
   const canAddStudent = allowAddStudent ?? editorRole !== "CSO";
-  const isCsoAllInstitutions = editorRole === "CSO";
+  const showAllInstitutions = editorRole === "Super admin" || editorRole === "CSO";
+  const isAdminView = editorRole === "Super admin";
+  const managerInstitution = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
+  const managerInstitutionId = institutionIdFromName(managerInstitution);
   const [query, setQuery] = useState("");
   const [institutionFilter, setInstitutionFilter] = useState("All");
   const [deptFilter, setDeptFilter] = useState("All");
   const [yearFilter, setYearFilter] = useState("All");
   const [editingStudent, setEditingStudent] = useState<StudentMatch | null>(null);
   const [dbStudents, setDbStudents] = useState<StudentMatch[]>([]);
+  const [failedPhotos, setFailedPhotos] = useState<Record<string, boolean>>({});
 
   // Send Request to Admin Modal State
   const [showSendRequest, setShowSendRequest] = useState(false);
@@ -1083,10 +1108,13 @@ export function ManagerStudentDirectory({
     const mapInstitutionLabel = (instId?: number | null) => institutionNameFromId(instId);
     const fetchDbStudents = async () => {
       try {
-        const url = isCsoAllInstitutions
-          ? `${API_BASE_URL}/api/v1/students/?limit=500`
-          : `${API_BASE_URL}/api/v1/students/?institution_id=1&limit=500`;
-        const resp = await fetch(url);
+        const storedSession = await getStoredSession().catch(() => null);
+        const token = storedSession?.token || localStorage.getItem("campus_token") || "";
+        const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+        const url = showAllInstitutions
+          ? `${API_BASE_URL}/api/v1/students/?limit=1000`
+          : `${API_BASE_URL}/api/v1/students/?institution_id=${managerInstitutionId}&limit=1000`;
+        const resp = await fetch(url, { headers });
         if (resp.ok && active) {
           const data = await resp.json();
           if (Array.isArray(data)) {
@@ -1143,46 +1171,62 @@ export function ManagerStudentDirectory({
     return () => {
       active = false;
     };
-  }, [isCsoAllInstitutions]);
+  }, [showAllInstitutions, managerInstitutionId]);
 
   const institutionStudents = useMemo(() => {
-    const propStudents = isCsoAllInstitutions
+    const propStudents = showAllInstitutions
       ? students.map(s => ({ ...s, institute: normalizeInstitutionName(s.institute) }))
       : students
-          .filter(s => isManagerInstitution(s.institute))
-          .map(s => ({ ...s, institute: DEFAULT_INSTITUTION }));
+          .filter(s => normalizeInstitutionName(s.institute) === managerInstitution)
+          .map(s => ({ ...s, institute: managerInstitution }));
     const map = new Map<string, StudentMatch>();
     // First seed with backend database students
-    dbStudents.forEach(s => map.set(s.registerNumber, s));
+    dbStudents.forEach(s => map.set(s.registerNumber.trim().toUpperCase(), s));
     // Overlay props students (which include any recently added/edited students)
-    propStudents.forEach(s => map.set(s.registerNumber, s));
+    propStudents.forEach(s => map.set(s.registerNumber.trim().toUpperCase(), s));
     return Array.from(map.values());
-  }, [students, dbStudents, isCsoAllInstitutions]);
+  }, [students, dbStudents, showAllInstitutions, managerInstitution]);
 
   const availableInstitutions = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(CANONICAL_INSTITUTIONS);
     institutionStudents.forEach(s => {
       if (s.institute && s.institute.trim()) {
-        set.add(s.institute.trim());
+        set.add(normalizeInstitutionName(s.institute));
       }
     });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    return Array.from(set);
   }, [institutionStudents]);
 
-  // Dynamically load available departments from existing database / students
+  // Dynamically load available departments from canonical catalog & enrolled students
   const availableDepartments = useMemo(() => {
     const set = new Set<string>();
+    const addDeptsForInst = (instName: string) => {
+      const list = INSTITUTION_DEPARTMENTS[normalizeInstitutionName(instName) as CanonicalInstitution];
+      if (Array.isArray(list)) list.forEach(d => set.add(d));
+    };
+    if (showAllInstitutions) {
+      if (institutionFilter !== "All") {
+        addDeptsForInst(institutionFilter);
+      } else {
+        CANONICAL_INSTITUTIONS.forEach(addDeptsForInst);
+      }
+    } else {
+      addDeptsForInst(managerInstitution);
+    }
     institutionStudents.forEach(s => {
+      if (
+        showAllInstitutions &&
+        institutionFilter !== "All" &&
+        (s.institute || "").trim().toLowerCase() !== institutionFilter.trim().toLowerCase()
+      ) {
+        return;
+      }
       if (s.department && s.department.trim()) {
         set.add(s.department.trim());
       }
     });
-    // Ensure key departments are present
-    set.add("Information Technology");
-    set.add("General Medicine & Surgery");
-    set.add("Medical Laboratory Technology");
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [institutionStudents]);
+  }, [institutionStudents, showAllInstitutions, institutionFilter, managerInstitution]);
 
   // Dynamically load available academic years
   const availableYears = useMemo(() => {
@@ -1203,7 +1247,8 @@ export function ManagerStudentDirectory({
         s.name.toLowerCase().includes(q) ||
         s.registerNumber.toLowerCase().includes(q) ||
         (s.department && s.department.toLowerCase().includes(q)) ||
-        (s.classCode && s.classCode.toLowerCase().includes(q));
+        (s.classCode && s.classCode.toLowerCase().includes(q)) ||
+        (showAllInstitutions && s.institute && s.institute.toLowerCase().includes(q));
 
       const matchDept =
         deptFilter === "All" ||
@@ -1215,13 +1260,13 @@ export function ManagerStudentDirectory({
         normYear.toLowerCase() === yearFilter.toLowerCase();
 
       const matchInstitution =
-        !isCsoAllInstitutions ||
+        !showAllInstitutions ||
         institutionFilter === "All" ||
         (s.institute || "").trim().toLowerCase() === institutionFilter.trim().toLowerCase();
 
       return matchQuery && matchDept && matchYear && matchInstitution;
     });
-  }, [institutionStudents, query, deptFilter, yearFilter, institutionFilter, isCsoAllInstitutions]);
+  }, [institutionStudents, query, deptFilter, yearFilter, institutionFilter, showAllInstitutions]);
 
   const handleResetFilters = () => {
     setInstitutionFilter("All");
@@ -1269,6 +1314,13 @@ export function ManagerStudentDirectory({
     checkField("Route Number", editingStudent.routeNumber, draft.routeNumber);
     checkField("Local Address", editingStudent.localAddress, draft.localAddress);
     checkField("Permanent Address", editingStudent.permanentAddress, draft.permanentAddress);
+    if ((editingStudent.photo || "") !== (draft.photo || "") && draft.photo) {
+      changes.push({
+        field: "Student Photo",
+        oldVal: editingStudent.photo ? "Existing photo" : "(empty)",
+        newVal: "Updated photo",
+      });
+    }
 
     // Recompute class code & normalize category-specific fields
     const updatedClass = computeClassCode(draft.department, draft.year, draft.section || "C", draft.registerNumber);
@@ -1296,13 +1348,12 @@ export function ManagerStudentDirectory({
 
     const { timestamp: timeStr, dateTime: isoDateTime } = nowLocalAuditTimestamps();
 
-    const studentLabel = `${updatedStudent.name} (${updatedStudent.registerNumber})`;
     const singleLineAction =
       changes.length === 1
-        ? `Updated ${changes[0].field} (${changes[0].oldVal} → ${changes[0].newVal}) for ${studentLabel}`
+        ? `Updated ${changes[0].field} for ${updatedStudent.name}`
         : changes.length > 1
-        ? `Updated ${changes.slice(0, 2).map(c => c.field).join(", ")}${changes.length > 2 ? ` +${changes.length - 2} more` : ""} for ${studentLabel}`
-        : `Reviewed student details for ${studentLabel}`;
+        ? `Updated ${changes.length} fields for ${updatedStudent.name}`
+        : `Updated ${updatedStudent.name}`;
 
     const auditLog: AuditLogItem = {
       id: `AUD-EDIT-${Date.now()}`,
@@ -1314,11 +1365,12 @@ export function ManagerStudentDirectory({
       institution: normalizeInstitutionName(updatedStudent.institute),
       block: "Main Campus",
       actionDetails: singleLineAction,
-      comments: editComment.trim(),
+      comments: formatAuditComment(editComment),
       changes,
     };
 
     onUpdateStudent(updatedStudent, auditLog);
+    setFailedPhotos(prev => ({ ...prev, [updatedStudent.registerNumber]: false }));
     setDbStudents(prev => prev.map(s => (s.registerNumber === updatedStudent.registerNumber ? updatedStudent : s)));
     setEditingStudent(null);
     setDraft(null);
@@ -1355,7 +1407,7 @@ export function ManagerStudentDirectory({
           message: trimmed,
           manager_name: editorName,
           manager_username: "manager",
-          institution: DEFAULT_INSTITUTION,
+          institution: managerInstitution,
         }),
       });
 
@@ -1385,20 +1437,22 @@ export function ManagerStudentDirectory({
   return (
     <div className="page-content cso-web-page">
       <div className="manager-page-actions-bar">
-        <button
-          type="button"
-          className="cso-bulk-toggle-btn"
-          onClick={() => {
-            setShowSendRequest(true);
-            setRequestError(null);
-            setRequestSuccess(null);
-          }}
-          title="Send Request to Admin"
-          aria-label="Send Request to Admin"
-        >
-          <Send size={14} />
-          <span>Send Request to Admin</span>
-        </button>
+        {!isAdminView && editorRole !== "CSO" && (
+          <button
+            type="button"
+            className="cso-bulk-toggle-btn"
+            onClick={() => {
+              setShowSendRequest(true);
+              setRequestError(null);
+              setRequestSuccess(null);
+            }}
+            title="Send Request to Admin"
+            aria-label="Send Request to Admin"
+          >
+            <Send size={14} />
+            <span>Send Request to Admin</span>
+          </button>
+        )}
         {canAddStudent && (
           <button
             type="button"
@@ -1413,7 +1467,7 @@ export function ManagerStudentDirectory({
       </div>
 
       <section className="filter-panel cso-web-filter-card">
-        <div className={`manager-students-filter-row ${isCsoAllInstitutions ? "with-inst" : ""}`}>
+        <div className={`manager-students-filter-row ${showAllInstitutions ? "with-inst" : ""}`}>
           <div className="field">
             <span>Search</span>
             <div className="cso-inline-search">
@@ -1436,14 +1490,17 @@ export function ManagerStudentDirectory({
             </div>
           </div>
 
-          {isCsoAllInstitutions && (
+          {showAllInstitutions && (
             <div className="field">
               <span>Institution</span>
               <select
                 id="student-institution-filter"
                 aria-label="Institution"
                 value={institutionFilter}
-                onChange={e => setInstitutionFilter(e.target.value)}
+                onChange={e => {
+                  setInstitutionFilter(e.target.value);
+                  setDeptFilter("All");
+                }}
               >
                 <option value="All">All Institutions ({availableInstitutions.length})</option>
                 {availableInstitutions.map(inst => (
@@ -1511,7 +1568,7 @@ export function ManagerStudentDirectory({
             <strong>{filtered.length}</strong>{" "}
             <span>
               {filtered.length === 1 ? "student enrolled" : "students enrolled"}
-              {(deptFilter !== "All" || yearFilter !== "All" || query) && (
+              {(institutionFilter !== "All" || deptFilter !== "All" || yearFilter !== "All" || query) && (
                 <em style={{ fontStyle: "normal", color: "#64748b", marginLeft: "4px" }}>
                   (filtered from {institutionStudents.length} total)
                 </em>
@@ -1537,10 +1594,10 @@ export function ManagerStudentDirectory({
             className="manager-students-table"
             style={{
               width: "100%",
-              minWidth: "980px",
+              minWidth: showAllInstitutions ? "860px" : "760px",
               borderCollapse: "collapse",
               textAlign: "left",
-              fontSize: "13px",
+              fontSize: "12.5px",
             }}
           >
             <thead>
@@ -1551,31 +1608,36 @@ export function ManagerStudentDirectory({
                   height: "40px",
                 }}
               >
-                <th style={{ width: "50px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <th style={{ width: "44px", textAlign: "center", padding: "8px 8px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   S.No
                 </th>
-                <th style={{ width: "60px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <th style={{ width: "52px", textAlign: "center", padding: "8px 8px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   Photo
                 </th>
-                <th style={{ minWidth: "150px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <th style={{ minWidth: "120px", padding: "8px 10px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   Name
                 </th>
-                <th style={{ minWidth: "130px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <th style={{ minWidth: "118px", padding: "8px 10px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   Register Number
                 </th>
-                <th style={{ minWidth: "200px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                {showAllInstitutions && (
+                  <th style={{ minWidth: "145px", padding: "8px 10px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
+                    Institution
+                  </th>
+                )}
+                <th style={{ minWidth: "130px", padding: "8px 10px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   Department
                 </th>
-                <th style={{ minWidth: "95px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <th style={{ minWidth: "70px", padding: "8px 8px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   Year
                 </th>
-                <th style={{ minWidth: "120px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <th style={{ minWidth: "95px", padding: "8px 8px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   Class / Section
                 </th>
-                <th style={{ minWidth: "130px", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <th style={{ minWidth: "105px", padding: "8px 8px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   Accommodation
                 </th>
-                <th style={{ width: "90px", textAlign: "center", padding: "8px 12px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.5px" }}>
+                <th style={{ width: "80px", textAlign: "center", padding: "8px 8px", color: "#475569", fontWeight: "700", fontSize: "11px", textTransform: "uppercase", letterSpacing: "0.4px" }}>
                   Action
                 </th>
               </tr>
@@ -1583,7 +1645,7 @@ export function ManagerStudentDirectory({
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ textAlign: "center", padding: "36px 16px", color: "#64748b" }}>
+                  <td colSpan={showAllInstitutions ? 10 : 9} style={{ textAlign: "center", padding: "36px 16px", color: "#64748b" }}>
                     <div style={{ fontSize: "14px", fontWeight: "600", marginBottom: "4px" }}>No students match your criteria</div>
                     <div style={{ fontSize: "12px", color: "#94a3b8" }}>Try adjusting the Department, Year, or Search filter</div>
                     <button
@@ -1617,14 +1679,15 @@ export function ManagerStudentDirectory({
                       }}
                       className="manager-student-row"
                     >
-                      <td style={{ textAlign: "center", padding: "8px 12px", color: "#64748b", fontWeight: "600", fontSize: "12px" }}>
+                      <td style={{ textAlign: "center", padding: "8px 8px", color: "#64748b", fontWeight: "600", fontSize: "12px" }}>
                         {idx + 1}
                       </td>
-                      <td style={{ textAlign: "center", padding: "8px 12px" }}>
-                        {student.photo ? (
+                      <td style={{ textAlign: "center", padding: "8px 8px" }}>
+                        {student.photo && !failedPhotos[student.registerNumber] ? (
                           <img
-                            src={student.photo}
+                            src={formatPhotoPreviewSrc(student.photo)}
                             alt={student.name}
+                            referrerPolicy="no-referrer"
                             className={getPhotoDeviationClass({
                               accommodationType: student.accommodationType,
                               transportationType: student.transportationType,
@@ -1638,7 +1701,20 @@ export function ManagerStudentDirectory({
                               display: "inline-block",
                             }}
                             onError={e => {
-                              (e.target as HTMLElement).style.display = "none";
+                              const imgEl = e.currentTarget;
+                              const id = extractDriveFileIdFromValue(student.photo);
+                              if (id && !imgEl.dataset.fallbackTried) {
+                                imgEl.dataset.fallbackTried = "1";
+                                imgEl.src = `https://lh3.googleusercontent.com/d/${id}=s256`;
+                                return;
+                              }
+                              const mediaFallback = getFallbackMediaSrc(student.photo);
+                              if (mediaFallback && !imgEl.dataset.mediaFallbackTried) {
+                                imgEl.dataset.mediaFallbackTried = "1";
+                                imgEl.src = mediaFallback;
+                                return;
+                              }
+                              setFailedPhotos(prev => ({ ...prev, [student.registerNumber]: true }));
                             }}
                           />
                         ) : (
@@ -1665,13 +1741,13 @@ export function ManagerStudentDirectory({
                           </div>
                         )}
                       </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
-                        <strong style={{ color: "#0f172a", fontSize: "13px" }}>{student.name}</strong>
+                      <td style={{ padding: "8px 10px" }}>
+                        <strong style={{ color: "#0f172a", fontSize: "12.5px" }}>{student.name}</strong>
                       </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
+                      <td style={{ padding: "8px 10px", whiteSpace: "nowrap" }}>
                         <code
                           style={{
-                            fontSize: "12px",
+                            fontSize: "11.5px",
                             fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
                             backgroundColor: "#f1f5f9",
                             color: "#1e293b",
@@ -1683,27 +1759,32 @@ export function ManagerStudentDirectory({
                           {student.registerNumber}
                         </code>
                       </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap", color: "#334155", fontWeight: "500" }}>
+                      {showAllInstitutions && (
+                        <td style={{ padding: "8px 10px", color: "#334155", fontWeight: "500" }}>
+                          {student.institute || "—"}
+                        </td>
+                      )}
+                      <td style={{ padding: "8px 10px", color: "#334155", fontWeight: "500" }}>
                         {student.department}
                       </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap", color: "#475569", fontWeight: "600" }}>
+                      <td style={{ padding: "8px 8px", whiteSpace: "nowrap", color: "#475569", fontWeight: "600" }}>
                         {displayYear}
                       </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
+                      <td style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>
                         <span
                           style={{
                             backgroundColor: "#f1f5f9",
                             color: "#334155",
-                            padding: "2px 8px",
+                            padding: "2px 7px",
                             borderRadius: "6px",
-                            fontSize: "12px",
+                            fontSize: "11.5px",
                             fontWeight: "600",
                           }}
                         >
                           {classSec}
                         </span>
                       </td>
-                      <td style={{ padding: "8px 12px", whiteSpace: "nowrap" }}>
+                      <td style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>
                         <span
                           style={{
                             display: "inline-block",
@@ -1718,7 +1799,7 @@ export function ManagerStudentDirectory({
                           {isHosteller ? "Hosteller" : isPG ? "PG" : "Day Scholar"}
                         </span>
                       </td>
-                      <td style={{ textAlign: "center", padding: "8px 12px", whiteSpace: "nowrap" }}>
+                      <td style={{ textAlign: "center", padding: "8px 8px", whiteSpace: "nowrap" }}>
                         <button
                           type="button"
                           className="btn secondary"
@@ -1764,6 +1845,62 @@ export function ManagerStudentDirectory({
               </div>
 
               <form onSubmit={handleSaveEdit} className="form-stack guard-form manager-edit-form-grid">
+                <div className="field form-span-full" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap", padding: "10px 12px", backgroundColor: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                    {draft.photo && !failedPhotos[`edit:${draft.registerNumber}`] ? (
+                      <img
+                        src={formatPhotoPreviewSrc(draft.photo)}
+                        alt={draft.name}
+                        referrerPolicy="no-referrer"
+                        style={{ width: "52px", height: "52px", borderRadius: "50%", objectFit: "cover", border: "2px solid #cbd5e1" }}
+                        onError={e => {
+                          const imgEl = e.currentTarget;
+                          const mediaFallback = getFallbackMediaSrc(draft.photo);
+                          if (mediaFallback && !imgEl.dataset.mediaFallbackTried) {
+                            imgEl.dataset.mediaFallbackTried = "1";
+                            imgEl.src = mediaFallback;
+                            return;
+                          }
+                          setFailedPhotos(prev => ({ ...prev, [`edit:${draft.registerNumber}`]: true }));
+                        }}
+                      />
+                    ) : (
+                      <div style={{ width: "52px", height: "52px", borderRadius: "50%", backgroundColor: "#e0e7ff", color: "#3730a3", fontWeight: "700", fontSize: "15px", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+                        {draft.initials || draft.name.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                    <div>
+                      <div style={{ fontSize: "12.5px", fontWeight: "700", color: "#0f172a" }}>Student Photo</div>
+                      <div style={{ fontSize: "11.5px", color: "#64748b" }}>
+                        {draft.photo ? "Enrolled face photo on file" : "No photo uploaded yet"}
+                      </div>
+                    </div>
+                  </div>
+                  <label className="btn secondary" style={{ width: "auto", minHeight: "34px", padding: "0 12px", fontSize: "12px", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "6px", borderRadius: "8px" }}>
+                    <ImagePlus size={14} />
+                    <span>{draft.photo ? "Change Photo" : "Upload Photo"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: "none" }}
+                      onChange={e => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = ev => {
+                          const result = typeof ev.target?.result === "string" ? ev.target.result : "";
+                          if (result) {
+                            setFailedPhotos(prev => ({ ...prev, [`edit:${draft.registerNumber}`]: false, [draft.registerNumber]: false }));
+                            setDraft(prev => (prev ? { ...prev, photo: result } : prev));
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+
                 <label className="field">
                   <span>
                     Full Name
@@ -2103,7 +2240,7 @@ export function ManagerStudentDirectory({
                     color: "#475569"
                   }}>
                     <div><strong>From:</strong> {editorName} ({editorRole})</div>
-                    <div><strong>Institution:</strong> {DEFAULT_INSTITUTION}</div>
+                    <div><strong>Institution:</strong> {managerInstitution}</div>
                   </div>
 
                   <label className="field">
@@ -2197,14 +2334,55 @@ export function ManagerStudentDirectory({
 // -------------------------------------------------------------
 // 3. ADMIN BULK STUDENT IMPORT (Spreadsheet & Face Training)
 // -------------------------------------------------------------
+type BulkImportHistoryStudent = {
+  register_number: string;
+  name: string;
+  initials?: string | null;
+  department: string;
+  year_roman?: string | null;
+  batch?: string | null;
+  institution_id?: number | null;
+  institution_name?: string | null;
+  residence_type?: string | null;
+  hostel_name?: string | null;
+  room_number?: string | null;
+  transportation_type?: string | null;
+  bus_route?: string | null;
+  bus_boarding_point?: string | null;
+  residential_address?: string | null;
+  photo_url?: string | null;
+  imported_at?: string | null;
+  imported_by?: string | null;
+};
+
+type BulkImportHistoryBatch = {
+  id: string;
+  batch_id: string;
+  file_name: string;
+  institution: string;
+  imported_by: string;
+  imported_role: string;
+  comments?: string | null;
+  created_count: number;
+  updated_count: number;
+  trained_count: number;
+  failed_count: number;
+  student_count: number;
+  imported_at: string;
+  students: BulkImportHistoryStudent[];
+};
+
 export function AdminBulkStudentImport({
   go,
   onBulkImport,
+  auditLogs = [],
+  students = [],
 }: {
   go: (screen: Screen) => void;
   onBulkImport: (
     students: StudentMatch[],
     auditLog: AuditLogItem,
+    importMeta?: { fileName?: string; comments?: string },
   ) => Promise<{
     created_count?: number;
     updated_count?: number;
@@ -2212,6 +2390,8 @@ export function AdminBulkStudentImport({
     failed_count?: number;
     errors?: Array<{ register_number: string; name?: string | null; error: string }>;
   } | void> | void;
+  auditLogs?: AuditLogItem[];
+  students?: StudentMatch[];
 }) {
   const [parsedRows, setParsedRows] = useState<StudentMatch[]>([]);
   const [fileName, setFileName] = useState("");
@@ -2229,7 +2409,179 @@ export function AdminBulkStudentImport({
     failed: number;
     errors: string[];
   } | null>(null);
+  const [historyBatches, setHistoryBatches] = useState<BulkImportHistoryBatch[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyLoadedFromApi, setHistoryLoadedFromApi] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [selectedHistoryLog, setSelectedHistoryLog] = useState<AuditLogItem | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const loadBulkHistory = async () => {
+    setHistoryLoading(true);
+    try {
+      const storedSession = await getStoredSession().catch(() => null);
+      const token = storedSession?.token || localStorage.getItem("campus_token") || "";
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      const resp = await fetch(`${API_BASE_URL}/api/v1/students/bulk-import-history?limit=100`, { headers });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (Array.isArray(data)) {
+          setHistoryBatches(data);
+          setHistoryLoadedFromApi(true);
+        }
+      }
+    } catch {
+      // keep local audit log / enrolled student fallback when offline
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadBulkHistory();
+  }, []);
+
+  const resolvedBatches = useMemo<BulkImportHistoryBatch[]>(() => {
+    if (historyLoadedFromApi) return historyBatches;
+
+    const studentsByReg = new Map<string, StudentMatch>();
+    students.forEach(s => {
+      studentsByReg.set(s.registerNumber.trim().toUpperCase(), s);
+    });
+
+    const bulkAudits = auditLogs.filter(l => l.action === "Bulk Students Imported");
+    const coveredRegs = new Set<string>();
+    const fallbackBatches: BulkImportHistoryBatch[] = bulkAudits.map(log => {
+      const fileMatch = /via\s+'([^']+)'/i.exec(log.actionDetails || "");
+      const parsedFile = fileMatch?.[1] || "Spreadsheet Import";
+      const batchStudents: BulkImportHistoryStudent[] = (log.changes || []).map(ch => {
+        const reg = ch.field.trim().toUpperCase();
+        coveredRegs.add(reg);
+        const match = studentsByReg.get(reg);
+        const fallbackName = ch.newVal.split("·")[0]?.trim() || reg;
+        const fallbackDept = ch.newVal.split("·")[1]?.trim() || "General";
+        return {
+          register_number: reg,
+          name: match?.name || fallbackName,
+          initials: match?.initials,
+          department: match?.department || fallbackDept,
+          year_roman: match?.year,
+          batch: match?.batch,
+          institution_name: match?.institute || (log.institution !== "All Institutions" ? log.institution : DEFAULT_INSTITUTION),
+          residence_type: match?.accommodationType,
+          hostel_name: match?.hostelName,
+          room_number: match?.roomNumber,
+          transportation_type: match?.transportationType,
+          bus_route: match?.routeNumber,
+          bus_boarding_point: match?.boardingPoint,
+          residential_address: match?.residentialAddress || match?.residentialLocation || match?.location,
+          photo_url: match?.photo,
+          imported_at: log.dateTime || log.timestamp,
+          imported_by: log.editedBy,
+        };
+      });
+      return {
+        id: log.id,
+        batch_id: log.id,
+        file_name: parsedFile,
+        institution: log.institution || DEFAULT_INSTITUTION,
+        imported_by: log.editedBy || "A. Balaji",
+        imported_role: log.editorRole || "Super admin",
+        comments: log.comments,
+        created_count: batchStudents.length,
+        updated_count: 0,
+        trained_count: batchStudents.length,
+        failed_count: 0,
+        student_count: batchStudents.length,
+        imported_at: log.dateTime || log.timestamp,
+        students: batchStudents,
+      };
+    });
+
+    const unlinkedStudents = students.filter(s => !coveredRegs.has(s.registerNumber.trim().toUpperCase()));
+    if (unlinkedStudents.length > 0 && fallbackBatches.length === 0) {
+      fallbackBatches.push({
+        id: "LOCAL-STUDENTS",
+        batch_id: "LOCAL-STUDENTS",
+        file_name: "Enrolled Student Records",
+        institution:
+          new Set(unlinkedStudents.map(s => normalizeInstitutionName(s.institute))).size === 1
+            ? normalizeInstitutionName(unlinkedStudents[0].institute)
+            : "All Institutions",
+        imported_by: "Super admin",
+        imported_role: "Super admin",
+        comments: "NA",
+        created_count: unlinkedStudents.length,
+        updated_count: 0,
+        trained_count: unlinkedStudents.length,
+        failed_count: 0,
+        student_count: unlinkedStudents.length,
+        imported_at: new Date().toISOString(),
+        students: unlinkedStudents.map(s => ({
+          register_number: s.registerNumber,
+          name: s.name,
+          initials: s.initials,
+          department: s.department,
+          year_roman: s.year,
+          batch: s.batch,
+          institution_name: normalizeInstitutionName(s.institute),
+          residence_type: s.accommodationType,
+          hostel_name: s.hostelName,
+          room_number: s.roomNumber,
+          transportation_type: s.transportationType,
+          bus_route: s.routeNumber,
+          bus_boarding_point: s.boardingPoint,
+          residential_address: s.residentialAddress || s.residentialLocation || s.location,
+          photo_url: s.photo,
+        })),
+      });
+    }
+    return fallbackBatches;
+  }, [historyLoadedFromApi, historyBatches, auditLogs, students]);
+
+  const historyAuditItems = useMemo<AuditLogItem[]>(() => {
+    const q = historyQuery.trim().toLowerCase();
+    return resolvedBatches
+      .map(batch => {
+        const dtIso = batch.imported_at || new Date().toISOString();
+        const studentCount = batch.students?.length ?? batch.student_count ?? 0;
+        const changes = (batch.students || []).map(st => {
+          const classLabel = computeClassCode(
+            st.department || "General",
+            st.year_roman || "I",
+            "A",
+            st.register_number,
+          );
+          return {
+            field: st.register_number,
+            oldVal: "(New Enrollee)",
+            newVal: `${st.name} · ${classLabel || st.department}`,
+          };
+        });
+        return {
+          id: batch.id,
+          timestamp: dtIso,
+          dateTime: dtIso,
+          editedBy: batch.imported_by || "A. Balaji",
+          editorRole: (batch.imported_role as AuditLogItem["editorRole"]) || "Super admin",
+          action: "Bulk Students Imported" as const,
+          institution: batch.institution || DEFAULT_INSTITUTION,
+          block: "All Blocks",
+          actionDetails: `Imported ${studentCount} student${studentCount === 1 ? "" : "s"}`,
+          comments: formatAuditComment(batch.comments),
+          changes,
+        };
+      })
+      .map(normalizeAuditLogItem)
+      .filter(log => {
+        if (!q) return true;
+        const dt = formatAuditDateParts(log.timestamp, log.dateTime);
+        const changesText = (log.changes || []).map(c => `${c.field} ${c.newVal}`).join(" ");
+        return `${dt.full} ${log.editedBy} ${log.editorRole} ${log.action} ${log.institution} ${log.actionDetails} ${log.comments} ${changesText}`
+          .toLowerCase()
+          .includes(q);
+      });
+  }, [resolvedBatches, historyQuery]);
 
   // Template download & cleaned Google-Form workbook generator
   const buildTemplateWorkbookBlob = (rowsData: any[][] = []): Blob => {
@@ -2856,8 +3208,8 @@ export function AdminBulkStudentImport({
         action: "Bulk Students Imported",
         institution: parsedRows.length === 1 ? parsedRows[0].institute : "All Institutions",
         block: "All Blocks",
-        actionDetails: `Imported ${parsedRows.length} students via '${fileName || "spreadsheet"}'`,
-        comments: importComment.trim() || `Bulk spreadsheet import (${fileName || "students.xlsx"}) and biometric face enrollment.`,
+        actionDetails: `Imported ${parsedRows.length} student${parsedRows.length === 1 ? "" : "s"}`,
+        comments: importComment.trim() || "NA",
         changes: parsedRows.map(s => ({
           field: s.registerNumber,
           oldVal: "(New Enrollee)",
@@ -2865,7 +3217,10 @@ export function AdminBulkStudentImport({
         })),
       };
 
-      const res = await onBulkImport(parsedRows, auditLog);
+      const res = await onBulkImport(parsedRows, auditLog, {
+        fileName: fileName || "spreadsheet.xlsx",
+        comments: importComment.trim() || undefined,
+      });
       window.clearInterval(interval);
       setTrainProgress(100);
 
@@ -2890,6 +3245,7 @@ export function AdminBulkStudentImport({
       setTraining(false);
       setImportDone(true);
       setImportComment("");
+      void loadBulkHistory();
     } catch (err: any) {
       window.clearInterval(interval);
       setTraining(false);
@@ -2897,6 +3253,114 @@ export function AdminBulkStudentImport({
       setUploadError(err?.message || "Bulk student import and face model training failed.");
     }
   };
+
+  const historySection = (
+    <div className="cso-entries-table-stack bulk-history-audit-wrap">
+      <div className="bulk-history-audit-toolbar">
+        <div className="cso-inline-search" style={{ minWidth: "240px" }}>
+          <Search size={15} />
+          <input
+            type="text"
+            value={historyQuery}
+            onChange={e => setHistoryQuery(e.target.value)}
+            placeholder="Search student, reg no, edited by, details or comments..."
+          />
+          {historyQuery && (
+            <button
+              type="button"
+              className="cso-inline-clear-btn"
+              onClick={() => setHistoryQuery("")}
+              aria-label="Clear bulk import history search"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          className="cso-bulk-toggle-btn manager-filter-btn"
+          style={{ height: "38px", padding: "0 12px", fontSize: "12px" }}
+          onClick={() => void loadBulkHistory()}
+          disabled={historyLoading}
+          title="Refresh import history"
+        >
+          <RefreshCw size={13} />
+          {historyLoading ? "Refreshing..." : "Refresh"}
+        </button>
+      </div>
+
+      <div className="cso-entries-result-bar">
+        <div>
+          <strong>{historyAuditItems.length}</strong> <span>audit records</span>
+        </div>
+        <span>Click any row to view field differences</span>
+      </div>
+
+      {historyAuditItems.length > 0 ? (
+        <div className="audit-table-wrap audit-logs-sticky-wrap">
+          <table className="audit-table audit-logs-sticky-table">
+            <thead>
+              <tr>
+                <th className="sticky-col-sno">S.No</th>
+                <th className="sticky-col-action">Action</th>
+                <th className="audit-col-edited-by">Edited by</th>
+                <th className="audit-col-details">Action details</th>
+                <th className="audit-col-comments">Comments</th>
+                <th className="audit-col-time">Date &amp; Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {historyAuditItems.map((log, idx) => {
+                const dt = formatAuditDateParts(log.timestamp, log.dateTime);
+                return (
+                  <tr key={log.id} onClick={() => setSelectedHistoryLog(log)}>
+                    <td className="sticky-col-sno">{idx + 1}</td>
+                    <td className="sticky-col-action">
+                      <span className="action-badge bulk">{log.action}</span>
+                    </td>
+                    <td className="audit-col-edited-by">
+                      <strong>{log.editedBy}</strong>
+                      <small style={{ color: "#64748b", display: "block" }}>{log.editorRole}</small>
+                    </td>
+                    <td className="audit-single-line-cell audit-col-details" title={log.actionDetails}>
+                      {log.actionDetails}
+                    </td>
+                    <td className="audit-single-line-cell audit-col-comments" title={log.comments || "NA"}>
+                      {log.comments || "NA"}
+                    </td>
+                    <td className="audit-col-time">
+                      <strong style={{ display: "block", color: "#1e2d43" }}>{dt.date}</strong>
+                      {dt.time && <small style={{ color: "#64748b", display: "block" }}>{dt.time}</small>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="cso-overview-card">
+          <div className="empty-state" style={{ padding: "24px 16px" }}>
+            <FileClock size={24} />
+            <strong>{historyQuery ? "No matching import records" : "No bulk student import history yet"}</strong>
+            <span>
+              {historyQuery
+                ? "Try clearing the search query above."
+                : "Imported spreadsheet batches will appear here just like Audit Logs History."}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {selectedHistoryLog && (
+        <AuditLogDetailModal
+          selectedLog={selectedHistoryLog}
+          serialNumber={historyAuditItems.findIndex(l => l.id === selectedHistoryLog.id) + 1}
+          onClose={() => setSelectedHistoryLog(null)}
+        />
+      )}
+    </div>
+  );
 
   if (importDone) {
     const trainedCount = importStats?.trained ?? parsedRows.length;
@@ -2953,6 +3417,7 @@ export function AdminBulkStudentImport({
             </div>
           </div>
         </div>
+        {historySection}
       </div>
     );
   }
@@ -3133,6 +3598,8 @@ export function AdminBulkStudentImport({
           </div>
         )}
       </div>
+
+      {historySection}
     </div>
   );
 }
@@ -3189,6 +3656,307 @@ const AUDIT_COLUMN_LABELS: { key: HideableAuditColumn; label: string }[] = [
   { key: "actionDetails", label: "Action details" },
   { key: "comments", label: "Comments" },
 ];
+
+const AUTO_AUDIT_COMMENT_PATTERNS: RegExp[] = [
+  /^Bulk spreadsheet import\s*\(/i,
+  /^Previously enrolled students stored in database\.?$/i,
+  /^Enrolled students in local store\.?$/i,
+  /^Portal account provisioned and role assigned\.?$/i,
+  /^Manual student enrollment\s*&\s*biometric face training\.?$/i,
+  /^Assigned block\/location to institution via Admin portal\.?$/i,
+  /^Updated Student Log\s*&\s*Scan Field Visibility settings\.?$/i,
+  /^Updated field editing permissions for Institute Manager portal\.?$/i,
+  /^Security officer details updated via CSO portal\.?$/i,
+  /^Campus supervisor details updated via CSO portal\.?$/i,
+  /^New campus supervisor account onboarding and scope assignment\.?$/i,
+  /^New security account onboarding and shift allocation\.?$/i,
+  /^Campus supervisor rotation scheduled for \d+ days\.?$/i,
+  /^Spreadsheet import from /i,
+  /^Action recorded$/i,
+  /^Opened request:\s*/i,
+];
+
+/**
+ * Returns user-supplied audit comments verbatim, or "NA" when blank or an auto-generated placeholder.
+ */
+export function formatAuditComment(rawComment?: string | null, action?: string): string {
+  const trimmed = (rawComment || "").trim();
+  if (
+    !trimmed ||
+    trimmed === "—" ||
+    trimmed === "-" ||
+    /^n\/?a$/i.test(trimmed) ||
+    /^none$/i.test(trimmed)
+  ) {
+    return "NA";
+  }
+  if (AUTO_AUDIT_COMMENT_PATTERNS.some(rx => rx.test(trimmed))) {
+    return "NA";
+  }
+  if (action === "Notification Delivered" && /^Subject:\s*/i.test(trimmed)) {
+    return "NA";
+  }
+  return trimmed;
+}
+
+function stripParensSuffix(value: string): string {
+  return value.replace(/\s*\([^)]*\)/g, "").replace(/\s{2,}/g, " ").trim();
+}
+
+/**
+ * Condenses verbose audit log action descriptions into short, scannable summaries.
+ */
+export function simplifyAuditActionDetails(log: AuditLogItem): string {
+  const raw = (log.actionDetails || "").trim();
+  const action = (log.action || "").trim();
+  const changeCount = Array.isArray(log.changes) ? log.changes.length : 0;
+
+  if (action === "Bulk Students Imported") {
+    const m = /^(Imported\s+\d+\s+students?)\b/i.exec(raw);
+    return m ? m[1] : "Imported students";
+  }
+
+  if (action === "Student Added") {
+    const cleaned = raw.replace(/\s*·\s*Class\s+.*$/i, "").trim();
+    const m = /^Added(?:\s+student)?\s+(.+)$/i.exec(cleaned);
+    if (m) {
+      const nameOnly = stripParensSuffix(m[1]);
+      if (nameOnly) return `Added student ${nameOnly}`;
+    }
+    return stripParensSuffix(cleaned) || "Added student";
+  }
+
+  if (action === "Student Details Updated" || action === "Accommodation Updated") {
+    const mReviewed = /^Reviewed student details for\s+(.+)$/i.exec(raw);
+    if (mReviewed) {
+      return `Updated ${stripParensSuffix(mReviewed[1]) || "student"}`;
+    }
+    const mUpdated = /^Updated\s+(.+?)\s+for\s+(.+)$/i.exec(raw);
+    if (mUpdated) {
+      const targetName = stripParensSuffix(mUpdated[2]) || "student";
+      if (changeCount === 1 && log.changes?.[0]?.field) {
+        return `Updated ${log.changes[0].field} for ${targetName}`;
+      }
+      if (changeCount > 1) {
+        return `Updated ${changeCount} fields for ${targetName}`;
+      }
+      const fieldSummary = stripParensSuffix(mUpdated[1]);
+      if (fieldSummary && !/^details?$/i.test(fieldSummary)) {
+        return `Updated ${fieldSummary} for ${targetName}`;
+      }
+      return `Updated ${targetName}`;
+    }
+    return stripParensSuffix(raw) || "Updated student";
+  }
+
+  if (action === "User Created") {
+    const mBulk = /^Bulk imported\s+(\d+)\s+(supervisor|security)\s+account\(s\)/i.exec(raw);
+    if (mBulk) {
+      const n = Number(mBulk[1]);
+      const kind =
+        mBulk[2].toLowerCase() === "supervisor"
+          ? `supervisor${n === 1 ? "" : "s"}`
+          : `security officer${n === 1 ? "" : "s"}`;
+      return `Imported ${n} ${kind}`;
+    }
+    const mPortal = /^Created portal user\s+(.+)$/i.exec(raw);
+    if (mPortal) {
+      return `Created user ${stripParensSuffix(mPortal[1]) || "account"}`;
+    }
+    const mStaff = /^Created\s+(supervisor|security)\s+account\s+(.+?)(?:\s+(?:for|at)\s+.+)?$/i.exec(raw);
+    if (mStaff) {
+      return `Created ${mStaff[1].toLowerCase()} ${stripParensSuffix(mStaff[2])}`;
+    }
+    return stripParensSuffix(raw) || "Created user";
+  }
+
+  if (action === "User Details Updated" || action === "User Status Changed") {
+    const mRoleStaff = /^Updated\s+(security|supervisor)\s+details for\s+(.+)$/i.exec(raw);
+    if (mRoleStaff) {
+      const nameOnly = stripParensSuffix(mRoleStaff[2]);
+      if (action === "User Status Changed") return `Updated status for ${nameOnly}`;
+      return `Updated ${mRoleStaff[1].toLowerCase()} ${nameOnly}`;
+    }
+    const mUserAcct = /^Updated user account details for\s+(.+)$/i.exec(raw);
+    if (mUserAcct) {
+      const nameOnly = stripParensSuffix(mUserAcct[1]);
+      return action === "User Status Changed" ? `Updated status for ${nameOnly}` : `Updated user ${nameOnly}`;
+    }
+    const mUpdated = /^Updated\s+(.+?)\s+for\s+(.+)$/i.exec(raw);
+    if (mUpdated) {
+      const targetName = stripParensSuffix(mUpdated[2]);
+      if (action === "User Status Changed") {
+        return `Updated status for ${targetName}`;
+      }
+      if (changeCount === 1 && log.changes?.[0]?.field) {
+        return `Updated ${log.changes[0].field} for ${targetName}`;
+      }
+      if (changeCount > 1) {
+        return `Updated ${changeCount} fields for ${targetName}`;
+      }
+      return `Updated ${stripParensSuffix(mUpdated[1])} for ${targetName}`;
+    }
+    return stripParensSuffix(raw) || "Updated user";
+  }
+
+  if (action === "Location Created" || action === "Location Updated" || action === "Location Deleted") {
+    const mLoc = /^Added block\/location\s+(.+?)\s+for\s+.+$/i.exec(raw);
+    if (mLoc) {
+      return `Added location ${mLoc[1].replace(/^["']|["']$/g, "").trim()}`;
+    }
+    return stripParensSuffix(raw).replace(/^["']|["']$/g, "") || action;
+  }
+
+  if (action === "Security Assignment Updated") {
+    const mReassign = /^Reassigned\s+(.+?)\s+from\s+.+?\s+to\s+(.+)$/i.exec(raw);
+    if (mReassign) {
+      return `Assigned ${stripParensSuffix(mReassign[2])} to ${mReassign[1].trim()}`;
+    }
+    const mSup = /^Assigned supervisor\s+(.+?)\s+to\s+(.+)$/i.exec(raw);
+    if (mSup) {
+      return `Assigned ${stripParensSuffix(mSup[1])} to ${stripParensSuffix(mSup[2])}`;
+    }
+    return stripParensSuffix(raw) || "Updated assignment";
+  }
+
+  if (action === "Settings Modified") {
+    const mVis = /^Updated log display visibility\s*\((\d+\s+fields?)\)$/i.exec(raw);
+    if (mVis) return `Updated ${mVis[1].replace(/field/i, "visibility field")}`;
+    if (/^Saved student log field visibility configuration$/i.test(raw)) {
+      return "Updated visibility settings";
+    }
+  }
+
+  if (action === "Access Permissions Updated") {
+    const mPerm = /^Updated Institute Manager permissions\s*\((\d+\s+fields?)\)$/i.exec(raw);
+    if (mPerm) {
+      return `Updated ${mPerm[1].replace(/\bfields?\b/i, match => (match.endsWith("s") ? "permissions" : "permission"))}`;
+    }
+    if (/^Saved edit access permissions for Institute Manager role$/i.test(raw)) {
+      return "Updated manager permissions";
+    }
+  }
+
+  if (action === "Action Report Submitted") {
+    const mAct = /^ACT-\S+\s*·\s*(.+)$/i.exec(raw);
+    if (mAct) {
+      return `Action taken on ${stripParensSuffix(mAct[1])}`;
+    }
+  }
+
+  if (action === "Request Sent to Admin") {
+    const mReq = /^Sent request\s+(\S+)(?:\s*\([^)]*\))?\s+to Admin$/i.exec(raw);
+    if (mReq) return `Sent request ${mReq[1]}`;
+  }
+
+  if (action === "Request Viewed by Admin") {
+    const mView = /^Super admin viewed request\s+(\S+)$/i.exec(raw);
+    if (mView) return `Viewed request ${mView[1]}`;
+  }
+
+  if (action === "Admin Reply Sent") {
+    const mRep = /^Admin replied to request\s+(\S+)(?:\s*\([^)]*\))?$/i.exec(raw);
+    if (mRep) return `Replied to request ${mRep[1]}`;
+  }
+
+  if (action === "Notification Delivered") {
+    const mNotifAdmin = /^Delivered notification for request\s+(\S+)\s+to Admin Portal$/i.exec(raw);
+    if (mNotifAdmin) return `Notified Admin (${mNotifAdmin[1]})`;
+    const mNotifMgr = /^Delivered Admin reply notification for\s+(\S+)\s+to Manager Portal$/i.exec(raw);
+    if (mNotifMgr) return `Notified Manager (${mNotifMgr[1]})`;
+  }
+
+  return raw || action || "Record modified";
+}
+
+/**
+ * Normalizes an AuditLogItem for short Action Details and "NA" when no user comment was provided.
+ */
+export function normalizeAuditLogItem(log: AuditLogItem): AuditLogItem {
+  return {
+    ...log,
+    actionDetails: simplifyAuditActionDetails(log),
+    comments: formatAuditComment(log.comments, log.action),
+  };
+}
+
+function AuditLogDetailModal({
+  selectedLog,
+  serialNumber,
+  onClose,
+}: {
+  selectedLog: AuditLogItem;
+  serialNumber: number;
+  onClose: () => void;
+}) {
+  const displayLog = normalizeAuditLogItem(selectedLog);
+  return (
+    <div className="audit-modal-overlay" onClick={onClose}>
+      <div className="audit-modal-content" onClick={e => e.stopPropagation()}>
+        <div className="audit-modal-head">
+          <div>
+            <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>
+              AUDIT RECORD · {displayLog.id}
+            </span>
+            <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>{displayLog.action}</h2>
+          </div>
+          <button onClick={onClose} className="icon-btn">
+            <X size={18} />
+          </button>
+        </div>
+
+        <section className="info-card" style={{ marginBottom: "14px" }}>
+          <dl>
+            <div><dt>S.No</dt><dd>{serialNumber}</dd></div>
+            {displayLog.requestId && (
+              <div><dt>Request ID</dt><dd><strong style={{ color: "#2563eb" }}>{displayLog.requestId}</strong></dd></div>
+            )}
+            <div><dt>Date &amp; Time</dt><dd>{formatAuditDateParts(displayLog.timestamp, displayLog.dateTime).full}</dd></div>
+            <div><dt>User Name</dt><dd>{displayLog.editedBy}</dd></div>
+            <div><dt>User Role</dt><dd>{displayLog.editorRole}</dd></div>
+            <div><dt>Action</dt><dd><strong>{displayLog.action}</strong></dd></div>
+            <div><dt>Institution</dt><dd>{displayLog.institution}</dd></div>
+            {displayLog.block && <div><dt>Location Block</dt><dd>{displayLog.block}</dd></div>}
+            <div><dt>Description / Details</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{displayLog.actionDetails}</dd></div>
+            <div><dt>Comments</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{displayLog.comments || "NA"}</dd></div>
+          </dl>
+        </section>
+
+        {displayLog.changes && displayLog.changes.length > 0 && (
+          <div>
+            <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#334155", margin: "10px 0 6px" }}>
+              Field Modifications / Differences
+            </h4>
+            <div className="diff-table-wrap">
+              <table className="diff-table">
+                <thead>
+                  <tr>
+                    <th>Field</th>
+                    <th>Previous Value</th>
+                    <th>New Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayLog.changes.map((c, i) => (
+                    <tr key={i}>
+                      <td><strong>{c.field}</strong></td>
+                      <td><span className="diff-old">{c.oldVal}</span></td>
+                      <td><span className="diff-new">{c.newVal}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        <button className="btn secondary" style={{ width: "100%", marginTop: "12px" }} onClick={onClose}>
+          Close Audit Details
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export function AuditLogsTable({
   go,
@@ -3269,11 +4037,19 @@ export function AuditLogsTable({
       "Notification Delivered",
       "Settings Modified",
       "Access Permissions Updated",
+      "Location Created",
+      "Location Updated",
+      "Location Deleted",
     ],
     "Action Reports": ["Action Report Submitted"],
   };
 
-  const filteredLogs = auditLogs.filter(log => {
+  const normalizedAuditLogs = useMemo(
+    () => auditLogs.map(normalizeAuditLogItem),
+    [auditLogs],
+  );
+
+  const filteredLogs = normalizedAuditLogs.filter(log => {
     const dt = formatAuditDateParts(log.timestamp, log.dateTime);
     const text = `${dt.full} ${log.editedBy} ${log.editorRole} ${log.action} ${log.institution} ${log.actionDetails} ${log.comments}`.toLowerCase();
     const matchQuery = !query || text.includes(query.toLowerCase());
@@ -3407,9 +4183,9 @@ export function AuditLogsTable({
             <tbody>
               {filteredLogs.map((log, idx) => {
                 const badgeClass =
-                  log.action === "Student Added" || log.action === "User Created"
+                  log.action === "Student Added" || log.action === "User Created" || log.action === "Location Created"
                     ? "add"
-                    : log.action === "Student Details Updated" || log.action === "Accommodation Updated" || log.action === "User Details Updated" || log.action === "Security Assignment Updated"
+                    : log.action === "Student Details Updated" || log.action === "Accommodation Updated" || log.action === "User Details Updated" || log.action === "Security Assignment Updated" || log.action === "Location Updated"
                     ? "edit"
                     : log.action === "Bulk Students Imported"
                     ? "bulk"
@@ -3442,8 +4218,8 @@ export function AuditLogsTable({
                       </td>
                     )}
                     {visibleColumns.comments && (
-                      <td className="audit-single-line-cell audit-col-comments" title={log.comments || "—"}>
-                        {log.comments || "—"}
+                      <td className="audit-single-line-cell audit-col-comments" title={log.comments || "NA"}>
+                        {log.comments || "NA"}
                       </td>
                     )}
                     <td className="audit-col-time">
@@ -3460,70 +4236,11 @@ export function AuditLogsTable({
 
         {/* LOG DETAIL INSPECTION MODAL */}
         {selectedLog && (
-          <div className="audit-modal-overlay" onClick={() => setSelectedLog(null)}>
-            <div className="audit-modal-content" onClick={e => e.stopPropagation()}>
-              <div className="audit-modal-head">
-                <div>
-                  <span style={{ fontSize: "11px", color: "#64748b", fontWeight: "700" }}>
-                    AUDIT RECORD · {selectedLog.id}
-                  </span>
-                  <h2 style={{ fontSize: "16px", margin: "2px 0 0" }}>{selectedLog.action}</h2>
-                </div>
-                <button onClick={() => setSelectedLog(null)} className="icon-btn">
-                  <X size={18} />
-                </button>
-              </div>
-
-              <section className="info-card" style={{ marginBottom: "14px" }}>
-                <dl>
-                  <div><dt>S.No</dt><dd>{filteredLogs.findIndex(l => l.id === selectedLog.id) + 1}</dd></div>
-                  {selectedLog.requestId && (
-                    <div><dt>Request ID</dt><dd><strong style={{ color: "#2563eb" }}>{selectedLog.requestId}</strong></dd></div>
-                  )}
-                  <div><dt>Date &amp; Time</dt><dd>{formatAuditDateParts(selectedLog.timestamp, selectedLog.dateTime).full}</dd></div>
-                  <div><dt>User Name</dt><dd>{selectedLog.editedBy}</dd></div>
-                  <div><dt>User Role</dt><dd>{selectedLog.editorRole}</dd></div>
-                  <div><dt>Action</dt><dd><strong>{selectedLog.action}</strong></dd></div>
-                  <div><dt>Institution</dt><dd>{selectedLog.institution}</dd></div>
-                  {selectedLog.block && <div><dt>Location Block</dt><dd>{selectedLog.block}</dd></div>}
-                  <div><dt>Description / Details</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{selectedLog.actionDetails}</dd></div>
-                  <div><dt>Comments</dt><dd style={{ whiteSpace: "normal", textAlign: "right" }}>{selectedLog.comments || "—"}</dd></div>
-                </dl>
-              </section>
-
-              {selectedLog.changes && selectedLog.changes.length > 0 && (
-                <div>
-                  <h4 style={{ fontSize: "13px", fontWeight: "700", color: "#334155", margin: "10px 0 6px" }}>
-                    Field Modifications / Differences
-                  </h4>
-                  <div className="diff-table-wrap">
-                    <table className="diff-table">
-                      <thead>
-                        <tr>
-                          <th>Field</th>
-                          <th>Previous Value</th>
-                          <th>New Value</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {selectedLog.changes.map((c, i) => (
-                          <tr key={i}>
-                            <td><strong>{c.field}</strong></td>
-                            <td><span className="diff-old">{c.oldVal}</span></td>
-                            <td><span className="diff-new">{c.newVal}</span></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              <button className="btn secondary" style={{ width: "100%", marginTop: "12px" }} onClick={() => setSelectedLog(null)}>
-                Close Audit Details
-              </button>
-            </div>
-          </div>
+          <AuditLogDetailModal
+            selectedLog={selectedLog}
+            serialNumber={filteredLogs.findIndex(l => l.id === selectedLog.id) + 1}
+            onClose={() => setSelectedLog(null)}
+          />
         )}
     </div>
   );
@@ -4058,7 +4775,6 @@ export function AdminLocationsDirectory({
   const [editingLoc, setEditingLoc] = useState<CampusLocationItem | null>(null);
   const [editName, setEditName] = useState("");
   const [editInstitution, setEditInstitution] = useState<string>(CANONICAL_INSTITUTIONS[0]);
-  const [editActive, setEditActive] = useState(true);
 
   const loadLocations = async () => {
     setLoading(true);
@@ -4132,8 +4848,8 @@ export function AdminLocationsDirectory({
           action: "Location Created",
           institution: createdInst,
           block: created.name,
-          actionDetails: `Added block/location "${created.name}" for ${createdInst}`,
-          comments: "Assigned block/location to institution via Admin portal.",
+          actionDetails: `Added location ${created.name}`,
+          comments: "NA",
         });
       }
     } catch {
@@ -4165,7 +4881,7 @@ export function AdminLocationsDirectory({
         body: JSON.stringify({
           name: cleanName,
           institution_id: institutionIdFromName(editInstitution),
-          is_active: editActive,
+          is_active: true,
         }),
       });
       if (!res.ok) {
@@ -4327,13 +5043,13 @@ export function AdminLocationsDirectory({
             <div className="admin-locations-form-head">
             <div>
               <h3>Edit Block / Location</h3>
-              <p>Update institution assignment or availability status.</p>
+              <p>Update block/location name or institution assignment.</p>
             </div>
             <button type="button" className="icon-btn" onClick={() => setEditingLoc(null)} aria-label="Close edit form">
               <X size={17} />
             </button>
           </div>
-          <div className="admin-locations-form-grid edit">
+          <div className="admin-locations-form-grid">
             <label className="field">
               <span>Institution <b>*</b></span>
               <select required value={editInstitution} onChange={e => setEditInstitution(e.target.value)}>
@@ -4345,13 +5061,6 @@ export function AdminLocationsDirectory({
             <label className="field">
               <span>Block / Location Name <b>*</b></span>
               <input required value={editName} onChange={e => setEditName(e.target.value)} />
-            </label>
-            <label className="field">
-              <span>Status</span>
-              <select value={editActive ? "active" : "inactive"} onChange={e => setEditActive(e.target.value === "active")}>
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-              </select>
             </label>
           </div>
           {errorMsg && <div className="login-error" style={{ marginTop: "10px" }}><AlertTriangle size={14} />{errorMsg}</div>}
@@ -4393,7 +5102,6 @@ export function AdminLocationsDirectory({
                   <th style={{ width: "64px", textAlign: "center" }}>S.No</th>
                   <th>Block / Location</th>
                   <th>Institution</th>
-                  <th>Status</th>
                   <th className="cso-action-col">Actions</th>
                 </tr>
               </thead>
@@ -4405,11 +5113,6 @@ export function AdminLocationsDirectory({
                     <td>
                       <span className="admin-role-pill">
                         {normalizeInstitutionName(loc.institution_name || institutionNameFromId(loc.institution_id))}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={`status ${loc.is_active ? "green" : "red"}`}>
-                        {loc.is_active ? "Active" : "Inactive"}
                       </span>
                     </td>
                     <td className="cso-action-col">
@@ -4424,7 +5127,6 @@ export function AdminLocationsDirectory({
                             setEditingLoc(loc);
                             setEditName(loc.name);
                             setEditInstitution(normalizeInstitutionName(loc.institution_name));
-                            setEditActive(loc.is_active);
                           }}
                           title="Edit location"
                           aria-label={`Edit ${loc.name}`}

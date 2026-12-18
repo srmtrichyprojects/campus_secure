@@ -28,11 +28,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final List<Map<String, dynamic>> roles = [
     {'id': 'security', 'title': 'Security Guard', 'desc': 'Entry/Exit Scan', 'icon': Icons.shield_outlined},
     {'id': 'supervisor', 'title': 'Campus Supervisor', 'desc': 'Guard Oversight', 'icon': Icons.analytics_outlined},
-    {'id': 'warden', 'title': 'Hostel Warden', 'desc': 'Student Housing', 'icon': Icons.domain},
     {'id': 'access', 'title': 'Access Supervisor', 'desc': 'Visitor Passes', 'icon': Icons.confirmation_number_outlined},
     {'id': 'staff', 'title': 'Faculty / Staff', 'desc': 'Department ID', 'icon': Icons.badge_outlined},
-    {'id': 'students', 'title': 'Student Affairs', 'desc': 'Verification Logs', 'icon': Icons.people_outline},
-    {'id': 'welfare', 'title': 'Student Welfare', 'desc': 'Block Movement', 'icon': Icons.volunteer_activism_outlined},
     {'id': 'admin', 'title': 'Administrator', 'desc': 'System Setup', 'icon': Icons.manage_accounts_outlined},
     {'id': 'cso', 'title': 'Chief Security Off.', 'desc': 'Institution Security', 'icon': Icons.security_outlined},
     {'id': 'manager', 'title': 'Institute Manager', 'desc': 'Campus Directory', 'icon': Icons.apartment_outlined},

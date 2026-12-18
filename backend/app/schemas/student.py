@@ -181,6 +181,9 @@ class StudentBulkImportRequest(BaseModel):
     records: List[StudentBulkImportItem]
     upsert_existing: bool = True
     updated_by: Optional[str] = None
+    file_name: Optional[str] = None
+    comments: Optional[str] = None
+    import_batch_id: Optional[str] = None
 
 
 class StudentBulkImportError(BaseModel):
@@ -196,4 +199,42 @@ class StudentBulkImportResponse(BaseModel):
     failed_count: int
     enrolled_students: List[StudentOut]
     errors: List[StudentBulkImportError]
+
+
+class BulkImportHistoryStudentOut(BaseModel):
+    register_number: str
+    name: str
+    initials: Optional[str] = None
+    department: str
+    year_roman: Optional[str] = None
+    batch: Optional[str] = None
+    institution_id: Optional[int] = None
+    institution_name: Optional[str] = None
+    residence_type: Optional[str] = None
+    hostel_name: Optional[str] = None
+    room_number: Optional[str] = None
+    transportation_type: Optional[str] = None
+    bus_route: Optional[str] = None
+    bus_boarding_point: Optional[str] = None
+    residential_address: Optional[str] = None
+    photo_url: Optional[str] = None
+    imported_at: Optional[datetime] = None
+    imported_by: Optional[str] = None
+
+
+class BulkImportHistoryBatchOut(BaseModel):
+    id: str
+    batch_id: str
+    file_name: str
+    institution: str
+    imported_by: str
+    imported_role: str
+    comments: Optional[str] = None
+    created_count: int = 0
+    updated_count: int = 0
+    trained_count: int = 0
+    failed_count: int = 0
+    student_count: int = 0
+    imported_at: datetime
+    students: List[BulkImportHistoryStudentOut] = []
 

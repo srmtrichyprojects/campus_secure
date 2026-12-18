@@ -18,7 +18,7 @@ class LanguageService extends ChangeNotifier {
   static final LanguageService instance = LanguageService._();
 
   static const String _prefKey = 'campus_secure_portal_language';
-  static const Set<String> bilingualRoles = {'security', 'warden', 'supervisor'};
+  static const Set<String> bilingualRoles = {'security', 'supervisor'};
 
   AppLanguage _preferredLanguage = AppLanguage.english;
   String _activeRole = '';

@@ -43,7 +43,7 @@ class _ScanScreenState extends State<ScanScreen> {
         final regNo = _registerController.text.trim();
         final res = await ApiService.verifyFace(
           registerNumber: regNo,
-          locationBlock: widget.role == 'warden' ? 'Hostel Kaveri Gate' : 'Gate 1 Main Entrance',
+          locationBlock: 'Gate 1 Main Entrance',
         );
         if (res['is_recognized'] == true && res['matched_person'] != null) {
           widget.onIdentified(res['matched_person']);
@@ -74,7 +74,7 @@ class _ScanScreenState extends State<ScanScreen> {
 
         final res = await ApiService.verifyFace(
           imageBase64: base64Image,
-          locationBlock: widget.role == 'warden' ? 'Hostel Kaveri Gate' : 'Gate 1 Main Entrance',
+          locationBlock: 'Gate 1 Main Entrance',
         );
 
         if (res['is_recognized'] == true && res['matched_person'] != null) {

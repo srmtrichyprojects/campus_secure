@@ -3,12 +3,14 @@ import type { Role } from "./App";
 
 export interface StoredSession {
   role: Role;
+  userId?: number;
   username: string;
   email?: string;
   phoneNumber?: string;
   fullName: string;
   institutionId?: number | null;
   institutionName?: string;
+  workLocation?: string;
   token?: string;
   refreshToken?: string;
   deviceId?: string;
@@ -33,12 +35,22 @@ export function getOrCreateDeviceId(): string {
   }
 }
 
+const VALID_SESSION_ROLES = new Set<Role>([
+  "security",
+  "staff",
+  "supervisor",
+  "access-supervisor",
+  "admin",
+  "cso",
+  "manager",
+]);
+
 export function getInitialLocalSession(): StoredSession | null {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.role) return parsed;
+      if (parsed && VALID_SESSION_ROLES.has(parsed.role)) return parsed;
     }
   } catch {}
   return null;
@@ -49,7 +61,7 @@ export async function getStoredSession(): Promise<StoredSession | null> {
     const { value } = await Preferences.get({ key: SESSION_KEY });
     if (value) {
       const parsed = JSON.parse(value);
-      if (parsed && parsed.role) return parsed;
+      if (parsed && VALID_SESSION_ROLES.has(parsed.role)) return parsed;
     }
   } catch {}
   return getInitialLocalSession();

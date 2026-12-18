@@ -14,9 +14,9 @@ const mermaidCode = `flowchart TD
     end
 
     %% -------------------------------------------------------------
-    %% LANE 2: SECURITY GUARD / WARDEN GATE VERIFICATION
+    %% LANE 2: SECURITY GUARD GATE VERIFICATION
     %% -------------------------------------------------------------
-    subgraph Lane_Security ["2. Security Guard & Warden Gate Verification Portal"]
+    subgraph Lane_Security ["2. Security Guard Gate Verification Portal"]
         SG_Camera{"Is Webcam / Video Feed Operational?"}:::decisionNode
         SG_CamFail["Camera Error: Fallback to Manual ID Lookup"]:::warnNode
         SG_Scan["Security Guard Initiates Face Scan (LevelOneScan)"]:::processNode
@@ -119,7 +119,7 @@ const mermaidCode = `flowchart TD
     %% -------------------------------------------------------------
     subgraph Lane_Admin ["7. System Administrator (System Governance)"]
         ADM_Portal["Admin Portal: Full System Governance"]:::adminNode
-        ADM_Users["User Administration: Create/Deactivate Guards, Supervisors, Wardens"]:::adminNode
+        ADM_Users["User Administration: Create/Deactivate Guards, Supervisors"]:::adminNode
         ADM_CrossInst["Cross-Institution Campus Entries & Audit Log Monitoring"]:::adminNode
         ADM_Config["Institution & Gateway Hardware Configuration"]:::adminNode
         ADM_DBDirect["Backend Database & System Recovery Control"]:::adminNode
@@ -439,7 +439,7 @@ const htmlTemplate = `<!DOCTYPE html>
       <tr>
         <td><strong>None (Arrival)</strong></td>
         <td>Face Scan Recognized & Authorized (Cosine Sim &ge; 0.60)</td>
-        <td>Security Guard / Warden</td>
+        <td>Security Guard</td>
         <td>Completed</td>
         <td>Authorized</td>
         <td>Access Log created with normal entry timestamp</td>
@@ -448,7 +448,7 @@ const htmlTemplate = `<!DOCTYPE html>
       <tr>
         <td><strong>None (Arrival)</strong></td>
         <td>Unrecognized Face or Flagged Person (Fallback Unmatched)</td>
-        <td>Security Guard / Warden</td>
+        <td>Security Guard</td>
         <td>Pending Verification</td>
         <td>Unauthorized</td>
         <td>Incident record with captured photo, gate ID, & guard notes</td>
@@ -517,7 +517,6 @@ const htmlTemplate = `<!DOCTYPE html>
       <tr>
         <th>Application Capability</th>
         <th>Security Guard</th>
-        <th>Warden</th>
         <th>Campus Supervisor</th>
         <th>Chief Security Officer (CSO)</th>
         <th>Manager</th>
@@ -529,7 +528,6 @@ const htmlTemplate = `<!DOCTYPE html>
       <tr>
         <td><strong>Initiate Face Scan at Gate</strong></td>
         <td>Yes</td>
-        <td>Yes (Hostel)</td>
         <td>No</td>
         <td>No</td>
         <td>No</td>
@@ -538,7 +536,6 @@ const htmlTemplate = `<!DOCTYPE html>
       </tr>
       <tr>
         <td><strong>Manual Register No. Fallback</strong></td>
-        <td>Yes</td>
         <td>Yes</td>
         <td>No</td>
         <td>No</td>
@@ -549,7 +546,6 @@ const htmlTemplate = `<!DOCTYPE html>
       <tr>
         <td><strong>Log Unauthorized Incident Form</strong></td>
         <td>Yes</td>
-        <td>Yes</td>
         <td>No</td>
         <td>No</td>
         <td>No</td>
@@ -558,7 +554,6 @@ const htmlTemplate = `<!DOCTYPE html>
       </tr>
       <tr>
         <td><strong>Receive Real-time Alert Badges</strong></td>
-        <td>No</td>
         <td>No</td>
         <td>Yes</td>
         <td>Yes</td>
@@ -569,7 +564,6 @@ const htmlTemplate = `<!DOCTYPE html>
       <tr>
         <td><strong>Authorise Pending Incident</strong></td>
         <td>No</td>
-        <td>No</td>
         <td>Yes</td>
         <td>Yes</td>
         <td>No</td>
@@ -578,7 +572,6 @@ const htmlTemplate = `<!DOCTYPE html>
       </tr>
       <tr>
         <td><strong>Mark Unauthorised (w/ Action Taken)</strong></td>
-        <td>No</td>
         <td>No</td>
         <td>Yes</td>
         <td>Yes</td>
@@ -589,7 +582,6 @@ const htmlTemplate = `<!DOCTYPE html>
       <tr>
         <td><strong>Revoke Incident Decision</strong></td>
         <td>No</td>
-        <td>No</td>
         <td>Yes</td>
         <td>Yes</td>
         <td>No</td>
@@ -598,7 +590,6 @@ const htmlTemplate = `<!DOCTYPE html>
       </tr>
       <tr>
         <td><strong>View Dedicated Action Taken Column</strong></td>
-        <td>No</td>
         <td>No</td>
         <td>Yes</td>
         <td>Yes</td>
@@ -609,7 +600,6 @@ const htmlTemplate = `<!DOCTYPE html>
       <tr>
         <td><strong>Export Entry Logs (CSV / PDF)</strong></td>
         <td>No</td>
-        <td>No</td>
         <td>Yes</td>
         <td>Yes</td>
         <td>Yes</td>
@@ -619,7 +609,6 @@ const htmlTemplate = `<!DOCTYPE html>
       <tr>
         <td><strong>Operational Record Scope</strong></td>
         <td>Own Gate</td>
-        <td>Hostel Gate</td>
         <td>Assigned Scope</td>
         <td>Cross-Campus Scope</td>
         <td>Read-Only</td>

@@ -2,8 +2,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import List, Optional, Dict, Any
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
+from sqlalchemy import desc, func, or_
 from app.models.access_log import AccessLog
+from app.models.guard import SecurityGuard
+from app.models.user import User
 from app.schemas.access_log import AccessLogCreate, AccessLogReviewRequest
 from app.services.institution_scope import (
     InstitutionLookupContext,
@@ -42,8 +44,11 @@ def log_access_event(
 
     guard_id = log_data.guard_id
     if not guard_id and log_data.guard_name:
-        from app.models.guard import SecurityGuard
-        guard_record = db.query(SecurityGuard).filter(SecurityGuard.name == log_data.guard_name).first()
+        guard_record = (
+            db.query(SecurityGuard)
+            .filter(func.lower(SecurityGuard.name) == log_data.guard_name.strip().lower())
+            .first()
+        )
         if guard_record:
             guard_id = guard_record.id
 
@@ -77,6 +82,32 @@ def log_access_event(
     return access_log
 
 
+def filter_access_logs_for_guard(db: Session, query, guard_user: User):
+    """Restrict an AccessLog SQLAlchemy query to scans/events recorded by the given security user."""
+    guard = db.query(SecurityGuard).filter(SecurityGuard.user_id == guard_user.id).first()
+    if not guard and guard_user.phone:
+        guard = db.query(SecurityGuard).filter(SecurityGuard.phone == guard_user.phone).first()
+    if not guard and guard_user.full_name and guard_user.full_name.strip():
+        guard = (
+            db.query(SecurityGuard)
+            .filter(func.lower(SecurityGuard.name) == guard_user.full_name.strip().lower())
+            .first()
+        )
+    candidate_names = {
+        n.strip().lower()
+        for n in [guard_user.full_name, guard.name if guard else None]
+        if n and n.strip()
+    }
+    conds = []
+    if guard is not None:
+        conds.append(AccessLog.guard_id == guard.id)
+    if candidate_names:
+        conds.append(func.lower(AccessLog.guard_name).in_(candidate_names))
+    if not conds:
+        return query.filter(AccessLog.id == -1)
+    return query.filter(or_(*conds))
+
+
 def list_access_logs(
     db: Session,
     role: str = "security",
@@ -87,22 +118,16 @@ def list_access_logs(
     skip: int = 0,
     limit: int = 200,
     institution_id: Optional[int] = None,
+    guard_user: Optional[User] = None,
 ) -> List[AccessLog]:
     q = db.query(AccessLog)
 
     # Scoping by role where appropriate
-    if role == "warden":
-        # Hostels monitoring: students and hostel visitors
-        q = q.filter(AccessLog.person_type.in_(["Student", "Visitor"]))
+    if role == "security" and guard_user is not None:
+        q = filter_access_logs_for_guard(db, q, guard_user)
     elif role == "staff":
         # Faculty & Department activity
         q = q.filter(AccessLog.person_type.in_(["Student", "Staff"]))
-    elif role == "welfare":
-        # Welfare block & hostel logs
-        q = q.filter(AccessLog.person_type == "Student")
-    elif role == "students":
-        # Student Affairs
-        q = q.filter(AccessLog.person_type == "Student")
 
     if person_type and person_type != "All":
         q = q.filter(AccessLog.person_type == person_type)

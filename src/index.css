@@ -2584,7 +2584,7 @@ h1, h2, h3, p, dl, dd { margin: 0; }
   background-color: #f8fafc !important;
 }
 
-/* Bilingual Language Switcher (Security, Warden & Supervisor Portals) */
+/* Bilingual Language Switcher (Security & Supervisor Portals) */
 .top-bar-right {
   display: flex;
   align-items: center;
@@ -6966,6 +6966,18 @@ h1, h2, h3, p, dl, dd { margin: 0; }
   align-items: end !important;
 }
 
+.manager-entries-filter-grid.admin-campus-filter-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+.admin-campus-bottom-bar {
+  padding-top: 2px;
+}
+
+.admin-campus-actions-group {
+  flex-wrap: wrap;
+}
+
 /* Audit Logs Web Filters & Table Polish */
 .manager-audit-filter-row {
   display: grid;
@@ -7039,6 +7051,10 @@ h1, h2, h3, p, dl, dd { margin: 0; }
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
   }
 
+  .manager-entries-filter-grid.admin-campus-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
   .manager-students-filter-row,
   .manager-students-filter-row.with-inst,
   .manager-audit-filter-row {
@@ -7062,9 +7078,15 @@ h1, h2, h3, p, dl, dd { margin: 0; }
   .manager-students-filter-row,
   .manager-students-filter-row.with-inst,
   .manager-entries-filter-grid,
+  .manager-entries-filter-grid.admin-campus-filter-grid,
   .manager-audit-filter-row,
   .manager-edit-form-grid {
     grid-template-columns: 1fr !important;
+  }
+
+  .admin-campus-actions-group {
+    width: 100%;
+    justify-content: flex-end;
   }
 
   .manager-users-filter-actions {
@@ -8199,6 +8221,26 @@ html[lang="ta"] .top-bar.college-brand-bar .inst-lockup {
   .web-portal-shell .day-tiles-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* Admin Bulk Student Import History (Audit Log Style) */
+.bulk-history-audit-wrap {
+  margin-top: 4px;
+}
+
+.bulk-history-audit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bulk-history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 

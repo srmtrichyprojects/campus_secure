@@ -12,6 +12,7 @@ from app.services.auth_service import (
     record_device_login,
     record_device_logout,
     resolve_device_id,
+    resolve_user_work_location,
 )
 from app.api.deps import get_current_user, get_current_user_optional
 from app.models.user import User
@@ -44,7 +45,11 @@ def login(request: LoginRequest, req: Request, db: Session = Depends(get_db)):
         req.headers.get("user-agent"),
         enforce_single_device=_should_enforce_single_device(req),
     )
-    return generate_user_tokens(user, device_id=device_id)
+    return generate_user_tokens(
+        user,
+        device_id=device_id,
+        work_location=resolve_user_work_location(db, user),
+    )
 
 
 @router.post("/logout")
@@ -79,5 +84,10 @@ def list_active_device_counts(
 
 
 @router.get("/me", response_model=UserOut)
-def get_current_user_profile(current_user: User = Depends(get_current_user)):
-    return current_user
+def get_current_user_profile(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    out = UserOut.model_validate(current_user)
+    out.work_location = resolve_user_work_location(db, current_user)
+    return out

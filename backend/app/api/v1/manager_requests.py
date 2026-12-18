@@ -125,7 +125,7 @@ def create_manager_request(
             "subject": subject,
             "manager_name": manager_name,
             "institution": institution,
-            "action_details": f"Sent request {req_id} ({subject}) to Admin",
+            "action_details": f"Sent request {req_id}",
             "comments": message,
         },
         timestamp=now,
@@ -143,8 +143,8 @@ def create_manager_request(
             "request_id": req_id,
             "recipient": "Super admin",
             "recipient_role": "admin",
-            "action_details": f"Delivered notification for request {req_id} to Admin Portal",
-            "comments": f"Subject: {subject}",
+            "action_details": f"Notified Admin ({req_id})",
+            "comments": "NA",
         },
         timestamp=now,
     )
@@ -166,7 +166,7 @@ def create_manager_request(
                 "editorRole": "Institute Manager",
                 "action": "Request Sent to Admin",
                 "institution": institution,
-                "actionDetails": f"Sent request {req_id} ({subject}) to Admin",
+                "actionDetails": f"Sent request {req_id}",
                 "comments": message,
             },
             {
@@ -178,8 +178,8 @@ def create_manager_request(
                 "editorRole": "Super admin",
                 "action": "Notification Delivered",
                 "institution": institution,
-                "actionDetails": f"Delivered notification for request {req_id} to Admin Portal",
-                "comments": f"Subject: {subject}",
+                "actionDetails": f"Notified Admin ({req_id})",
+                "comments": "NA",
             },
         ],
     }
@@ -254,8 +254,8 @@ def mark_request_viewed(
                 "subject": req.subject,
                 "manager_name": req.manager_name,
                 "institution": req.institution,
-                "action_details": f"Super admin viewed request {request_id}",
-                "comments": f"Opened request: {req.subject}",
+                "action_details": f"Viewed request {request_id}",
+                "comments": "NA",
             },
             timestamp=now,
         )
@@ -275,8 +275,8 @@ def mark_request_viewed(
                 "editorRole": "Super admin",
                 "action": "Request Viewed by Admin",
                 "institution": req.institution,
-                "actionDetails": f"Super admin viewed request {request_id}",
-                "comments": f"Opened request: {req.subject}",
+                "actionDetails": f"Viewed request {request_id}",
+                "comments": "NA",
             },
         }
 
@@ -348,7 +348,7 @@ def reply_to_manager_request(
             "admin_name": admin_name,
             "manager_name": req.manager_name,
             "institution": req.institution,
-            "action_details": f"Admin replied to request {req.request_id} ({req.subject})",
+            "action_details": f"Replied to request {req.request_id}",
             "comments": reply_msg,
         },
         timestamp=now,
@@ -366,8 +366,8 @@ def reply_to_manager_request(
             "request_id": req.request_id,
             "recipient": "Institute Manager",
             "recipient_role": "manager",
-            "action_details": f"Delivered Admin reply notification for {req.request_id} to Manager Portal",
-            "comments": f"Subject: {req.subject}",
+            "action_details": f"Notified Manager ({req.request_id})",
+            "comments": "NA",
         },
         timestamp=now,
     )
@@ -390,7 +390,7 @@ def reply_to_manager_request(
                 "editorRole": "Super admin",
                 "action": "Admin Reply Sent",
                 "institution": req.institution,
-                "actionDetails": f"Admin replied to request {req.request_id} ({req.subject})",
+                "actionDetails": f"Replied to request {req.request_id}",
                 "comments": reply_msg,
             },
             {
@@ -402,8 +402,8 @@ def reply_to_manager_request(
                 "editorRole": "Super admin",
                 "action": "Notification Delivered",
                 "institution": req.institution,
-                "actionDetails": f"Delivered Admin reply notification for {req.request_id} to Manager Portal",
-                "comments": f"Subject: {req.subject}",
+                "actionDetails": f"Notified Manager ({req.request_id})",
+                "comments": "NA",
             },
         ],
     }
@@ -434,6 +434,6 @@ def get_request_audit_logs(
             "action": log.action,
             "institution": normalize_institution_name(d.get("institution")),
             "actionDetails": d.get("action_details") or f"Action {log.action} on {req_id}",
-            "comments": d.get("comments") or "",
+            "comments": d.get("comments") or "NA",
         })
     return result
