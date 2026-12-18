@@ -5,10 +5,9 @@ const path = require('path');
 const mermaidCode = `flowchart TD
 
     %% -------------------------------------------------------------
-    %% SYSTEM GOVERNANCE & STUDENT WELFARE
+    %% SYSTEM GOVERNANCE
     %% -------------------------------------------------------------
     Admin["Admin Portal<br/><b>(Application-Level Management)</b>"]:::adminPortal
-    Welfare["Student Welfare Portal<br/><b>(Student Residence & Accommodation)</b>"]:::welfarePortal
 
     %% -------------------------------------------------------------
     %% OPERATIONAL SECURITY PORTALS
@@ -31,12 +30,10 @@ const mermaidCode = `flowchart TD
     Admin -. "System Administration" .-> CSO
     Admin -. "System Administration" .-> Manager
     Admin -. "Institutional Governance" .-> InstManager
-    Admin -. "User & Portal Permissions" .-> Welfare
 
     %% -------------------------------------------------------------
     %% OPERATIONAL DATA & EVENT FLOWS (Solid Lines)
     %% -------------------------------------------------------------
-    Welfare -->|"Student Residence Info (Hostel / PG / Day Scholar)"| Security
     Security -->|"Entry Logs & Unauthorized Alerts"| Supervisor
     Security -->|"Gate Scans & Cross-Campus Alerts"| CSO
 
@@ -45,13 +42,11 @@ const mermaidCode = `flowchart TD
 
     CSO -->|"Cross-Campus Security Reports"| Manager
     Manager -->|"Consolidated Security Summaries"| InstManager
-    Welfare -->|"Student Movement & Compliance Logs"| InstManager
 
     %% -------------------------------------------------------------
     %% COLOR SCHEMES
     %% -------------------------------------------------------------
     classDef adminPortal fill:#eff6ff,stroke:#2563eb,stroke-width:2px,color:#1e3a8a;
-    classDef welfarePortal fill:#fdf4ff,stroke:#c026d3,stroke-width:2px,color:#701a75;
     classDef securityPortal fill:#f8fafc,stroke:#475569,stroke-width:2px,color:#0f172a;
     classDef supervisorPortal fill:#fff7ed,stroke:#ea580c,stroke-width:2px,color:#7c2d12;
     classDef csoPortal fill:#fef2f2,stroke:#dc2626,stroke-width:2px,color:#7f1d1d;
@@ -198,16 +193,10 @@ const htmlTemplate = `<!DOCTYPE html>
         <td>System audit logs & cross-institution compliance status</td>
       </tr>
       <tr>
-        <td><span class="portal-pill" style="background: #fdf4ff; color: #701a75; border: 1px solid #c026d3;">Student Welfare Portal</span></td>
-        <td>Student residence management (Hostel / PG / Day Scholar)</td>
-        <td>Student residence records to Security Guard; movements to Institute Manager</td>
-        <td>Student enrollment directory and institutional movement records</td>
-      </tr>
-      <tr>
         <td><span class="portal-pill" style="background: #f8fafc; color: #0f172a; border: 1px solid #475569;">Security Guard Portal</span></td>
         <td>Campus gate face scanning & physical entry verification</td>
         <td>Real-time entry logs and unauthorized incident alerts with intruder photos</td>
-        <td>Student residence info from Welfare; system config from Admin</td>
+        <td>Student residence info; system config from Admin</td>
       </tr>
       <tr>
         <td><span class="portal-pill" style="background: #fff7ed; color: #7c2d12; border: 1px solid #ea580c;">Campus Supervisor Portal</span></td>
@@ -231,7 +220,7 @@ const htmlTemplate = `<!DOCTYPE html>
         <td><span class="portal-pill" style="background: #faf5ff; color: #4c1d95; border: 1px solid #7c3aed;">Institute Manager Portal</span></td>
         <td>Executive governance and institutional compliance</td>
         <td>Executive directives and institutional compliance requirements</td>
-        <td>Consolidated security summaries from Manager; student movement from Welfare</td>
+        <td>Consolidated security summaries from Manager; student movement logs</td>
       </tr>
     </tbody>
   </table>

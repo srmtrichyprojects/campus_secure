@@ -5,7 +5,7 @@ from typing import List, Optional
 from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
-from app.models.user import User
+from app.models.user import User, REMOVED_PORTAL_ROLES
 from app.models.user_device import UserDeviceSession
 from app.core.institutions import get_institution_name_by_id
 from app.core.security import verify_password, create_access_token, create_refresh_token
@@ -121,7 +121,8 @@ def get_active_device_counts(
     if institution_id is not None:
         query = query.filter(User.institution_id == int(institution_id))
     rows = (
-        query.group_by(User.id)
+        query.filter(func.lower(User.role).notin_(REMOVED_PORTAL_ROLES))
+        .group_by(User.id)
         .order_by(func.max(UserDeviceSession.last_login_at).desc())
         .all()
     )
@@ -133,7 +134,7 @@ def get_active_device_counts(
             role=r.role,
             phone=r.phone,
             institution_id=r.institution_id,
-            device_count=int(r.active_devices or 0) or int(r.total_sessions or 0),
+            device_count=int(r.active_devices or 0),
             is_active=bool((r.active_devices or 0) > 0),
             first_login_at=r.first_login_at,
             last_login_at=r.last_login_at,
@@ -171,6 +172,8 @@ def authenticate_user(db: Session, username: str, password: str) -> Optional[Use
                 break
     if not user:
         return None
+    if (user.role or "").strip().lower() in REMOVED_PORTAL_ROLES:
+        return None
     if not verify_password(password, user.hashed_password):
         return None
     if not user.is_active:
@@ -183,7 +186,47 @@ def authenticate_user(db: Session, username: str, password: str) -> Optional[Use
     return user
 
 
-def generate_user_tokens(user: User, device_id: Optional[str] = None) -> Token:
+def resolve_user_work_location(db: Session, user: User) -> Optional[str]:
+    """Resolve the active block/location label for a portal user or security guard."""
+    from app.models.guard import SecurityGuard
+
+    role_key = (user.role or "").strip().lower()
+    dept = (user.department or "").strip() or None
+    display_name = (user.full_name or user.username or "").strip()
+
+    if role_key == "security":
+        guard = db.query(SecurityGuard).filter(SecurityGuard.user_id == user.id).first()
+        if not guard and user.phone:
+            guard = (
+                db.query(SecurityGuard)
+                .filter(SecurityGuard.phone == user.phone)
+                .first()
+            )
+        if not guard and display_name:
+            guard = (
+                db.query(SecurityGuard)
+                .filter(func.lower(SecurityGuard.name) == display_name.lower())
+                .first()
+            )
+        if guard and (guard.current_gate or "").strip():
+            return guard.current_gate.strip()
+        return dept or "Main Gate"
+
+    if role_key in ("supervisor", "staff", "access-supervisor"):
+        return None
+
+    if dept:
+        return dept
+    if role_key == "cso":
+        return "Central Security Office"
+    return None
+
+
+def generate_user_tokens(
+    user: User,
+    device_id: Optional[str] = None,
+    work_location: Optional[str] = None,
+) -> Token:
     extra_claims = {
         "username": user.username,
         "email": user.email,
@@ -214,5 +257,6 @@ def generate_user_tokens(user: User, device_id: Optional[str] = None) -> Token:
             if user.institution_id is not None
             else None
         ),
+        work_location=work_location,
         device_id=device_id,
     )

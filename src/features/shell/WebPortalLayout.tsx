@@ -7,8 +7,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Database,
   DoorOpen,
   FileClock,
+  GraduationCap,
   History,
   MapPin,
   Menu,
@@ -95,13 +97,14 @@ function getWebNavItems(role: WebPortalRole, alertCount: number, pendingEntriesC
   return [
     { screen: "home", label: "Dashboard", icon: <BarChart3 size={18} /> },
     { screen: "users", label: "Portal Users", icon: <Users size={18} /> },
+    { screen: "manager-students", label: "Student Directory", icon: <GraduationCap size={18} /> },
     { screen: "admin-locations", label: "Blocks/Locations", icon: <MapPin size={18} /> },
     { screen: "campus-entries", label: "Campus Records", icon: <DoorOpen size={18} /> },
     { screen: "admin-bulk-students", label: "Bulk Student Import", icon: <UploadCloud size={18} /> },
     { screen: "admin-audit-logs", label: "Audit Logs History", icon: <History size={18} /> },
     { screen: "admin-access-settings", label: "Access & Field Settings", icon: <SlidersHorizontal size={18} /> },
+    { screen: "admin-db-clearance", label: "DB Clearance", icon: <Database size={18} /> },
     { screen: "login-logs", label: "User Worklog", icon: <FileClock size={18} /> },
-    { screen: "alerts", label: "Alerts", icon: <Bell size={18} />, badge: alertCount > 0 ? alertCount : undefined },
   ];
 }
 
@@ -135,6 +138,7 @@ function getWebScreenHeading(
     "admin-locations": "Blocks/Locations",
     "admin-bulk-students": "Bulk Student Import",
     "admin-access-settings": "Access & Field Settings",
+    "admin-db-clearance": "DB Clearance",
     profile: "Account Profile",
   };
   return { title: titles[active] || WEB_ROLE_META[role].label, scope };

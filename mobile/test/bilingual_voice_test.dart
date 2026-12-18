@@ -69,15 +69,11 @@ void main() {
     await LanguageService.instance.setLanguage(AppLanguage.english);
   });
 
-  test('LanguageService scopes bilingual UI to Security, Warden, and Supervisor', () async {
+  test('LanguageService scopes bilingual UI to Security and Supervisor', () async {
     final service = LanguageService.instance;
     await service.setLanguage(AppLanguage.tamil);
 
     service.setActiveRole('security');
-    expect(service.isBilingualPortal, isTrue);
-    expect(service.isTamil, isTrue);
-
-    service.setActiveRole('warden');
     expect(service.isBilingualPortal, isTrue);
     expect(service.isTamil, isTrue);
 
@@ -90,7 +86,7 @@ void main() {
     expect(service.isTamil, isFalse);
   });
 
-  testWidgets('TopBar language switcher translates Security, Warden, Supervisor UI and preserves DB names',
+  testWidgets('TopBar language switcher translates Security and Supervisor UI and preserves DB names',
       (WidgetTester tester) async {
     LanguageService.instance.setActiveRole('security');
 
@@ -146,7 +142,7 @@ void main() {
 
   testWidgets('UnauthorizedFormScreen includes VoiceCommentField and keeps Tamil gate labels',
       (WidgetTester tester) async {
-    LanguageService.instance.setActiveRole('warden');
+    LanguageService.instance.setActiveRole('security');
     await LanguageService.instance.setLanguage(AppLanguage.tamil);
 
     await tester.pumpWidget(

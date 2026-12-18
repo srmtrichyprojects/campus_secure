@@ -156,7 +156,6 @@ class _MainNavigatorState extends State<MainNavigator> {
 
       case 'logs':
       case 'campus-entries':
-      case 'welfare-logs':
         return LogsScreen(
           role: currentRole,
           onBack: () => setState(() => activeScreen = 'home'),

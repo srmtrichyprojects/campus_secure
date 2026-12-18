@@ -1,11 +1,12 @@
 import os
-from sqlalchemy import text
+from sqlalchemy import func, text
 from app.core.database import SessionLocal, engine
 from app.core.institutions import CANONICAL_INSTITUTIONS, normalize_institution_name
 from app.core.security import get_password_hash
 from app.models.guard import SecurityGuard, Supervisor
 from app.models.institution import Institution
-from app.models.user import User
+from app.models.user import REMOVED_PORTAL_ROLES, User
+from app.models.user_device import UserDeviceSession
 
 _PHONE_SEEDS = {
     "23MED0412": "+91 98765 12041",
@@ -219,18 +220,37 @@ def seed_default_users_if_empty() -> None:
                     s.institution = norm_s
             db.commit()
 
+            stale_users = (
+                db.query(User)
+                .filter(
+                    func.lower(User.role).in_(REMOVED_PORTAL_ROLES)
+                    | func.lower(User.username).in_(REMOVED_PORTAL_ROLES)
+                )
+                .all()
+            )
+            if stale_users:
+                stale_ids = [u.id for u in stale_users]
+                db.query(SecurityGuard).filter(SecurityGuard.user_id.in_(stale_ids)).update(
+                    {"user_id": None}, synchronize_session=False
+                )
+                db.query(Supervisor).filter(Supervisor.user_id.in_(stale_ids)).update(
+                    {"user_id": None}, synchronize_session=False
+                )
+                db.query(UserDeviceSession).filter(UserDeviceSession.user_id.in_(stale_ids)).delete(
+                    synchronize_session=False
+                )
+                db.query(User).filter(User.id.in_(stale_ids)).delete(synchronize_session=False)
+                db.commit()
+
             existing_users = {u.username.lower(): u for u in db.query(User).all()}
             demo_users = [
                 ("admin", "A. Balaji", "admin", "admin@srmtrichy.edu.in", "1234567894"),
                 ("manager", "Dr. M. Senthil", "manager", "manager@srmtrichy.edu.in", "1234567893"),
                 ("security", "G. Selvam", "security", "security@srmtrichy.edu.in", "1234567890"),
-                ("warden", "Dr. K. Raman", "warden", "warden@srmtrichy.edu.in", "1234567895"),
                 ("staff", "Prof. S. Venkatesh", "staff", "staff@srmtrichy.edu.in", "1234567896"),
                 ("supervisor", "M. Rajesh", "supervisor", "supervisor@srmtrichy.edu.in", "1234567891"),
                 ("access", "P. Anitha", "access-supervisor", "access@srmtrichy.edu.in", "1234567807"),
                 ("access-supervisor", "P. Anitha", "access-supervisor", "access-supervisor@srmtrichy.edu.in", "1234567897"),
-                ("students", "Dr. V. Meenakshi", "students", "students@srmtrichy.edu.in", "1234567898"),
-                ("welfare", "Dr. R. Karthik", "welfare", "welfare@srmtrichy.edu.in", "1234567899"),
                 ("cso", "Col. R. Sundaram", "cso", "cso@srmtrichy.edu.in", "1234567892"),
             ]
             created = 0

@@ -93,6 +93,7 @@ export type Screen =
   | "admin-locations"
   | "admin-audit-logs"
   | "admin-access-settings"
+  | "admin-db-clearance"
   | "admin-securities"
   | "accommodation-details";
 
@@ -212,12 +213,14 @@ export type LogRecord = {
 
 export interface StoredSession {
   role: Role;
+  userId?: number;
   username: string;
   email?: string;
   phoneNumber?: string;
   fullName: string;
   institutionId?: number | null;
   institutionName?: string;
+  workLocation?: string;
   token?: string;
   refreshToken?: string;
   deviceId?: string;

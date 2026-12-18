@@ -10,10 +10,7 @@ class AppStrings {
       if (role == 'security') return 'Campus Security Personnel';
       if (role == 'supervisor') return 'Campus Security Supervisor';
       if (role == 'access' || role == 'access-supervisor') return 'Access & Visitor Supervisor';
-      if (role == 'warden') return 'Hostel Warden';
       if (role == 'staff') return 'Faculty Member';
-      if (role == 'students') return 'Student Affairs Officer';
-      if (role == 'welfare') return 'Student Welfare Officer';
       if (role == 'admin') return 'System Administrator';
       if (role == 'cso') return 'Chief Security Officer';
       if (role == 'manager') return 'Institute General Manager';
@@ -24,8 +21,6 @@ class AppStrings {
         return 'வளாக பாதுகாப்புப் பணியாளர்';
       case 'supervisor':
         return 'வளாக பாதுகாப்பு மேற்பார்வையாளர்';
-      case 'warden':
-        return 'விடுதி காப்பாளர்';
       default:
         return role.toUpperCase();
     }
@@ -93,17 +88,6 @@ class AppStrings {
           return 'அடையாளம்';
         case 'logs':
           return 'பதிவுகள்';
-        case 'profile':
-          return 'சுயவிவரம்';
-      }
-    } else if (role == 'warden') {
-      switch (id) {
-        case 'home':
-          return 'விடுதி';
-        case 'scan':
-          return 'ஸ்கேன்';
-        case 'logs':
-          return 'மாணவர்கள்';
         case 'profile':
           return 'சுயவிவரம்';
       }

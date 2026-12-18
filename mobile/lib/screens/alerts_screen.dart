@@ -90,8 +90,8 @@ class _AlertsScreenState extends State<AlertsScreen> {
               controller: _reasonController,
               maxLines: 2,
               hintText: AppStrings.tr(
-                'e.g. Identity verified with hostel warden over phone',
-                'எ.கா. விடுதி காப்பாளருடன் தொலைபேசியில் அடையாளம் சரிபார்க்கப்பட்டது',
+                'e.g. Identity verified with campus supervisor over phone',
+                'எ.கா. வளாக மேற்பார்வையாளருடன் தொலைபேசியில் அடையாளம் சரிபார்க்கப்பட்டது',
               ),
               borderRadius: 10,
               contentPadding: const EdgeInsets.all(10),

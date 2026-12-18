@@ -70,6 +70,12 @@ async def security_headers_middleware(request: Request, call_next):
 # Mount local media storage
 app.mount("/media", StaticFiles(directory=settings.LOCAL_STORAGE_DIR), name="media")
 
+try:
+    from app.services.media_utils import sync_student_photos_to_public
+    sync_student_photos_to_public()
+except Exception as sync_photo_err:
+    print(f"[Media] Student photos sync check: {sync_photo_err}")
+
 # Include API v1 router
 app.include_router(api_router, prefix=settings.API_V1_STR)
 

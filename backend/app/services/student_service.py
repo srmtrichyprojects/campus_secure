@@ -1,7 +1,10 @@
 from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
 import re
+from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
+from app.models.audit_log import AuditLog
 from app.models.student import Student, AccommodationHistory
 from app.schemas.student import StudentCreate, StudentUpdate, AccommodationUpdateRequest
 
@@ -125,7 +128,7 @@ def _apply_residence_details(
         student.hostel_name = _clean_opt(hostel_name)
         student.hostel_block = _clean_opt(hostel_block)
         student.room_number = _clean_opt(room_number)
-        student.hostel_address = _clean_opt(hostel_address) or "Campus Hostel Zone, SRM Trichy"
+        student.hostel_address = _clean_opt(hostel_address)
         student.pg_name = None
         student.pg_address = None
         student.pg_contact = None
@@ -357,7 +360,7 @@ def update_student_accommodation(
 
     now_utc = datetime.now(timezone.utc)
     effective_date = data.effective_date or datetime.now().strftime("%d-%m-%Y")
-    updated_by = data.updated_by or "Dr. Kavitha Rao"
+    updated_by = data.updated_by or "Institute Manager"
 
     _apply_residence_details(
         student,
@@ -524,12 +527,201 @@ def update_student_record(
     return student
 
 
+def _utc_aware(dt: Optional[datetime]) -> datetime:
+    if dt is None:
+        return datetime.now(timezone.utc)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _serialize_bulk_history_student(
+    student: Student,
+    *,
+    imported_at: Optional[datetime] = None,
+    imported_by: Optional[str] = None,
+    include_large_photo: bool = True,
+) -> Dict[str, Any]:
+    from app.core.institutions import get_institution_name_by_id
+
+    inst_name = (
+        get_institution_name_by_id(student.institution_id)
+        if getattr(student, "institution_id", None) is not None
+        else None
+    )
+    raw_photo = getattr(student, "photo_url", None)
+    photo_val = raw_photo
+    if not include_large_photo and raw_photo and len(str(raw_photo)) > 2048:
+        # Large data URIs live on the Student row and are hydrated on read.
+        photo_val = None
+    return {
+        "register_number": student.register_number,
+        "name": student.name,
+        "initials": student.initials,
+        "department": student.department or "General",
+        "year_roman": student.year_roman,
+        "batch": student.batch,
+        "institution_id": student.institution_id,
+        "institution_name": inst_name,
+        "residence_type": student.residence_type,
+        "hostel_name": student.hostel_name,
+        "room_number": student.room_number,
+        "transportation_type": student.transportation_type,
+        "bus_route": student.bus_route,
+        "bus_boarding_point": student.bus_boarding_point,
+        "residential_address": student.residential_address,
+        "photo_url": photo_val,
+        "imported_at": (imported_at or getattr(student, "residence_updated_at", None) or getattr(student, "created_at", None)),
+        "imported_by": imported_by or getattr(student, "residence_updated_by", None),
+    }
+
+
+def _record_bulk_import_audit_log(
+    db: Session,
+    *,
+    enrolled_students: List[Student],
+    created_count: int,
+    updated_count: int,
+    trained_count: int,
+    failed_count: int,
+    updated_by: str,
+    actor_username: Optional[str],
+    actor_role: str,
+    file_name: Optional[str],
+    comments: Optional[str],
+    import_batch_id: Optional[str],
+) -> None:
+    """Persist bulk import metadata & student snapshots in audit_logs, merging chunked batches."""
+    if not enrolled_students:
+        return
+
+    now_utc = datetime.now(timezone.utc)
+    clean_file = (file_name or "").strip() or "students.xlsx"
+    batch_key = (import_batch_id or "").strip() or f"BULK-{int(now_utc.timestamp() * 1000)}"
+    clean_comments = (comments or "").strip() or "NA"
+    if clean_comments.lower().startswith("bulk spreadsheet import (") and clean_comments.endswith("and biometric face enrollment."):
+        clean_comments = "NA"
+
+    new_snapshots = [
+        _serialize_bulk_history_student(
+            st,
+            imported_at=now_utc,
+            imported_by=updated_by,
+            include_large_photo=False,
+        )
+        for st in enrolled_students
+    ]
+    for snap in new_snapshots:
+        if isinstance(snap.get("imported_at"), datetime):
+            snap["imported_at"] = snap["imported_at"].isoformat()
+
+    existing_log = (
+        db.query(AuditLog)
+        .filter(
+            AuditLog.target_type == "StudentBulkImport",
+            AuditLog.target_id == batch_key,
+        )
+        .order_by(desc(AuditLog.id))
+        .first()
+    )
+
+    if existing_log:
+        details = dict(existing_log.details or {})
+        merged_students: List[Dict[str, Any]] = []
+        seen_regs = set()
+        for entry in list(details.get("students") or []) + new_snapshots:
+            reg = str(entry.get("register_number") or "").strip().upper()
+            if not reg or reg in seen_regs:
+                continue
+            seen_regs.add(reg)
+            merged_students.append(entry)
+
+        inst_names = {
+            str(s.get("institution_name")).strip()
+            for s in merged_students
+            if s.get("institution_name")
+        }
+        institution_label = next(iter(inst_names)) if len(inst_names) == 1 else "All Institutions"
+
+        prev_created = int(details.get("created_count") or 0) + created_count
+        prev_updated = int(details.get("updated_count") or 0) + updated_count
+        prev_trained = int(details.get("trained_count") or 0) + trained_count
+        prev_failed = int(details.get("failed_count") or 0) + failed_count
+
+        details.update(
+            {
+                "batch_id": batch_key,
+                "file_name": details.get("file_name") or clean_file,
+                "institution": institution_label,
+                "imported_by": details.get("imported_by") or updated_by,
+                "imported_role": details.get("imported_role") or actor_role,
+                "comments": (
+                    details.get("comments")
+                    if details.get("comments")
+                    and not (
+                        str(details.get("comments")).lower().startswith("bulk spreadsheet import (")
+                        and str(details.get("comments")).endswith("and biometric face enrollment.")
+                    )
+                    else clean_comments
+                ),
+                "created_count": prev_created,
+                "updated_count": prev_updated,
+                "trained_count": prev_trained,
+                "failed_count": prev_failed,
+                "student_count": len(merged_students),
+                "action_details": f"Imported {len(merged_students)} student{'s' if len(merged_students) != 1 else ''}",
+                "students": merged_students,
+            }
+        )
+        existing_log.details = details
+        flag_modified(existing_log, "details")
+        db.commit()
+        return
+
+    inst_names = {
+        str(s.get("institution_name")).strip()
+        for s in new_snapshots
+        if s.get("institution_name")
+    }
+    institution_label = next(iter(inst_names)) if len(inst_names) == 1 else "All Institutions"
+    audit_entry = AuditLog(
+        actor_username=(actor_username or updated_by or "admin").strip(),
+        actor_role=actor_role or "Super admin",
+        action="Bulk Students Imported",
+        target_type="StudentBulkImport",
+        target_id=batch_key,
+        details={
+            "batch_id": batch_key,
+            "file_name": clean_file,
+            "institution": institution_label,
+            "imported_by": updated_by,
+            "imported_role": actor_role or "Super admin",
+            "comments": clean_comments,
+            "created_count": created_count,
+            "updated_count": updated_count,
+            "trained_count": trained_count,
+            "failed_count": failed_count,
+            "student_count": len(new_snapshots),
+            "action_details": f"Imported {len(new_snapshots)} student{'s' if len(new_snapshots) != 1 else ''}",
+            "students": new_snapshots,
+        },
+        timestamp=now_utc,
+    )
+    db.add(audit_entry)
+    db.commit()
+
+
 def bulk_import_students_with_training(
     db: Session,
     records: List[Any],
     *,
     upsert_existing: bool = True,
     updated_by: str = "A. Balaji",
+    file_name: Optional[str] = None,
+    comments: Optional[str] = None,
+    import_batch_id: Optional[str] = None,
+    actor_username: Optional[str] = None,
+    actor_role: str = "Super admin",
 ) -> Dict[str, Any]:
     """
     Create or update students in bulk and train YuNet/SFace face embeddings strictly
@@ -669,6 +861,24 @@ def bulk_import_students_with_training(
                 }
             )
 
+    try:
+        _record_bulk_import_audit_log(
+            db,
+            enrolled_students=enrolled_students,
+            created_count=created_count,
+            updated_count=updated_count,
+            trained_count=trained_count,
+            failed_count=len(errors),
+            updated_by=updated_by,
+            actor_username=actor_username,
+            actor_role=actor_role,
+            file_name=file_name,
+            comments=comments,
+            import_batch_id=import_batch_id,
+        )
+    except Exception:
+        db.rollback()
+
     return {
         "created_count": created_count,
         "updated_count": updated_count,
@@ -677,4 +887,161 @@ def bulk_import_students_with_training(
         "enrolled_students": enrolled_students,
         "errors": errors,
     }
+
+
+def get_bulk_import_history(db: Session, limit: int = 100) -> List[Dict[str, Any]]:
+    """Return bulk student import batch history backed by audit_logs and enrolled students."""
+    all_students = db.query(Student).filter(Student.is_active.is_(True)).order_by(desc(Student.id)).all()
+    students_by_reg: Dict[str, Student] = {
+        (s.register_number or "").strip().upper(): s
+        for s in all_students
+        if (s.register_number or "").strip()
+    }
+
+    logs = (
+        db.query(AuditLog)
+        .filter(
+            or_(
+                AuditLog.target_type == "StudentBulkImport",
+                AuditLog.action == "Bulk Students Imported",
+            )
+        )
+        .order_by(desc(AuditLog.id))
+        .limit(limit)
+        .all()
+    )
+
+    batches: List[Dict[str, Any]] = []
+    covered_regs = set()
+
+    for log in logs:
+        d = log.details or {}
+        batch_dt = _utc_aware(log.timestamp)
+        imported_by = str(d.get("imported_by") or log.actor_username or "Super admin").strip()
+        batch_students: List[Dict[str, Any]] = []
+
+        for raw_entry in d.get("students") or []:
+            reg = str(raw_entry.get("register_number") or "").strip().upper()
+            if not reg:
+                continue
+            covered_regs.add(reg)
+            live_st = students_by_reg.get(reg)
+            if live_st is not None:
+                entry = _serialize_bulk_history_student(
+                    live_st,
+                    imported_at=batch_dt,
+                    imported_by=imported_by,
+                    include_large_photo=True,
+                )
+            else:
+                entry = {
+                    "register_number": reg,
+                    "name": str(raw_entry.get("name") or reg),
+                    "initials": raw_entry.get("initials"),
+                    "department": str(raw_entry.get("department") or "General"),
+                    "year_roman": raw_entry.get("year_roman"),
+                    "batch": raw_entry.get("batch"),
+                    "institution_id": raw_entry.get("institution_id"),
+                    "institution_name": raw_entry.get("institution_name"),
+                    "residence_type": raw_entry.get("residence_type"),
+                    "hostel_name": raw_entry.get("hostel_name"),
+                    "room_number": raw_entry.get("room_number"),
+                    "transportation_type": raw_entry.get("transportation_type"),
+                    "bus_route": raw_entry.get("bus_route"),
+                    "bus_boarding_point": raw_entry.get("bus_boarding_point"),
+                    "residential_address": raw_entry.get("residential_address"),
+                    "photo_url": raw_entry.get("photo_url"),
+                    "imported_at": batch_dt,
+                    "imported_by": imported_by,
+                }
+            batch_students.append(entry)
+
+        inst_names = {
+            str(s.get("institution_name")).strip()
+            for s in batch_students
+            if s.get("institution_name")
+        }
+        default_inst = next(iter(inst_names)) if len(inst_names) == 1 else "All Institutions"
+
+        raw_comment = str(d.get("comments") or "").strip()
+        if (
+            not raw_comment
+            or raw_comment in ("—", "-")
+            or (
+                raw_comment.lower().startswith("bulk spreadsheet import (")
+                and raw_comment.endswith("and biometric face enrollment.")
+            )
+        ):
+            raw_comment = "NA"
+
+        batches.append(
+            {
+                "id": f"AUD-BULK-{log.id}",
+                "batch_id": str(d.get("batch_id") or log.target_id or f"BULK-{log.id}"),
+                "file_name": str(d.get("file_name") or "Spreadsheet Import"),
+                "institution": str(d.get("institution") or default_inst),
+                "imported_by": imported_by,
+                "imported_role": str(d.get("imported_role") or log.actor_role or "Super admin"),
+                "comments": raw_comment,
+                "created_count": int(d.get("created_count") or len(batch_students)),
+                "updated_count": int(d.get("updated_count") or 0),
+                "trained_count": int(d.get("trained_count") or len(batch_students)),
+                "failed_count": int(d.get("failed_count") or 0),
+                "student_count": len(batch_students),
+                "imported_at": batch_dt,
+                "students": batch_students,
+            }
+        )
+
+    # Group any pre-existing DB students imported prior to audit log tracking cleanly by date/actor
+    uncovered = [
+        st for st in all_students
+        if (st.register_number or "").strip().upper() not in covered_regs
+    ]
+    if uncovered:
+        grouped: Dict[tuple, List[Student]] = {}
+        for st in uncovered:
+            ts = _utc_aware(st.residence_updated_at or st.created_at)
+            actor = (st.residence_updated_by or "Super admin").strip()
+            key = (ts.strftime("%Y-%m-%d"), actor)
+            grouped.setdefault(key, []).append(st)
+
+        for idx, ((day_key, actor), group_students) in enumerate(grouped.items(), start=1):
+            newest_dt = max(_utc_aware(s.residence_updated_at or s.created_at) for s in group_students)
+            serialized_group = [
+                _serialize_bulk_history_student(
+                    s,
+                    imported_at=_utc_aware(s.residence_updated_at or s.created_at),
+                    imported_by=actor,
+                    include_large_photo=True,
+                )
+                for s in group_students
+            ]
+            inst_names = {
+                str(s.get("institution_name")).strip()
+                for s in serialized_group
+                if s.get("institution_name")
+            }
+            inst_label = next(iter(inst_names)) if len(inst_names) == 1 else "All Institutions"
+            batches.append(
+                {
+                    "id": f"DB-IMPORT-{day_key}-{idx}",
+                    "batch_id": f"DB-IMPORT-{day_key}-{idx}",
+                    "file_name": "Enrolled Student Batch (Database)",
+                    "institution": inst_label,
+                    "imported_by": actor,
+                    "imported_role": "Super admin",
+                    "comments": "NA",
+                    "created_count": len(serialized_group),
+                    "updated_count": 0,
+                    "trained_count": len(serialized_group),
+                    "failed_count": 0,
+                    "student_count": len(serialized_group),
+                    "imported_at": newest_dt,
+                    "students": serialized_group,
+                }
+            )
+
+    batches.sort(key=lambda b: _utc_aware(b["imported_at"]), reverse=True)
+    return batches
 

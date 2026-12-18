@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 
 export type AppLanguage = "en" | "ta";
 
-export const BILINGUAL_PORTAL_ROLES = new Set<string>(["security", "warden", "supervisor"]);
+export const BILINGUAL_PORTAL_ROLES = new Set<string>(["security", "supervisor"]);
 const STORAGE_KEY = "campus_secure_portal_language";
 
 type LanguageContextValue = {
@@ -79,7 +79,7 @@ export function useLanguage() {
 
 export function translateNavLabel(isTamil: boolean, role: string, screen: string, fallback: string): string {
   if (!isTamil) return fallback;
-  if (role === "security" || role === "warden") {
+  if (role === "security") {
     switch (screen) {
       case "home":
         return "முகப்பு";
@@ -111,8 +111,6 @@ export function translateRoleLabel(isTamil: boolean, role: string, fallback: str
   switch (role) {
     case "security":
       return "பாதுகாப்புப் பணியாளர்";
-    case "warden":
-      return "விடுதி காப்பாளர்";
     case "supervisor":
       return "வளாக மேற்பார்வையாளர்";
     default:
@@ -220,8 +218,6 @@ export function translateDesignation(isTamil: boolean, designation: string): str
       return "பாதுகாப்பு";
     case "Campus Supervisor":
       return "வளாக மேற்பார்வையாளர்";
-    case "Hostel Warden":
-      return "விடுதி காப்பாளர்";
     default:
       return designation;
   }

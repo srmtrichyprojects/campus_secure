@@ -15,13 +15,10 @@ Developed with:
 1. **Security Guard (`security`):** Live face & register ID verification, entry/exit logging, and unauthorized attempt reporting.
 2. **Campus Supervisor (`supervisor`):** Shift assignments, guard oversight, incident alert reviews, and audit trails.
 3. **Access Supervisor (`access`):** Single visitor pass issuance, bulk XLSX student entry, pass records search, and reason-mandated cancellation.
-4. **Hostel Warden (`warden`):** Student residence verification and hostel entry logs.
-5. **Faculty / Staff (`staff`):** Departmental identification and student activity tracking.
-6. **Student Affairs (`students`):** Student verification records and workload.
-7. **Student Welfare (`welfare`):** Block movement and hostel activity monitoring.
-8. **System Administrator (`admin`):** User management, supervisor assignments, and system audit logs.
-9. **Chief Security Officer (`cso`):** Institution-wide security analytics, entry oversight, and alert tracking.
-10. **Institute Manager (`manager`):** Campus-wide attendance and user directory overview.
+4. **Faculty / Staff (`staff`):** Departmental identification and student activity tracking.
+5. **System Administrator (`admin`):** User management, supervisor assignments, and system audit logs.
+6. **Chief Security Officer (`cso`):** Institution-wide security analytics, entry oversight, and alert tracking.
+7. **Institute Manager (`manager`):** Campus-wide attendance and user directory overview.
 
 Demo credentials: Password is **`12345`** for any role username.
 
@@ -107,7 +104,7 @@ flutter run
 ## 🔒 Security & Biometrics
 * **Zero Raw Photo Storage:** Enrolled identities store only mathematical face embedding vectors.
 * **Non-Destructive Audit Trail:** Visitor pass cancellations require a documented operational justification; records and timestamps are preserved immutably.
-* **Front Camera Mandate:** Gate security and warden face recognition explicitly utilizes the front-facing camera within the exact locked Figma frame.
+* **Front Camera Mandate:** Gate security face recognition utilizes the device camera within the exact locked Figma frame.
 
 ---
 

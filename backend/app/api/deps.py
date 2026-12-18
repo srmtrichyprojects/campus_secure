@@ -4,7 +4,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import decode_token
-from app.models.user import User
+from app.models.user import User, REMOVED_PORTAL_ROLES
 from app.models.user_device import UserDeviceSession
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
@@ -52,7 +52,7 @@ def _resolve_active_user_from_token(db: Session, token: str, *, strict: bool) ->
         return None
 
     user = db.query(User).filter(User.id == parsed_user_id).first()
-    if not user or not user.is_active:
+    if not user or not user.is_active or (user.role or "").strip().lower() in REMOVED_PORTAL_ROLES:
         if strict:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

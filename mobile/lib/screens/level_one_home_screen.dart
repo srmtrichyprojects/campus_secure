@@ -17,18 +17,11 @@ class LevelOneHomeScreen extends StatelessWidget {
   }) : super(key: key);
 
   String _getRoleTitle() {
-    if (role == 'warden') return AppStrings.tr('Hostel Warden Portal', 'விடுதி காப்பாளர் தளம்');
     if (role == 'staff') return AppStrings.tr('Faculty & Staff Portal', 'ஆசிரியர் & பணியாளர் தளம்');
     return AppStrings.tr('Security Guard Portal', 'பாதுகாப்பு காவலர் தளம்');
   }
 
   String _getHeroSubtitle() {
-    if (role == 'warden') {
-      return AppStrings.tr(
-        'Hostel Blocks & Resident Verification',
-        'விடுதி தொகுதிகள் & தங்கும் மாணவர் சரிபார்ப்பு',
-      );
-    }
     if (role == 'staff') {
       return AppStrings.tr(
         'Departmental Student Identification',

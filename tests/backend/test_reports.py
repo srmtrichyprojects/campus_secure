@@ -65,11 +65,11 @@ def client_and_tokens(tmp_path):
                 is_active=True,
             ),
             User(
-                username="warden_1",
-                email="warden@srmtrichy.edu.in",
-                full_name="Valli Warden",
+                username="staff_1",
+                email="staff@srmtrichy.edu.in",
+                full_name="Valli Staff",
                 hashed_password=pw_hash,
-                role="warden",
+                role="staff",
                 is_active=True,
             ),
             User(
@@ -227,7 +227,7 @@ def test_supervisor_maintenance_escalate_cso_action_and_cso_only_revoke(client_a
     assert r1["proof_photo"] == "https://example.com/proof.jpg"
 
     # RBAC checks
-    assert client.get("/api/v1/reports/", headers=_auth(tokens["warden"])).status_code == 403
+    assert client.get("/api/v1/reports/", headers=_auth(tokens["staff"])).status_code == 403
     assert client.post(f"/api/v1/reports/{rid1}/maintenance", headers=_auth(tokens["cso"]), json={"comments": "Try"}).status_code == 403
     assert client.post(f"/api/v1/reports/{rid1}/action", headers=_auth(tokens["supervisor"]), json={"comments": "Try"}).status_code == 403
     # CSO cannot take action on unescalated report
@@ -313,7 +313,7 @@ def test_cso_blocked_from_student_data_and_manager_student_addresses(client_and_
 def test_cso_and_supervisor_direct_action_report(client_and_tokens):
     client, tokens = client_and_tokens
 
-    # Security and Warden cannot submit direct CSO/Supervisor action reports
+    # Security cannot submit direct CSO/Supervisor action reports
     assert client.post(
         "/api/v1/reports/action-report",
         headers=_auth(tokens["security"]),
@@ -398,7 +398,7 @@ def test_misbehave_notify_cso_forwards_to_supervisor_and_cso(client_and_tokens):
     action_res = client.post(
         f"/api/v1/reports/{created['report_id']}/action",
         headers=_auth(tokens["cso"]),
-        json={"comments": "Counselled student and notified warden."},
+        json={"comments": "Counselled student and notified supervisor."},
     )
     assert action_res.status_code == 200
     assert action_res.json()["status"] == "ACTION TAKEN"

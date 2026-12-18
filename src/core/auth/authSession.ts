@@ -1,5 +1,5 @@
 import { Preferences } from "@capacitor/preferences";
-import type { StoredSession } from "../types";
+import type { Role, StoredSession } from "../types";
 
 export type { StoredSession };
 
@@ -21,12 +21,22 @@ export function getOrCreateDeviceId(): string {
   }
 }
 
+const VALID_SESSION_ROLES = new Set<Role>([
+  "security",
+  "staff",
+  "supervisor",
+  "access-supervisor",
+  "admin",
+  "cso",
+  "manager",
+]);
+
 export function getInitialLocalSession(): StoredSession | null {
   try {
     const raw = localStorage.getItem(SESSION_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.role) return parsed;
+      if (parsed && VALID_SESSION_ROLES.has(parsed.role)) return parsed;
     }
   } catch {}
   return null;
@@ -37,7 +47,7 @@ export async function getStoredSession(): Promise<StoredSession | null> {
     const { value } = await Preferences.get({ key: SESSION_KEY });
     if (value) {
       const parsed = JSON.parse(value);
-      if (parsed && parsed.role) return parsed;
+      if (parsed && VALID_SESSION_ROLES.has(parsed.role)) return parsed;
     }
   } catch {}
   return getInitialLocalSession();

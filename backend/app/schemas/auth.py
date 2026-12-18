@@ -30,6 +30,7 @@ class Token(BaseModel):
     full_name: str
     institution_id: Optional[int] = None
     institution_name: Optional[str] = None
+    work_location: Optional[str] = None
     device_id: Optional[str] = None
 
 

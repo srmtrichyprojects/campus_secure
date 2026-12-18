@@ -41,15 +41,21 @@ import WebPortalLayout, { isWebPortalRole, type WebAlertNotification } from "@/f
 import {
   AdminAccessSettings,
   AdminBulkStudentImport,
+  AdminDbClearance,
   AdminLocationsDirectory,
   AuditLogsTable,
+  DEFAULT_CSO_EDIT_PERMISSIONS,
   DEFAULT_LOG_FIELD_VISIBILITY,
   DEFAULT_MANAGER_EDIT_PERMISSIONS,
+  DEFAULT_ROLE_FIELD_VISIBILITY,
   ManagerStudentDirectory,
   ManualAddStudent,
   type AuditLogItem,
+  type CsoEditPermissions,
   type LogFieldVisibility,
   type ManagerEditPermissions,
+  type RoleFieldVisibilityMap,
+  type VisibilityRoleKey,
 } from "@/features/admin/managerAdminComponents";
 import { fetchReports, isClosedReportStatus, isMisbehaveReport, type SecurityReport } from "@/features/reports/reports";
 import { AccessDenied, ForgotPassword, Login, Profile } from "@/features/auth/AuthScreens";
@@ -355,6 +361,14 @@ export default function App() {
     return DEFAULT_LOG_FIELD_VISIBILITY;
   });
 
+  const [roleFieldVisibility, setRoleFieldVisibility] = useState<RoleFieldVisibilityMap>(() => {
+    try {
+      const saved = localStorage.getItem("campus_secure_role_field_visibility");
+      if (saved) return { ...DEFAULT_ROLE_FIELD_VISIBILITY, ...JSON.parse(saved) };
+    } catch (e) {}
+    return DEFAULT_ROLE_FIELD_VISIBILITY;
+  });
+
   // Admin-controlled Institute Manager edit permissions
   const [managerEditPermissions, setManagerEditPermissions] = useState<ManagerEditPermissions>(() => {
     try {
@@ -362,6 +376,14 @@ export default function App() {
       if (saved) return JSON.parse(saved);
     } catch (e) {}
     return DEFAULT_MANAGER_EDIT_PERMISSIONS;
+  });
+
+  const [csoEditPermissions, setCsoEditPermissions] = useState<CsoEditPermissions>(() => {
+    try {
+      const saved = localStorage.getItem("campus_secure_cso_edit_permissions");
+      if (saved) return { ...DEFAULT_CSO_EDIT_PERMISSIONS, ...JSON.parse(saved) };
+    } catch (e) {}
+    return DEFAULT_CSO_EDIT_PERMISSIONS;
   });
 
   useEffect(() => {
@@ -384,6 +406,19 @@ export default function App() {
           const nextPerm: ManagerEditPermissions = { ...DEFAULT_MANAGER_EDIT_PERMISSIONS, ...data.manager_edit_permissions };
           setManagerEditPermissions(nextPerm);
           try { localStorage.setItem("campus_secure_manager_edit_permissions", JSON.stringify(nextPerm)); } catch {}
+        }
+        if (data?.role_field_visibility && typeof data.role_field_visibility === "object") {
+          const nextRoles: RoleFieldVisibilityMap = { ...DEFAULT_ROLE_FIELD_VISIBILITY };
+          (Object.keys(DEFAULT_ROLE_FIELD_VISIBILITY) as VisibilityRoleKey[]).forEach(rk => {
+            nextRoles[rk] = { ...DEFAULT_LOG_FIELD_VISIBILITY, ...(data.role_field_visibility[rk] || {}) };
+          });
+          setRoleFieldVisibility(nextRoles);
+          try { localStorage.setItem("campus_secure_role_field_visibility", JSON.stringify(nextRoles)); } catch {}
+        }
+        if (data?.cso_edit_permissions && typeof data.cso_edit_permissions === "object") {
+          const nextCso: CsoEditPermissions = { ...DEFAULT_CSO_EDIT_PERMISSIONS, ...data.cso_edit_permissions };
+          setCsoEditPermissions(nextCso);
+          try { localStorage.setItem("campus_secure_cso_edit_permissions", JSON.stringify(nextCso)); } catch {}
         }
       } catch {}
     };
@@ -840,6 +875,104 @@ export default function App() {
         ? `Updated Institute Manager permissions (${changes.length} field${changes.length > 1 ? "s" : ""})`
         : "Saved edit access permissions for Institute Manager role",
       comments: (comment && comment.trim()) || "Updated field editing permissions for Institute Manager portal.",
+      changes,
+    });
+  };
+
+  const handleSaveRoleFieldVisibility = async (nextRoles: RoleFieldVisibilityMap, comment?: string) => {
+    const storedSession = await getStoredSession().catch(() => null);
+    const tok = storedSession?.token || session?.token || localStorage.getItem("campus_token") || "";
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (tok) headers["Authorization"] = `Bearer ${tok}`;
+
+    const res = await fetch(`${API_BASE_URL}/api/v1/admin-settings/field-visibility`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        config: nextRoles.security || adminLogFieldVisibility,
+        role_configs: nextRoles,
+        comments: comment?.trim() || null,
+      }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null);
+      throw new Error(errBody?.detail || `Failed to save visibility settings (${res.status})`);
+    }
+    const saved = await res.json().catch(() => null);
+    const syncedRoles: RoleFieldVisibilityMap = { ...DEFAULT_ROLE_FIELD_VISIBILITY };
+    (Object.keys(DEFAULT_ROLE_FIELD_VISIBILITY) as VisibilityRoleKey[]).forEach(rk => {
+      syncedRoles[rk] = {
+        ...DEFAULT_LOG_FIELD_VISIBILITY,
+        ...(saved?.role_field_visibility?.[rk] || nextRoles[rk] || {}),
+      };
+    });
+    setRoleFieldVisibility(syncedRoles);
+    setAdminLogFieldVisibility(syncedRoles.security);
+    try {
+      localStorage.setItem("campus_secure_role_field_visibility", JSON.stringify(syncedRoles));
+      localStorage.setItem("campus_secure_log_field_visibility", JSON.stringify(syncedRoles.security));
+    } catch {}
+    const { timestamp, dateTime } = nowLocalAuditTimestamps();
+    addAuditLog({
+      id: `AUD-VIS-ROLES-${Date.now()}`,
+      timestamp,
+      dateTime,
+      editedBy: roleMeta.admin.name || "A. Balaji",
+      editorRole: "Super admin",
+      action: "Settings Modified",
+      institution: DEFAULT_INSTITUTION,
+      block: "Campus Wide",
+      actionDetails: "Updated role-based student log & scan field visibility settings",
+      comments: (comment && comment.trim()) || "Updated role-based field visibility configuration.",
+    });
+  };
+
+  const handleSaveCsoPermissions = async (next: CsoEditPermissions, comment?: string) => {
+    const prev = csoEditPermissions;
+    const storedSession = await getStoredSession().catch(() => null);
+    const tok = storedSession?.token || session?.token || localStorage.getItem("campus_token") || "";
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (tok) headers["Authorization"] = `Bearer ${tok}`;
+
+    const res = await fetch(`${API_BASE_URL}/api/v1/admin-settings/cso-permissions`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ config: next, comments: comment?.trim() || null }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null);
+      throw new Error(errBody?.detail || `Failed to save CSO permissions (${res.status})`);
+    }
+    const saved = await res.json().catch(() => null);
+    const syncedPerms: CsoEditPermissions = saved?.cso_edit_permissions
+      ? { ...DEFAULT_CSO_EDIT_PERMISSIONS, ...saved.cso_edit_permissions }
+      : next;
+    const changes: { field: string; oldVal: string; newVal: string }[] = [];
+    (Object.keys(syncedPerms) as (keyof CsoEditPermissions)[]).forEach(key => {
+      if (prev[key] !== syncedPerms[key]) {
+        changes.push({
+          field: String(key),
+          oldVal: prev[key] ? "Editable" : "Locked",
+          newVal: syncedPerms[key] ? "Editable" : "Locked",
+        });
+      }
+    });
+    setCsoEditPermissions(syncedPerms);
+    try { localStorage.setItem("campus_secure_cso_edit_permissions", JSON.stringify(syncedPerms)); } catch {}
+    const { timestamp, dateTime } = nowLocalAuditTimestamps();
+    addAuditLog({
+      id: `AUD-CSO-PERM-${Date.now()}`,
+      timestamp,
+      dateTime,
+      editedBy: roleMeta.admin.name || "A. Balaji",
+      editorRole: "Super admin",
+      action: "Access Permissions Updated",
+      institution: DEFAULT_INSTITUTION,
+      block: "Campus Wide",
+      actionDetails: changes.length > 0
+        ? `Updated CSO permissions (${changes.length} field${changes.length > 1 ? "s" : ""})`
+        : "Saved edit access permissions for CSO role",
+      comments: (comment && comment.trim()) || "Updated field editing permissions for CSO portal.",
       changes,
     });
   };
@@ -1520,8 +1653,8 @@ export default function App() {
             id: `AUD-ACC-${Date.now()}`,
             timestamp,
             dateTime,
-            editedBy: roleMeta["welfare"]?.name || "Dr. Kavitha Rao",
-            editorRole: "Student Welfare",
+            editedBy: roleMeta["welfare"]?.name || "System",
+            editorRole: "System",
             action: "Accommodation Updated",
             institution: DEFAULT_INSTITUTION,
             block: updatedStudent.hostelName || "Main Campus",
@@ -1553,7 +1686,36 @@ export default function App() {
     else if (screen === "login-logs") content = <Worklog go={go} session={session} logs={logs} />;
     else if (screen === "admin-bulk-students") content = <AdminBulkStudentImport go={go} onBulkImport={handleBulkImportStudents} />;
     else if (screen === "admin-audit-logs") content = <AuditLogsTable go={go} auditLogs={auditLogs} scope="admin" />;
-    else if (screen === "admin-access-settings") content = <AdminAccessSettings go={go} fieldVisibility={adminLogFieldVisibility} onSaveFieldVisibility={handleSaveFieldVisibility} permissions={managerEditPermissions} onSavePermissions={handleSaveManagerPermissions} />;
+    else if (screen === "admin-access-settings") content = <AdminAccessSettings go={go} fieldVisibility={adminLogFieldVisibility} onSaveFieldVisibility={handleSaveFieldVisibility} roleFieldVisibility={roleFieldVisibility} onSaveRoleFieldVisibility={handleSaveRoleFieldVisibility} permissions={managerEditPermissions} onSavePermissions={handleSaveManagerPermissions} csoPermissions={csoEditPermissions} onSaveCsoPermissions={handleSaveCsoPermissions} />;
+    else if (screen === "admin-db-clearance") content = <AdminDbClearance go={(s: string) => go(s as Screen)} onAddAuditLog={addAuditLog} onDataCleared={scope => {
+      if (scope === "all_data") {
+        setLogs([]);
+        setReviews({});
+        setAuditLogs([]);
+        setStudentsList([]);
+        studentMatches.length = 0;
+        try {
+          localStorage.removeItem("campus_secure_custom_logs");
+          localStorage.removeItem("campus_secure_reviews");
+          localStorage.removeItem("campus_secure_audit_logs");
+          localStorage.removeItem("campus_secure_students");
+        } catch {}
+        return;
+      }
+      if (scope === "audit_logs") {
+        setAuditLogs([]);
+        try { localStorage.removeItem("campus_secure_audit_logs"); } catch {}
+        return;
+      }
+      if (scope === "entry_records") {
+        setLogs([]);
+        setReviews({});
+        try {
+          localStorage.removeItem("campus_secure_custom_logs");
+          localStorage.removeItem("campus_secure_reviews");
+        } catch {}
+      }
+    }} />;
     else content = <AdminHome go={go} logs={logs} reviews={reviews} liveLocations={liveLocations} />;
   } else {
     if (screen === "logs") content = <Logs role="students" reviews={reviews} logs={logs} />;

@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, List, Optional, Tuple
 from fastapi import HTTPException, status
-from sqlalchemy import desc, func, or_
+from sqlalchemy import and_, desc, func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.report import Report, ReportHistory
@@ -420,30 +420,43 @@ def _hydrate_reports_scan_photos(db: Session, reports: List[Report]) -> List[Rep
 
 
 def purge_expired_misbehave_reports(db: Session) -> int:
-    """Auto-clear expired Misbehave reports while retaining CVRT HIGH flagged records for 2 months."""
-    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
-    normal_cutoff = now_naive - timedelta(days=30)
-    flagged_cutoff = now_naive - timedelta(days=60)
-    candidates = (
-        db.query(Report)
-        .filter(Report.classification == CLASSIFICATION_AUTHORISED)
-        .all()
-    )
-    deleted = 0
-    for rpt in candidates:
-        created = rpt.created_at.replace(tzinfo=None) if rpt.created_at else now_naive
-        if rpt.is_flagged:
-            ret_until = rpt.retention_until.replace(tzinfo=None) if rpt.retention_until else (created + timedelta(days=60))
-            if now_naive >= ret_until and created < flagged_cutoff:
-                db.delete(rpt)
-                deleted += 1
-        else:
-            if created < normal_cutoff:
-                db.delete(rpt)
-                deleted += 1
-    if deleted:
-        db.commit()
-    return deleted
+    """Apply Super Admin customized DB clearance auto-retention rules when enabled."""
+    from app.services.db_clearance_service import execute_auto_clearance
+
+    return execute_auto_clearance(db, force=False)
+
+
+def _security_report_ownership_filter(viewer_user: User):
+    conds = [Report.reported_by_user_id == viewer_user.id]
+    if viewer_user.username:
+        conds.append(
+            and_(
+                Report.reported_by_user_id.is_(None),
+                Report.reported_by_username == viewer_user.username,
+            )
+        )
+    if viewer_user.full_name and viewer_user.full_name.strip():
+        conds.append(
+            and_(
+                Report.reported_by_user_id.is_(None),
+                func.lower(Report.reported_by_name) == viewer_user.full_name.strip().lower(),
+            )
+        )
+    return or_(*conds)
+
+
+def _is_security_report_owner(report: Report, viewer_user: User) -> bool:
+    if report.reported_by_user_id is not None:
+        return int(report.reported_by_user_id) == int(viewer_user.id)
+    if viewer_user.username and report.reported_by_username == viewer_user.username:
+        return True
+    if (
+        viewer_user.full_name
+        and report.reported_by_name
+        and report.reported_by_name.strip().lower() == viewer_user.full_name.strip().lower()
+    ):
+        return True
+    return False
 
 
 def list_reports(
@@ -457,7 +470,7 @@ def list_reports(
     purge_expired_misbehave_reports(db)
     query = db.query(Report).options(selectinload(Report.history))
     if viewer_role == "security" and viewer_user is not None:
-        query = query.filter(Report.reported_by_user_id == viewer_user.id)
+        query = query.filter(_security_report_ownership_filter(viewer_user))
     elif viewer_role == "manager":
         # Manager only sees Authorised person misbehaviour (Unauthorised is CSO/Supervisor)
         query = query.filter(Report.classification == CLASSIFICATION_AUTHORISED)
@@ -498,7 +511,7 @@ def get_report(
     viewer_user: Optional[User] = None,
 ) -> Report:
     report = _fetch_report_or_404(db, report_id)
-    if viewer_role == "security" and viewer_user is not None and report.reported_by_user_id != viewer_user.id:
+    if viewer_role == "security" and viewer_user is not None and not _is_security_report_owner(report, viewer_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Security can only view cases they reported.",
@@ -917,16 +930,19 @@ def toggle_misbehave_flag(db: Session, report_id: str, current_user: User) -> Re
 
     now = _utcnow()
     base_created = report.created_at or now
+    from app.services.db_clearance_service import get_flagged_retention_days
+
     next_flagged = not bool(report.is_flagged)
     report.is_flagged = next_flagged
+    ret_days = get_flagged_retention_days(db, flagged=next_flagged)
     if next_flagged:
         report.flag_label = "CVRT HIGH"
         report.flagged_at = now
-        report.retention_until = base_created + timedelta(days=60)
+        report.retention_until = base_created + timedelta(days=ret_days)
     else:
         report.flag_label = None
         report.flagged_at = None
-        report.retention_until = base_created + timedelta(days=30)
+        report.retention_until = base_created + timedelta(days=ret_days)
     report.updated_at = now
 
     db.commit()

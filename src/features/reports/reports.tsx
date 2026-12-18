@@ -1021,8 +1021,8 @@ export function ReportDetailModal({
                   type="button"
                   disabled={isFlagging || isSubmitting}
                   aria-pressed={Boolean(report.is_flagged)}
-                  aria-label={report.is_flagged ? "Unflag CVRT HIGH" : "Flag as CVRT HIGH"}
-                  title={report.is_flagged ? "Flagged [CVRT HIGH] — Click to unflag" : "Flag as [CVRT HIGH] (Retain for 2 months)"}
+                  aria-label={report.is_flagged ? "Unflag Severity" : "Flag as Severity"}
+                  title={report.is_flagged ? "Flagged Severity — Click to unflag" : "Flag as Severity"}
                   onClick={async () => {
                     if (isFlagging || isSubmitting) return;
                     setIsFlagging(true);
@@ -1411,7 +1411,7 @@ export function ReportDetailModal({
                       : actionMode === "cso_notes"
                       ? tr("Enter CSO notes (English or தமிழ் speech supported)...", "CSO குறிப்புகளை உள்ளிடவும்...")
                       : actionMode === "action"
-                      ? tr("Enter final action taken (English or தமிழ் speech supported)...", "எடுக்கப்பட்ட இறுதி நடவடிக்கையை உள்ளிடவும்...")
+                      ? ""
                       : tr("Summarize investigation findings before forwarding to CSO...", "CSO-வுக்கு அனுப்பும் முன் விசாரணை முடிவுகளை உள்ளிடவும்...")
                   }
                 />

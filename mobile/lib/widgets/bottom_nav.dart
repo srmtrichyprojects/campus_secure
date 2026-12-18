@@ -38,13 +38,6 @@ class AppBottomNav extends StatelessWidget {
           BottomNavItem(id: 'logs', label: 'Entry Logs', icon: Icons.access_time),
           BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
         ];
-      case 'warden':
-        return [
-          BottomNavItem(id: 'home', label: 'Hostel', icon: Icons.domain),
-          BottomNavItem(id: 'scan', label: 'Scan', icon: Icons.qr_code_scanner),
-          BottomNavItem(id: 'logs', label: 'Students', icon: Icons.people_outline),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
-        ];
       case 'staff':
         return [
           BottomNavItem(id: 'home', label: 'Faculty', icon: Icons.badge_outlined),
@@ -65,18 +58,6 @@ class AppBottomNav extends StatelessWidget {
           BottomNavItem(id: 'visitor-pass', label: 'Passes', icon: Icons.confirmation_number_outlined),
           BottomNavItem(id: 'pass-records', label: 'Records', icon: Icons.receipt_long_outlined),
           BottomNavItem(id: 'access-notifications', label: 'Alerts', icon: Icons.notifications_none),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
-        ];
-      case 'students':
-        return [
-          BottomNavItem(id: 'home', label: 'Students', icon: Icons.people_outline),
-          BottomNavItem(id: 'logs', label: 'Activity', icon: Icons.access_time),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
-        ];
-      case 'welfare':
-        return [
-          BottomNavItem(id: 'home', label: 'Welfare', icon: Icons.volunteer_activism_outlined),
-          BottomNavItem(id: 'welfare-logs', label: 'Block Logs', icon: Icons.meeting_room_outlined),
           BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
         ];
       case 'admin':
