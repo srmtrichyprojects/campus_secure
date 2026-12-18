@@ -559,12 +559,10 @@ function ProfileHead({
   return <section className="profile-head">
     <button className="profile-avatar" onClick={() => go("profile")}>{actor.initials}</button>
     <div><h1>{actor.fullName}</h1><p><MapPin size={12} />{scopeText}</p></div>
-    {role !== "security" && (
-      <button className="notification-btn" onClick={() => go("alerts")} aria-label={tr("Alerts", "எச்சரிக்கைகள்")}>
-        <Bell size={19} />
-        {alertCount > 0 && <i />}
-      </button>
-    )}
+    <button className="notification-btn" onClick={() => go("alerts")} aria-label={tr("Alerts", "எச்சரிக்கைகள்")}>
+      <Bell size={19} />
+      {alertCount > 0 && <i />}
+    </button>
   </section>;
 }
 
@@ -574,6 +572,7 @@ function BottomNav({ role, active, go, alertCount = 0 }: { role: Role; active: S
     security: [
       { screen: "home", label: "Overview", icon: <Shield size={20} /> },
       { screen: "scan", label: "Scan", icon: <ScanFace size={20} /> },
+      { screen: "alerts", label: "Alerts", icon: <Bell size={20} /> },
     ],
     staff: [
       { screen: "home", label: "Overview", icon: <IdCard size={20} /> },
@@ -16375,7 +16374,7 @@ export default function App() {
   const isWebPortal = !isAuthScreen && isWebPortalRole(role);
   const hasPortalReports =
     !isAuthScreen &&
-    ["supervisor", "cso", "manager", "admin"].includes(role);
+    ["security", "supervisor", "cso", "manager", "admin"].includes(role);
   const [webReports, setWebReports] = useState<SecurityReport[]>([]);
   const [webAdminRequests, setWebAdminRequests] = useState<any[]>([]);
   useEffect(() => {
@@ -16414,8 +16413,10 @@ export default function App() {
   }, [hasPortalReports, session?.token, role, screen, logs, reviews]);
 
   const portalAlertReports = useMemo(() => {
-    if (role === "security") return [];
     const deduped = getDedupedPortalReports(webReports, role);
+    if (role === "security") {
+      return deduped.filter(r => isOwnSecurityReport(r, session));
+    }
     if (role === "cso") {
       const csoInst = getSessionInstitution(session);
       return deduped.filter(r => {
@@ -16489,7 +16490,6 @@ export default function App() {
   }, [portalAlertReports, portalAlertLogs, linkedAccessLogIds, reviews, role]);
 
   const portalAlertsCount = useMemo(() => {
-    if (role === "security") return 0;
     const reportCount = portalAlertReports.length;
     const alertRowCount = getDedupedAlertRows(portalAlertLogs, role).filter(
       row => !row.logId || !linkedAccessLogIds.has(String(row.logId)),
@@ -16526,7 +16526,6 @@ export default function App() {
   else if (screen === "add-student" && role === "cso") content = <AccessDenied role={role} go={go} />;
   else if (screen === "login-logs" && role !== "admin" && role !== "cso") content = <AccessDenied role={role} go={go} />;
   else if (screen === "profile") content = <Profile role={role} session={session} back={back} onLogout={() => { void handleLogout(); }} />;
-  else if (screen === "alerts" && role === "security") content = <AccessDenied role={role} go={go} />;
   else if (screen === "alerts") content = <Alerts role={role} go={go} back={back} reviews={reviews} updateReview={updateReview} logs={logs} deleteLog={deleteLog} onAddAuditLog={addAuditLog} institutionName={role === "cso" ? getSessionInstitution(session) : undefined} session={session} />;
   else if (role === "security" || role === "staff") {
     if (screen === "home") content = <LevelOneHome role={role} go={go} session={session} alertCount={portalAlertsCount} />;
