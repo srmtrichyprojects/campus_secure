@@ -8903,7 +8903,7 @@ html[lang="ta"] .top-bar.college-brand-bar .inst-lockup {
   min-height: 100vh;
   margin: 0;
   box-shadow: none;
-  background: #f5f7fb;
+  background: #0a1f3d;
 }
 
 .app-shell.auth-portal-shell .login-page {
@@ -8912,6 +8912,26 @@ html[lang="ta"] .top-bar.college-brand-bar .inst-lockup {
   align-items: flex-start;
   justify-content: center;
   padding: 36px 18px 30px;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(9, 27, 54, 0.84) 0%,
+      rgba(13, 41, 82, 0.62) 38%,
+      rgba(10, 29, 58, 0.72) 100%
+    ),
+    url("/srm-campus-bg.jpg") center 28% / cover no-repeat;
+}
+
+.app-shell.auth-portal-shell .login-card {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: 0 22px 48px rgba(4, 15, 34, 0.42);
+}
+
+.app-shell.auth-portal-shell .login-brand {
+  text-shadow: 0 2px 10px rgba(4, 15, 34, 0.55);
 }
 
 .login-responsive-grid {
@@ -8925,7 +8945,14 @@ html[lang="ta"] .top-bar.college-brand-bar .inst-lockup {
   .app-shell.auth-portal-shell .login-page {
     align-items: center;
     padding: 40px 28px;
-    background: linear-gradient(135deg, #0b2244 0%, #153c72 48%, #e2ebf7 100%);
+    background:
+      linear-gradient(
+        135deg,
+        rgba(8, 25, 51, 0.82) 0%,
+        rgba(14, 43, 86, 0.58) 52%,
+        rgba(9, 26, 52, 0.72) 100%
+      ),
+      url("/srm-campus-bg.jpg") center center / cover no-repeat;
   }
 
   .app-shell.auth-portal-shell .login-brand {
@@ -8938,8 +8965,13 @@ html[lang="ta"] .top-bar.college-brand-bar .inst-lockup {
   .app-shell.auth-portal-shell .login-page {
     padding: 48px 40px;
     background:
-      radial-gradient(circle at 14% 20%, rgba(56, 189, 248, 0.16), transparent 42%),
-      linear-gradient(135deg, #0a1f3d 0%, #13396d 52%, #1d5196 100%);
+      linear-gradient(
+        95deg,
+        rgba(7, 22, 46, 0.84) 0%,
+        rgba(11, 34, 68, 0.66) 46%,
+        rgba(11, 34, 68, 0.44) 100%
+      ),
+      url("/srm-campus-bg.jpg") center 42% / cover no-repeat;
   }
 
   .login-responsive-grid {
