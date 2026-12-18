@@ -4,26 +4,54 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
+  static const String _envApiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://campus-secure.vercel.app/api/v1',
+  );
+
   static String get defaultBaseUrl {
     if (kIsWeb && (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1')) {
       return 'http://${Uri.base.host}:8000/api/v1';
     }
-    return 'http://10.11.48.236:8000/api/v1';
+    return _envApiBaseUrl.replaceAll(RegExp(r'/+$'), '');
   }
   static String _token = '';
+  static String _deviceId = '';
 
   static dynamic _decodeUtf8Json(http.Response response) {
     return jsonDecode(utf8.decode(response.bodyBytes));
   }
 
+  static Future<String> getOrCreateDeviceId() async {
+    if (_deviceId.isNotEmpty) return _deviceId;
+    final prefs = await SharedPreferences.getInstance();
+    final existing = prefs.getString('campus_secure_device_id');
+    if (existing != null && existing.trim().isNotEmpty) {
+      _deviceId = existing.trim();
+      return _deviceId;
+    }
+    final generated = 'flutter-${DateTime.now().millisecondsSinceEpoch}';
+    await prefs.setString('campus_secure_device_id', generated);
+    _deviceId = generated;
+    return generated;
+  }
+
   static Future<String> getBaseUrl() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('api_base_url') ?? defaultBaseUrl;
+    final saved = prefs.getString('api_base_url');
+    if (saved != null && saved.trim().isNotEmpty) {
+      final clean = saved.trim().replaceAll(RegExp(r'/+$'), '');
+      if (!clean.contains('10.11.48.236') &&
+          (kIsWeb || (!clean.contains('127.0.0.1') && !clean.contains('localhost')))) {
+        return clean;
+      }
+    }
+    return defaultBaseUrl;
   }
 
   static Future<void> setBaseUrl(String url) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('api_base_url', url);
+    await prefs.setString('api_base_url', url.trim().replaceAll(RegExp(r'/+$'), ''));
   }
 
   static Future<void> saveToken(String token) async {
@@ -39,6 +67,12 @@ class ApiService {
     return _token.isNotEmpty ? _token : null;
   }
 
+  static Future<void> clearSession() async {
+    _token = '';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('jwt_token');
+  }
+
   static Future<Map<String, String>> _headers() async {
     final token = await getToken();
     final headers = {
@@ -52,20 +86,73 @@ class ApiService {
   }
 
   // 1. Authentication
-  static Future<Map<String, dynamic>> login(String username, String password) async {
+  static Future<Map<String, dynamic>> login(String usernameOrPhone, String password) async {
     final baseUrl = await getBaseUrl();
-    final response = await http.post(
-      Uri.parse('$baseUrl/auth/login'),
-      headers: {'Content-Type': 'application/json; charset=utf-8'},
-      body: jsonEncode({'username': username, 'password': password}),
-    );
+    final raw = usernameOrPhone.trim();
+    final digitsOnly = raw.replaceAll(RegExp(r'\D'), '');
+    final loginIdentifier =
+        (!raw.contains('@') && digitsOnly.length >= 10 && raw.length <= 16 && RegExp(r'^[\d\s+\-()]+$').hasMatch(raw))
+            ? digitsOnly.substring(digitsOnly.length - 10)
+            : raw;
+    final deviceId = await getOrCreateDeviceId();
+
+    http.Response response;
+    try {
+      response = await http
+          .post(
+            Uri.parse('$baseUrl/auth/login'),
+            headers: {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode({
+              'username': loginIdentifier,
+              'password': password,
+              'device_id': deviceId,
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+    } catch (_) {
+      throw Exception('Unable to reach server. Please check your internet connection and try again.');
+    }
+
     if (response.statusCode == 200) {
       final data = _decodeUtf8Json(response);
-      await saveToken(data['access_token']);
-      return data;
-    } else {
+      if (data is Map<String, dynamic> && data['access_token'] != null) {
+        await saveToken(data['access_token'].toString());
+        return data;
+      }
+      throw Exception('Unexpected login response from server.');
+    }
+
+    String detail = 'Incorrect mobile number/username or password. Please try again.';
+    try {
       final err = _decodeUtf8Json(response);
-      throw Exception(err['detail'] ?? 'Login failed');
+      if (err is Map && err['detail'] != null && err['detail'].toString().trim().isNotEmpty) {
+        detail = err['detail'].toString();
+      }
+    } catch (_) {
+      // Keep friendly default message for non-JSON error pages
+    }
+    throw Exception(detail);
+  }
+
+  static Future<void> logout() async {
+    try {
+      final baseUrl = await getBaseUrl();
+      final headers = await _headers();
+      final deviceId = await getOrCreateDeviceId();
+      await http
+          .post(
+            Uri.parse('$baseUrl/auth/logout'),
+            headers: headers,
+            body: jsonEncode({'device_id': deviceId}),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // Ignore network errors during logout cleanup
+    } finally {
+      await clearSession();
     }
   }
 

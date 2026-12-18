@@ -281,7 +281,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                       // Form Fields
                       const Text(
-                        'Username',
+                        'Mobile Number / Username',
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF45546B)),
                       ),
                       const SizedBox(height: 5),
@@ -289,6 +289,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _usernameController,
                         style: const TextStyle(fontSize: 13),
                         decoration: InputDecoration(
+                          hintText: 'Enter 10-digit mobile number or username',
+                          hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: Color(0xFFDBE2EB))),
                           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: Color(0xFF6D9AE8), width: 1.5)),
