@@ -697,12 +697,32 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
     const deviceId = getOrCreateDeviceId();
     setError("");
     setSubmitting(true);
+
+    const postLoginOnce = async (): Promise<Response> => {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
+      try {
+        return await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: normalizedPhone, password, device_id: deviceId }),
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    };
+
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: normalizedPhone, password, device_id: deviceId }),
-      });
+      let res: Response;
+      try {
+        res = await postLoginOnce();
+        if (res.status === 502 || res.status === 503 || res.status === 504) {
+          res = await postLoginOnce();
+        }
+      } catch {
+        res = await postLoginOnce();
+      }
       if (!res.ok) {
         let errMessage = "Incorrect mobile number or password. Please try again.";
         try {
@@ -718,6 +738,11 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
         return;
       }
       const data = await res.json();
+      if (!data?.access_token) {
+        setError("Unexpected login response from server. Please try again.");
+        setSubmitting(false);
+        return;
+      }
       const rawRole = (data.role || "security") as Role;
       const matchedRole: Role = validRoles.has(rawRole) ? rawRole : "security";
       const nextSession: StoredSession = {

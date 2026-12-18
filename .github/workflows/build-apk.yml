@@ -116,6 +116,7 @@ jobs:
   publish-release:
     needs: [build-android-apk, build-flutter-apk]
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - name: Download Capacitor APK
         uses: actions/download-artifact@v4
