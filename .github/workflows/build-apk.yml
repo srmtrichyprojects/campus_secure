@@ -93,8 +93,9 @@ jobs:
 
       - name: Accept Android SDK licenses and install SDK 36 / NDK
         run: |
-          SDK_BIN="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
-          if [ -x "$SDK_BIN" ]; then
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_BIN="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          if [ -n "$SDK_BIN" ] && [ -x "$SDK_BIN" ]; then
             yes | "$SDK_BIN" --licenses >/dev/null 2>&1 || true
             "$SDK_BIN" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" || true
           fi
@@ -139,20 +140,14 @@ jobs:
           name: CampusSecure-Flutter-APK
 
       - name: Publish APKs to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: Campus Secure Android APK
+          body: |
+            Latest Android `.apk` builds for **Campus Secure** connected to `https://campus-secure.vercel.app`.
+          files: |
+            CampusSecure*.apk
+          overwrite_files: true
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          APKS=()
-          [ -f CampusSecure.apk ] && APKS+=("CampusSecure.apk")
-          [ -f CampusSecure-Flutter.apk ] && APKS+=("CampusSecure-Flutter.apk")
-          if [ ${#APKS[@]} -eq 0 ]; then
-            echo "No APK artifacts found to publish."
-            exit 1
-          fi
-          if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk "${APKS[@]}" --clobber
-          else
-            gh release create latest-apk "${APKS[@]}" \
-              --title "Campus Secure Android APK" \
-              --notes "Latest Android APK builds connected to https://campus-secure.vercel.app"
-          fi
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
