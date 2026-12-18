@@ -15,7 +15,6 @@ import {
   DoorOpen,
   Download,
   Eye,
-  EyeOff,
   FileClock,
   FileSpreadsheet,
   FileText,
@@ -358,9 +357,6 @@ export function UserAdministration({
   });
   const [editComment, setEditComment] = useState("");
   const [editCommentError, setEditCommentError] = useState("");
-  const [editPassword, setEditPassword] = useState("");
-  const [showEditPassword, setShowEditPassword] = useState(false);
-  const [editPasswordError, setEditPasswordError] = useState("");
   const [createUserError, setCreateUserError] = useState("");
 
   useEffect(() => {
@@ -417,38 +413,19 @@ export function UserAdministration({
   );
   const editingUser = editingEmail ? users.find(u => getUserKey(u) === editingEmail) : null;
 
-  const closeEditModal = () => {
-    setEditingEmail(null);
-    setEditComment("");
-    setEditCommentError("");
-    setEditPassword("");
-    setShowEditPassword(false);
-    setEditPasswordError("");
-  };
-
   const editUser = (user: PortalUserRow) => {
     const key = getUserKey(user);
     setEditingEmail(key);
     setDraft({ ...user });
     setEditComment("");
     setEditCommentError("");
-    setEditPassword("");
-    setShowEditPassword(false);
-    setEditPasswordError("");
   };
   const saveUser = async () => {
     if (!editingEmail) return;
-    let hasValidationError = false;
-    if (editPassword && !editPassword.trim()) {
-      setEditPasswordError("Password cannot be only spaces.");
-      hasValidationError = true;
-    }
     if (!editComment.trim()) {
       setEditCommentError("Please enter a comment or reason for editing this user.");
-      hasValidationError = true;
+      return;
     }
-    if (hasValidationError) return;
-    const hasNewPassword = Boolean(editPassword);
     const existing = users.find(u => getUserKey(u) === editingEmail);
     const updatedUser: PortalUserRow = {
       ...draft,
@@ -463,26 +440,22 @@ export function UserAdministration({
       try {
         const stored = await getStoredSession();
         const token = stored?.token || localStorage.getItem("campus_token") || "";
-        const updatePayload: Record<string, unknown> = {
-          full_name: updatedUser.name,
-          email: updatedUser.email || null,
-          phone: updatedUser.phone || null,
-          department: updatedUser.department || null,
-          notes: updatedUser.notes || null,
-          role: roleMapToBackend[updatedUser.role] || "staff",
-          institution_id: (roleMapToBackend[updatedUser.role] || "staff") === "admin" ? null : institutionIdFromName(updatedUser.institution),
-          is_active: updatedUser.active,
-        };
-        if (hasNewPassword) {
-          updatePayload.password = editPassword;
-        }
         const res = await fetch(`${API_BASE_URL}/api/v1/users/${existing.id}`, {
           method: "PATCH",
           headers: {
             "Content-Type": "application/json",
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
-          body: JSON.stringify(updatePayload),
+          body: JSON.stringify({
+            full_name: updatedUser.name,
+            email: updatedUser.email || null,
+            phone: updatedUser.phone || null,
+            department: updatedUser.department || null,
+            notes: updatedUser.notes || null,
+            role: roleMapToBackend[updatedUser.role] || "staff",
+            institution_id: (roleMapToBackend[updatedUser.role] || "staff") === "admin" ? null : institutionIdFromName(updatedUser.institution),
+            is_active: updatedUser.active,
+          }),
         });
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
@@ -512,14 +485,7 @@ export function UserAdministration({
           newVal: updatedUser.active ? "Active" : "Disabled",
         });
       }
-      if (hasNewPassword) {
-        changes.push({
-          field: "Password",
-          oldVal: "••••••••",
-          newVal: "Updated",
-        });
-      }
-      const statusOnlyChanged = existing.active !== updatedUser.active && changes.length === 1;
+      const statusOnlyChanged = existing.active !== updatedUser.active;
       const { timestamp, dateTime } = nowLocalAuditTimestamps();
       const changeSummary = changes.length > 0
         ? `Updated ${changes.slice(0, 2).map(c => c.field).join(", ")}${changes.length > 2 ? ` +${changes.length - 2} more` : ""} for ${updatedUser.name}`
@@ -538,7 +504,9 @@ export function UserAdministration({
       });
     }
 
-    closeEditModal();
+    setEditingEmail(null);
+    setEditComment("");
+    setEditCommentError("");
   };
   const handleCreateUser = async (event: FormEvent) => {
     event.preventDefault();
@@ -858,7 +826,7 @@ export function UserAdministration({
       </div>
 
       {editingUser && (
-        <div className="audit-modal-overlay" onClick={closeEditModal}>
+        <div className="audit-modal-overlay" onClick={() => setEditingEmail(null)}>
           <div className="audit-modal-content manager-edit-student-modal" onClick={e => e.stopPropagation()}>
             <div className="audit-modal-head">
               <div>
@@ -867,7 +835,7 @@ export function UserAdministration({
                 </span>
                 <h2 style={{ fontSize: "17px", margin: "2px 0 0" }}>EDIT USER DETAILS</h2>
               </div>
-              <button type="button" onClick={closeEditModal} className="icon-btn" aria-label="Close edit user modal">
+              <button type="button" onClick={() => setEditingEmail(null)} className="icon-btn" aria-label="Close edit user modal">
                 <X size={18} />
               </button>
             </div>
@@ -941,31 +909,6 @@ export function UserAdministration({
                   placeholder="e.g. Campus Security"
                 />
               </label>
-              <label className="field">
-                <span>Change Password</span>
-                <div className="password-input">
-                  <input
-                    type={showEditPassword ? "text" : "password"}
-                    value={editPassword}
-                    onChange={event => {
-                      setEditPassword(event.target.value);
-                      if (editPasswordError) setEditPasswordError("");
-                    }}
-                    placeholder="Leave blank to keep current"
-                    autoComplete="new-password"
-                    style={{ paddingRight: "42px" }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowEditPassword(prev => !prev)}
-                    aria-label={showEditPassword ? "Hide password" : "Show password"}
-                    title={showEditPassword ? "Hide password" : "Show password"}
-                  >
-                    {showEditPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                  </button>
-                </div>
-                {editPasswordError && <small className="field-error">{editPasswordError}</small>}
-              </label>
               <label className="field form-span-full">
                 <span>Account notes / onboarding comments</span>
                 <textarea
@@ -1009,7 +952,7 @@ export function UserAdministration({
             </div>
 
             <div className="editor-actions" style={{ marginTop: 16 }}>
-              <Button variant="secondary" onClick={closeEditModal}>Cancel</Button>
+              <Button variant="secondary" onClick={() => setEditingEmail(null)}>Cancel</Button>
               <Button onClick={saveUser}>Save changes</Button>
             </div>
           </div>

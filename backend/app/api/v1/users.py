@@ -11,7 +11,7 @@ from app.core.security import get_password_hash
 from app.api.deps import require_roles, get_current_user
 from app.services.guard_sync_service import sync_user_to_roster
 from app.services.institution_scope import effective_cso_institution_id
-from app.services.auth_service import record_device_logout, resolve_user_work_location
+from app.services.auth_service import resolve_user_work_location
 
 router = APIRouter(prefix="/users", tags=["User Administration"])
 
@@ -157,14 +157,10 @@ def update_user_endpoint(
     )
     if next_role in ("cso", "admin") or "institution_id" in update_dict or "role" in update_dict:
         update_dict["institution_id"] = validated_inst
-    password_updated = False
     if "password" in update_dict:
         raw_password = update_dict.pop("password")
-        if raw_password is not None and raw_password != "":
-            if not raw_password.strip():
-                raise HTTPException(status_code=400, detail="Password cannot be only spaces.")
+        if raw_password:
             user.hashed_password = get_password_hash(raw_password)
-            password_updated = True
 
     for field, val in update_dict.items():
         setattr(user, field, val)
@@ -173,6 +169,4 @@ def update_user_endpoint(
     db.refresh(user)
     if sync_user_to_roster(db, user, update_existing=True):
         db.commit()
-    if password_updated and user.id != current_user.id:
-        record_device_logout(db, user.id)
     return _attach_work_location(db, user)

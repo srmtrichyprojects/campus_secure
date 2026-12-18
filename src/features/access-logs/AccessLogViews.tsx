@@ -9,7 +9,6 @@ import {
   Camera,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   CircleUserRound,
   Clock3,
@@ -277,7 +276,6 @@ export function AuditTable({
   fieldVisibility = DEFAULT_LOG_FIELD_VISIBILITY,
   isUnauthorizedOnly = false,
   hideInstituteColumn = false,
-  onSelectRow,
 }: {
   rows: LogRecord[];
   reviews: Record<string, ReviewRecord>;
@@ -287,7 +285,6 @@ export function AuditTable({
   fieldVisibility?: LogFieldVisibility;
   isUnauthorizedOnly?: boolean;
   hideInstituteColumn?: boolean;
-  onSelectRow?: (row: LogRecord) => void;
 }) {
   const { isTamil, tr } = useLanguage();
   const [selected, setSelected] = useState<LogRecord | null>(null);
@@ -355,7 +352,7 @@ export function AuditTable({
               return (
                 <tr
                   key={`${row.logId || row.name}-${row.dateTime}-${index}`}
-                  onClick={() => (onSelectRow ? onSelectRow(row) : setSelected(row))}
+                  onClick={() => setSelected(row)}
                   className="clickable-row"
                 >
                   <td>{index + 1}</td>
@@ -402,7 +399,7 @@ export function AuditTable({
               return (
                 <tr
                   key={`${row.logId || row.name}-${row.dateTime || row.time}-${index}`}
-                  onClick={() => (onSelectRow ? onSelectRow(row) : setSelected(row))}
+                  onClick={() => setSelected(row)}
                   className="clickable-row"
                 >
                   <td>{index + 1}</td>
@@ -880,7 +877,6 @@ export function UnauthorizedEntryDetailModal({
   const { isTamil, tr } = useLanguage();
   const showCsoActionLabel = isCsoPortal || isCsoEntries;
   const rev = reviewFor(reviews, row);
-  const isUnauth = isRowUnauthorized(row, rev);
   const dec = getDecisionDetails(reviews, row);
   const purposeVal = getUnauthorizedPurpose(row, reviews);
   const addrVal = getUnauthorizedAddress(row, reviews);
@@ -890,60 +886,6 @@ export function UnauthorizedEntryDetailModal({
     actionNote !== "Not Available"
       ? actionNote
       : row.guardNotes?.trim() || "";
-
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [studentRecord, setStudentRecord] = useState<any>(null);
-  const [studentLoading, setStudentLoading] = useState(false);
-
-  const cleanCollectedValue = (val?: unknown): string | null => {
-    if (val === null || val === undefined) return null;
-    const trimmed = String(val).trim();
-    if (!trimmed) return null;
-    const lower = trimmed.toLowerCase();
-    if (
-      missingValues.includes(lower) ||
-      lower === "not recorded" ||
-      lower === "no action recorded" ||
-      lower === "no action recorded yet" ||
-      lower === "none"
-    ) {
-      return null;
-    }
-    return trimmed;
-  };
-
-  useEffect(() => {
-    setDetailsOpen(false);
-    setStudentRecord(null);
-    const regNo = cleanCollectedValue(row.id);
-    if (isUnauth || !regNo) {
-      setStudentLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setStudentLoading(true);
-    (async () => {
-      try {
-        const session = await getStoredSession();
-        const tok = session?.token;
-        const r = await fetch(`${API_BASE_URL}/api/v1/students/by-register/${encodeURIComponent(regNo)}`, {
-          headers: tok ? { Authorization: `Bearer ${tok}` } : undefined,
-        });
-        const data = r.ok ? await r.json() : null;
-        if (!cancelled && data && data.register_number) {
-          setStudentRecord(data);
-        }
-      } catch {
-        // ignore fetch errors for optional extra student details
-      } finally {
-        if (!cancelled) setStudentLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [row.id, row.dateTime, isUnauth]);
-
   const resolveMediaSrc = (raw?: string | null) => resolveReportMediaSrc(raw);
   const actionMedia = Array.isArray(row.reviewActions)
     ? [...row.reviewActions].reverse().find((a: any) => a?.proof_photo || a?.voice_note)
@@ -953,7 +895,7 @@ export function UnauthorizedEntryDetailModal({
   const resolvedVoiceNote = resolveMediaSrc(row.voiceNote || (actionMedia as any)?.voice_note);
   const attachedImages = [
     resolvedPhoto ? { src: resolvedPhoto, label: tr("Captured Scan Image", "ஸ்கேன் புகைப்படம்") } : null,
-    isUnauth && resolvedProof && resolvedProof !== resolvedPhoto
+    resolvedProof && resolvedProof !== resolvedPhoto
       ? { src: resolvedProof, label: tr("Proof Photograph", "ஆதாரப் புகைப்படம்") }
       : null,
   ].filter(Boolean) as Array<{ src: string; label: string }>;
@@ -964,111 +906,6 @@ export function UnauthorizedEntryDetailModal({
     attachedImages.length > 0 ||
     dec
   );
-
-  const authPhotoRingClass = !isUnauth
-    ? getPhotoDeviationClass({
-        accommodationType: studentRecord?.residence_type || row.residence,
-        transportationType: studentRecord?.transportation_type || row.transport,
-        routeNumber: studentRecord?.bus_route || row.routeNumber,
-      })
-    : "photo-ring-unauthorised";
-
-  const scanDisplayDateTime = !isUnauth
-    ? cleanCollectedValue(row.dateTime?.replace("T", " ")) || getUnauthorizedDateTime(row, reviews)
-    : getUnauthorizedDateTime(row, reviews);
-  const scanDisplayLocation = !isUnauth
-    ? cleanCollectedValue(row.block) || cleanCollectedValue(row.location) || tr("Main Campus", "முதன்மை வளாகம்")
-    : getUnauthorizedLocation(row, reviews);
-  const authStatusText = !isUnauth
-    ? cleanCollectedValue(row.reviewStatus) || (rev.status === "Pending Verification" ? "Verified" : rev.status)
-    : rev.status;
-
-  const collectedStudentRows: Array<{ label: string; value: string; bold?: boolean }> = [];
-  if (!isUnauth) {
-    const addedLabels = new Set<string>();
-    const addedValuesByKey = new Map<string, string>();
-    const pushCollected = (label: string, rawVal?: unknown, opts?: { bold?: boolean; dedupeGroup?: string }) => {
-      const clean = cleanCollectedValue(rawVal);
-      if (!clean || addedLabels.has(label)) return;
-      if (opts?.dedupeGroup) {
-        const norm = clean.toLowerCase();
-        const prev = addedValuesByKey.get(opts.dedupeGroup);
-        if (prev && prev === norm) return;
-        addedValuesByKey.set(opts.dedupeGroup, norm);
-      }
-      addedLabels.add(label);
-      collectedStudentRows.push({ label, value: clean, bold: opts?.bold });
-    };
-
-    const stName = studentRecord?.name || row.name;
-    const stReg = studentRecord?.register_number || row.id;
-    const stInstRaw =
-      studentRecord?.institution_name ||
-      (studentRecord?.institution_id ? institutionNameFromId(studentRecord.institution_id) : "") ||
-      row.institution;
-    const stInst = cleanCollectedValue(stInstRaw) ? normalizeInstitutionName(String(stInstRaw)) : null;
-    const stDept = studentRecord?.department || row.department;
-    const stYearRaw = cleanCollectedValue(studentRecord?.year_roman) || cleanCollectedValue(row.year?.replace(/^Year\s+/i, ""));
-    const stBatch = studentRecord?.batch || row.batch;
-    const stClassCode = cleanCollectedValue(studentRecord?.class_code);
-    const stSection = cleanCollectedValue(studentRecord?.section);
-    const stAccomm = studentRecord?.residence_type || row.residence;
-    const isHosteller = typeof stAccomm === "string" && stAccomm.toLowerCase().includes("hostel");
-    const isPg = typeof stAccomm === "string" && stAccomm.toUpperCase() === "PG";
-    const isDayScholar = typeof stAccomm === "string" && stAccomm.toLowerCase().includes("day");
-
-    pushCollected(tr("Name", "பெயர்"), stName, { bold: true });
-    pushCollected(
-      row.personType === "Staff" ? tr("Staff ID", "பணியாளர் எண்") : tr("Register Number", "பதிவு எண்"),
-      stReg,
-    );
-    pushCollected(tr("Roll Number", "வரிசை எண்"), row.rollNumber);
-    pushCollected(tr("Institution", "நிறுவனம்"), stInst);
-    pushCollected(tr("Department", "துறை"), stDept);
-    pushCollected(tr("Year", "ஆண்டு"), stYearRaw);
-    pushCollected(tr("Batch", "தொகுதி"), stBatch);
-    if (stClassCode) pushCollected(tr("Class", "வகுப்பு"), stClassCode);
-    if (stSection && (!stClassCode || !stClassCode.toLowerCase().endsWith(`-${stSection.toLowerCase()}`))) {
-      pushCollected(tr("Section", "பிரிவு"), stSection);
-    }
-    pushCollected(tr("Accommodation Type", "தங்குமிட வகை"), stAccomm);
-
-    if (isHosteller || (!isDayScholar && !isPg)) {
-      pushCollected(tr("Hostel Name", "விடுதி பெயர்"), studentRecord?.hostel_name || row.hostel);
-      pushCollected(tr("Hostel Block", "விடுதி பிரிவு"), studentRecord?.hostel_block);
-      pushCollected(tr("Room Number", "அறை எண்"), studentRecord?.room_number || row.room);
-      pushCollected(tr("Hostel Address", "விடுதி முகவரி"), studentRecord?.hostel_address, { dedupeGroup: "address" });
-    }
-    if (isPg) {
-      pushCollected(tr("PG Name", "PG பெயர்"), studentRecord?.pg_name);
-      pushCollected(tr("PG Contact", "PG தொடர்பு"), studentRecord?.pg_contact);
-      pushCollected(tr("PG Address", "PG முகவரி"), studentRecord?.pg_address, { dedupeGroup: "address" });
-    }
-    if (isDayScholar || (!isHosteller && !isPg)) {
-      pushCollected(tr("Mode of Transport", "போக்குவரத்து முறை"), studentRecord?.transportation_type || row.transport);
-      pushCollected(tr("Boarding Point", "ஏறும் இடம்"), studentRecord?.bus_boarding_point || row.pickup);
-      pushCollected(tr("Route Number", "வழி எண்"), studentRecord?.bus_route || row.routeNumber);
-      pushCollected(tr("Vehicle Type", "வாகன வகை"), studentRecord?.vehicle_type);
-      pushCollected(tr("Transport Details", "போக்குவரத்து விவரம்"), studentRecord?.transport_description);
-      pushCollected(
-        tr("Location", "இடம்"),
-        studentRecord?.residential_address || row.address || (isDayScholar ? row.location : undefined),
-        { dedupeGroup: "address" },
-      );
-    }
-
-    pushCollected(
-      tr("Mobile Number", "கைபேசி எண்"),
-      studentRecord?.phone_number || studentRecord?.contact_number || row.phoneNumber,
-      { dedupeGroup: "phone" },
-    );
-    if (studentRecord?.contact_number) {
-      pushCollected(tr("Alternate Contact", "மாற்று எண்"), studentRecord.contact_number, { dedupeGroup: "phone" });
-    }
-    pushCollected(tr("Local Address", "உள்ளூர் முகவரி"), studentRecord?.local_address, { dedupeGroup: "address" });
-    pushCollected(tr("Permanent Address", "நிரந்தர முகவரி"), studentRecord?.permanent_address, { dedupeGroup: "address" });
-    pushCollected(tr("Date of Birth", "பிறந்த தேதி"), studentRecord?.date_of_birth);
-  }
 
   const personDetailRows: Array<{ label: string; value: string; bold?: boolean }> = [
     { label: tr("Person's Name", "நபரின் பெயர்"), value: getUnauthorizedName(row, reviews), bold: true },
@@ -1105,14 +942,12 @@ export function UnauthorizedEntryDetailModal({
       >
         <div className="report-modal-header">
           <div className="report-modal-title-group">
-            <span className={`report-modal-icon${!isUnauth ? " authorised" : ""}`}>
-              {!isUnauth ? <ShieldCheck size={18} /> : <ShieldAlert size={18} />}
+            <span className="report-modal-icon">
+              <ShieldAlert size={18} />
             </span>
             <div>
-              <h3 id="unauth-entry-detail-title">
-                {!isUnauth ? tr("Authorised", "அனுமதிக்கப்பட்டது") : tr("Unauthorised", "அனுமதியற்றது")}
-              </h3>
-              <p>{scanDisplayDateTime}</p>
+              <h3 id="unauth-entry-detail-title">{tr("Unauthorised", "அனுமதியற்றது")}</h3>
+              <p>{getUnauthorizedDateTime(row, reviews)}</p>
             </div>
           </div>
           <button type="button" className="report-modal-close" onClick={onClose} aria-label={tr("Close", "மூடு")}>
@@ -1121,76 +956,39 @@ export function UnauthorizedEntryDetailModal({
         </div>
         <div className="report-detail-scroll">
           <div className="report-status-bar">
-            {!isUnauth ? (
-              <>
-                <Status tone={rev.status === "Revoked" ? "red" : "green"}>
-                  {translateStatusText(isTamil, authStatusText)}
-                </Status>
-                <span className="report-class-tag authorised">{tr("AUTHORISED", "அனுமதிக்கப்பட்டது")}</span>
-              </>
-            ) : (
-              <>
-                <Status tone={rev.status === "Pending Verification" ? "red" : reviewTone(rev.status)}>
-                  {translateStatusText(isTamil, rev.status)}
-                </Status>
-                <span className="report-class-tag unauth">{tr("UNAUTHORISED", "அனுமதியற்றது")}</span>
-              </>
-            )}
+            <Status tone={rev.status === "Pending Verification" ? "red" : reviewTone(rev.status)}>
+              {translateStatusText(isTamil, rev.status)}
+            </Status>
+            <span className="report-class-tag unauth">{tr("UNAUTHORISED", "அனுமதியற்றது")}</span>
           </div>
 
           <div className="report-section-box report-primary-box">
-            <h4>
-              {!isUnauth
-                ? tr("Scan Details & Evidence", "ஸ்கேன் விவரங்கள் & ஆதாரங்கள்")
-                : tr("Reported Details & Evidence", "புகார் விவரங்கள் & ஆதாரங்கள்")}
-            </h4>
+            <h4>{tr("Reported Details & Evidence", "புகார் விவரங்கள் & ஆதாரங்கள்")}</h4>
             <dl className="report-kv-grid">
               <div>
                 <dt>{tr("Location", "இடம்")}</dt>
-                <dd>{scanDisplayLocation}</dd>
+                <dd>{getUnauthorizedLocation(row, reviews)}</dd>
               </div>
               <div>
                 <dt>{tr("Date & Time", "தேதி & நேரம்")}</dt>
-                <dd>{scanDisplayDateTime}</dd>
+                <dd>{getUnauthorizedDateTime(row, reviews)}</dd>
               </div>
               <div className="full-span">
-                <dt>{!isUnauth ? tr("Scanned By", "ஸ்கேன் செய்தவர்") : tr("Reported By", "அறிக்கை அளித்தவர்")}</dt>
+                <dt>{tr("Reported By", "அறிக்கை அளித்தவர்")}</dt>
                 <dd>{row.guard} ({getDecisionLevel("security", row.guardNumber, row.guard)})</dd>
               </div>
             </dl>
 
-            {notesText && (() => {
-              if (!isUnauth) {
-                const photoMatch = notesText.match(/(\d+(?:\.\d+)?)\s*%/)?.[1];
-                if (photoMatch) {
-                  return (
-                    <div className="report-sub-block">
-                      <span className="report-sub-label">{tr("Photo Match", "புகைப்படப் பொருத்தம்")}</span>
-                      <p className="report-comment-text">{`${photoMatch}%`}</p>
-                    </div>
-                  );
-                }
-                if (/register/i.test(notesText)) {
-                  return (
-                    <div className="report-sub-block">
-                      <span className="report-sub-label">{tr("Verification", "சரிபார்ப்பு")}</span>
-                      <p className="report-comment-text">{tr("Verified via Register No", "பதிவு எண் மூலம் சரிபார்க்கப்பட்டது")}</p>
-                    </div>
-                  );
-                }
-                return null;
-              }
-              return (
-                <div className="report-sub-block">
-                  <span className="report-sub-label">
-                    {showCsoActionLabel
-                      ? tr("Notes / Action Taken", "குறிப்புகள் / எடுக்கப்பட்ட நடவடிக்கை")
-                      : tr("Notes / Report", "குறிப்புகள் / அறிக்கை")}
-                  </span>
-                  <p className="report-comment-text">{notesText}</p>
-                </div>
-              );
-            })()}
+            {notesText && (
+              <div className="report-sub-block">
+                <span className="report-sub-label">
+                  {showCsoActionLabel
+                    ? tr("Notes / Action Taken", "குறிப்புகள் / எடுக்கப்பட்ட நடவடிக்கை")
+                    : tr("Notes / Report", "குறிப்புகள் / அறிக்கை")}
+                </span>
+                <p className="report-comment-text">{notesText}</p>
+              </div>
+            )}
 
             {isCsoEntries ? (
               <div className="report-sub-block report-voice-note-box">
@@ -1218,11 +1016,7 @@ export function UnauthorizedEntryDetailModal({
 
             {isCsoEntries ? (
               <div className="report-sub-block">
-                <span className="report-sub-label">
-                  {!isUnauth
-                    ? tr("Captured Image", "கைப்பற்றப்பட்ட படம்")
-                    : tr("Captured / Proof Images", "புகைப்படங்கள்")}
-                </span>
+                <span className="report-sub-label">{tr("Captured / Proof Images", "புகைப்படங்கள்")}</span>
                 {attachedImages.length > 0 ? (
                   <div className="report-media-grid">
                     {attachedImages.map((imgItem, idx) => (
@@ -1230,43 +1024,37 @@ export function UnauthorizedEntryDetailModal({
                         <img
                           src={imgItem.src}
                           alt={imgItem.label}
-                          className={`report-media-img ${authPhotoRingClass}`}
+                          className="report-media-img photo-ring-unauthorised"
                           onError={e => {
                             const tile = e.currentTarget.closest(".report-media-item") as HTMLElement | null;
                             if (tile) tile.style.display = "none";
                           }}
                         />
-                        {isUnauth && <span className="report-media-caption">{imgItem.label}</span>}
+                        <span className="report-media-caption">{imgItem.label}</span>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p className="report-empty-note" style={{ margin: "4px 0 0" }}>
-                    {!isUnauth ? tr("No captured image", "படம் இல்லை") : tr("No proof image", "ஆதாரப் படம் இல்லை")}
-                  </p>
+                  <p className="report-empty-note" style={{ margin: "4px 0 0" }}>{tr("No proof image", "ஆதாரப் படம் இல்லை")}</p>
                 )}
               </div>
             ) : (
               attachedImages.length > 0 && (
                 <div className="report-sub-block">
-                  <span className="report-sub-label">
-                    {!isUnauth
-                      ? tr("Captured Image", "கைப்பற்றப்பட்ட படம்")
-                      : tr("Captured / Proof Images", "புகைப்படங்கள்")}
-                  </span>
+                  <span className="report-sub-label">{tr("Captured / Proof Images", "புகைப்படங்கள்")}</span>
                   <div className="report-media-grid">
                     {attachedImages.map((imgItem, idx) => (
                       <div key={`${imgItem.label}-${idx}`} className="report-media-item">
                         <img
                           src={imgItem.src}
                           alt={imgItem.label}
-                          className={`report-media-img ${authPhotoRingClass}`}
+                          className="report-media-img photo-ring-unauthorised"
                           onError={e => {
                             const tile = e.currentTarget.closest(".report-media-item") as HTMLElement | null;
                             if (tile) tile.style.display = "none";
                           }}
                         />
-                        {isUnauth && <span className="report-media-caption">{imgItem.label}</span>}
+                        <span className="report-media-caption">{imgItem.label}</span>
                       </div>
                     ))}
                   </div>
@@ -1287,49 +1075,17 @@ export function UnauthorizedEntryDetailModal({
             </div>
           )}
 
-          {!isUnauth ? (
-            <div className="student-details-dropdown">
-              <button
-                type="button"
-                className="student-details-dropdown-btn"
-                aria-expanded={detailsOpen}
-                onClick={() => setDetailsOpen(prev => !prev)}
-              >
-                <span>{tr("Student Details", "மாணவர் விவரங்கள்")}</span>
-                {detailsOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-              </button>
-              {detailsOpen && (
-                <div className="report-section-box student-details-dropdown-panel">
-                  {studentLoading && collectedStudentRows.length === 0 ? (
-                    <p className="report-empty-note">{tr("Loading student details...", "மாணவர் விவரங்கள் ஏற்றப்படுகிறது...")}</p>
-                  ) : collectedStudentRows.length > 0 ? (
-                    <dl className="report-kv-grid">
-                      {collectedStudentRows.map(item => (
-                        <div key={item.label}>
-                          <dt>{item.label}</dt>
-                          <dd>{item.bold ? <strong>{item.value}</strong> : item.value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  ) : (
-                    <p className="report-empty-note">{tr("No student details recorded.", "மாணவர் விவரங்கள் எதுவும் பதிவு செய்யப்படவில்லை.")}</p>
-                  )}
+          <div className="report-section-box">
+            <h4>{tr("Person Details", "நபர் விவரங்கள்")}</h4>
+            <dl className="report-kv-grid">
+              {personDetailRows.map(item => (
+                <div key={item.label}>
+                  <dt>{item.label}</dt>
+                  <dd>{item.bold ? <strong>{item.value}</strong> : item.value}</dd>
                 </div>
-              )}
-            </div>
-          ) : (
-            <div className="report-section-box">
-              <h4>{tr("Person Details", "நபர் விவரங்கள்")}</h4>
-              <dl className="report-kv-grid">
-                {personDetailRows.map(item => (
-                  <div key={item.label}>
-                    <dt>{item.label}</dt>
-                    <dd>{item.bold ? <strong>{item.value}</strong> : item.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
+              ))}
+            </dl>
+          </div>
         </div>
         <div className="dialog-actions">
           <button type="button" className="btn btn-secondary" onClick={onClose}>
@@ -3321,58 +3077,7 @@ export function CampusEntries({
   const [fromDate, setFromDate] = useState(() => `${getLocalIsoDate()}T00:00`);
   const [toDate, setToDate] = useState(() => `${getLocalIsoDate()}T23:59`);
   const [dbLogs, setDbLogs] = useState<LogRecord[] | null>(null);
-  const [campusReports, setCampusReports] = useState<SecurityReport[]>([]);
-  const [selectedReport, setSelectedReport] = useState<SecurityReport | null>(null);
-  const [selectedAccessRow, setSelectedAccessRow] = useState<LogRecord | null>(null);
-
-  const misbehaviourRows = useMemo<LogRecord[]>(
-    () =>
-      campusReports
-        .filter(r => r.classification === "AUTHORISED")
-        .map(r => {
-          const { dateTime: dt, time: timePart } = backendTimestampToLocal(r.created_at);
-          const details = r.authorisation_details || {};
-          const isRevoked = r.status === "REVOKED";
-          const matchedStudent = r.register_number
-            ? studentMatches.find(s => s.registerNumber.toUpperCase() === r.register_number!.trim().toUpperCase())
-            : undefined;
-          return {
-            initials: r.person_name ? r.person_name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "MB" : "MB",
-            name: r.person_name,
-            id: r.register_number || "Not available",
-            institution: normalizeInstitutionName(matchedStudent?.institute || DEFAULT_INSTITUTION),
-            department: details.department || matchedStudent?.department || "Not available",
-            year: details.year || (matchedStudent?.year ? `Year ${matchedStudent.year}` : undefined),
-            residence: details.residence_type === "Hosteller" || details.residence_type === "Hostel" ? "Hosteller" : "Day scholar",
-            block: r.location_block || "Main Gate",
-            time: timePart,
-            dateTime: dt,
-            event: "Denied",
-            tone: isRevoked ? "green" : "amber",
-            personType: details.person_type === "Staff" ? "Staff" : "Student",
-            category: "Misbehaviour",
-            accessCategory: "Misbehaviour",
-            logId: r.report_id,
-            phoneNumber: r.mobile_number,
-            guard: r.reported_by_name,
-            guardNumber: r.reported_by_identifier || r.reported_by_username,
-            guardNotes: r.security_comments || "Misbehaviour reported",
-            entries: 1,
-            decision: "Denied",
-            photo: r.proof_photo || matchedStudent?.photo || undefined,
-            proofPhoto: r.proof_photo || undefined,
-            voiceNote: r.voice_note || undefined,
-            actionTaken: r.cso_comments || r.supervisor_comments || r.security_comments || r.status,
-            reviewStatus:
-              r.status === "REVOKED"
-                ? "Revoked"
-                : r.status === "ACTION TAKEN"
-                ? "Verified"
-                : "Pending Verification",
-          };
-        }),
-    [campusReports],
-  );
+  const [misbehaviourRows, setMisbehaviourRows] = useState<LogRecord[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -3391,7 +3096,51 @@ export function CampusEntries({
     fetchReports()
       .then(reports => {
         if (!active || !Array.isArray(reports)) return;
-        setCampusReports(reports);
+        const mappedMis: LogRecord[] = reports
+          .filter(r => r.classification === "AUTHORISED")
+          .map(r => {
+            const { dateTime: dt, time: timePart } = backendTimestampToLocal(r.created_at);
+            const details = r.authorisation_details || {};
+            const isRevoked = r.status === "REVOKED";
+            const matchedStudent = r.register_number
+              ? studentMatches.find(s => s.registerNumber.toUpperCase() === r.register_number!.trim().toUpperCase())
+              : undefined;
+            return {
+              initials: r.person_name ? r.person_name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "MB" : "MB",
+              name: r.person_name,
+              id: r.register_number || "Not available",
+              institution: normalizeInstitutionName(matchedStudent?.institute || DEFAULT_INSTITUTION),
+              department: details.department || matchedStudent?.department || "Not available",
+              year: details.year || (matchedStudent?.year ? `Year ${matchedStudent.year}` : undefined),
+              residence: details.residence_type === "Hosteller" || details.residence_type === "Hostel" ? "Hosteller" : "Day scholar",
+              block: r.location_block || "Main Gate",
+              time: timePart,
+              dateTime: dt,
+              event: "Denied",
+              tone: isRevoked ? "green" : "amber",
+              personType: details.person_type === "Staff" ? "Staff" : "Student",
+              category: "Misbehaviour",
+              accessCategory: "Misbehaviour",
+              logId: r.report_id,
+              phoneNumber: r.mobile_number,
+              guard: r.reported_by_name,
+              guardNumber: r.reported_by_identifier || r.reported_by_username,
+              guardNotes: r.security_comments || "Misbehaviour reported",
+              entries: 1,
+              decision: "Denied",
+              photo: r.proof_photo || matchedStudent?.photo || undefined,
+              proofPhoto: r.proof_photo || undefined,
+              voiceNote: r.voice_note || undefined,
+              actionTaken: r.cso_comments || r.supervisor_comments || r.security_comments || r.status,
+              reviewStatus:
+                r.status === "REVOKED"
+                  ? "Revoked"
+                  : r.status === "ACTION TAKEN"
+                  ? "Verified"
+                  : "Pending Verification",
+            };
+          });
+        setMisbehaviourRows(mappedMis);
       })
       .catch(() => {});
 
@@ -3621,26 +3370,6 @@ export function CampusEntries({
               fieldVisibility={fieldVisibility}
               isUnauthorizedOnly={!isManagerScope && category === "Unauthorized"}
               hideInstituteColumn={isManagerScope}
-              onSelectRow={
-                !isManagerScope && !isCsoScope
-                  ? row => {
-                      const rowId = String(row.logId || "").trim();
-                      const isUnauthRow = isRowUnauthorized(row, reviewFor(reviews, row));
-                      const matchedReport = rowId
-                        ? campusReports.find(
-                            r =>
-                              r.report_id === rowId ||
-                              (isUnauthRow && String(r.authorisation_details?.access_log_id || "").trim() === rowId),
-                          )
-                        : undefined;
-                      if (matchedReport) {
-                        setSelectedReport(matchedReport);
-                      } else {
-                        setSelectedAccessRow(row);
-                      }
-                    }
-                  : undefined
-              }
             />
           ) : (
             <div className="empty-state">
@@ -3650,28 +3379,6 @@ export function CampusEntries({
             </div>
           )}
         </div>
-
-        {selectedReport && (
-          <ReportDetailModal
-            report={selectedReport}
-            role="admin"
-            onClose={() => setSelectedReport(null)}
-            onReportUpdated={updated => {
-              setCampusReports(prev =>
-                prev.map(item => (item.report_id === updated.report_id ? updated : item)),
-              );
-              setSelectedReport(updated);
-            }}
-          />
-        )}
-        {selectedAccessRow && (
-          <UnauthorizedEntryDetailModal
-            row={selectedAccessRow}
-            reviews={reviews}
-            isCsoPortal
-            onClose={() => setSelectedAccessRow(null)}
-          />
-        )}
       </div>
     );
   }
