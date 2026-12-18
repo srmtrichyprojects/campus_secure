@@ -151,11 +151,7 @@ def verify_face_endpoint(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
-    guard_display_name = (
-        (current_user.full_name if current_user and current_user.role == "security" else None)
-        or req.guard_name
-        or (current_user.full_name if current_user else "G. Selvam")
-    )
+    guard_display_name = req.guard_name or (current_user.full_name if current_user else "G. Selvam")
 
     # =========================================================================
     # WORKFLOW A: Manual Register Number Verification & Verified Face Enrollment

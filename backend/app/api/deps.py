@@ -5,7 +5,7 @@ from jose import JWTError
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import decode_token
-from app.models.user import User, REMOVED_PORTAL_ROLES
+from app.models.user import User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
@@ -37,7 +37,7 @@ def get_current_user(
         )
 
     user = db.query(User).filter(User.id == int(user_id)).first()
-    if not user or not user.is_active or (user.role or "").strip().lower() in REMOVED_PORTAL_ROLES:
+    if not user or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or account is deactivated.",
@@ -79,7 +79,7 @@ def get_current_user_optional(
         if not user_id:
             return None
         user = db.query(User).filter(User.id == int(user_id)).first()
-        return user if (user and user.is_active and (user.role or "").strip().lower() not in REMOVED_PORTAL_ROLES) else None
+        return user if (user and user.is_active) else None
     except Exception:
         return None
 

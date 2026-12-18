@@ -17,11 +17,6 @@ def get_user_notifications(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if current_user.role == "security":
-        raise HTTPException(
-            status_code=403,
-            detail="Security role does not have permission to receive or view notifications.",
-        )
     notifs = list_notifications(
         db,
         role=current_user.role,
@@ -58,11 +53,6 @@ def mark_read_endpoint(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if current_user.role == "security":
-        raise HTTPException(
-            status_code=403,
-            detail="Security role does not have permission to access notifications.",
-        )
     notif = mark_notification_read(db, notification_id)
     if not notif:
         raise HTTPException(status_code=404, detail="Notification not found.")

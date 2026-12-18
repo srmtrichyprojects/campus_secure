@@ -29,28 +29,7 @@ import {
 } from "./voiceToText";
 
 export type ReportClassification = "AUTHORISED" | "UNAUTHORISED";
-export type ReportCaseType = "UNAUTHORISED" | "MISBEHAVE";
-export type ReportStatus =
-  | "REPORTED"
-  | "PENDING REVIEW"
-  | "UNDER INVESTIGATION"
-  | "INVESTIGATION COMPLETED"
-  | "ESCALATED TO CSO"
-  | "ACTION TAKEN"
-  | "CLOSED"
-  | "REVOKED";
-
-export interface InvestigationQuestionnaire {
-  person_name?: string;
-  contact_number?: string;
-  address?: string;
-  purpose?: string;
-  incident_location?: string;
-  visited_location?: boolean;
-  findings: string;
-  submitted_by?: string;
-  submitted_at?: string;
-}
+export type ReportStatus = "PENDING REVIEW" | "ESCALATED TO CSO" | "ACTION TAKEN" | "REVOKED";
 
 export interface ReportHistoryEntry {
   id: number;
@@ -71,7 +50,6 @@ export interface SecurityReport {
   report_id: string;
   client_submission_id?: string | null;
   classification: ReportClassification;
-  case_type?: string | null;
   person_name: string;
   mobile_number: string;
   register_number?: string | null;
@@ -98,10 +76,6 @@ export interface SecurityReport {
   cso_name?: string | null;
   cso_id?: string | null;
   action_taken_at?: string | null;
-  investigation_questionnaire?: InvestigationQuestionnaire | null;
-  cso_notes?: string | null;
-  cso_notes_by_name?: string | null;
-  cso_notes_at?: string | null;
   revocation_reason?: string | null;
   revoked_by_name?: string | null;
   revoked_by_role?: string | null;
@@ -115,23 +89,6 @@ export interface SecurityReport {
   created_at: string;
   updated_at?: string | null;
   history: ReportHistoryEntry[];
-}
-
-export function isMisbehaveReport(report: SecurityReport): boolean {
-  const raw = String(report.case_type || report.authorisation_details?.case_type || "").toUpperCase();
-  if (raw === "MISBEHAVE" || raw === "MISBEHAVIOUR") return true;
-  if (raw === "UNAUTHORISED" || raw === "UNAUTHORIZED") return false;
-  return report.classification === "AUTHORISED";
-}
-
-export function isClosedReportStatus(status?: string | null): boolean {
-  const upper = String(status || "").trim().toUpperCase();
-  return upper === "ACTION TAKEN" || upper === "CLOSED" || upper === "REVOKED";
-}
-
-export function isInvestigationCompletedStatus(status?: string | null): boolean {
-  const upper = String(status || "").trim().toUpperCase();
-  return upper === "INVESTIGATION COMPLETED" || upper === "ESCALATED TO CSO";
 }
 
 export interface AuthorisedLookupResult {
@@ -229,7 +186,6 @@ export function resolveReportScanPhoto(report: SecurityReport): string {
 
 export function submitSecurityReport(payload: {
   classification: ReportClassification;
-  case_type?: ReportCaseType;
   person_name?: string;
   mobile_number?: string;
   register_number?: string;
@@ -240,7 +196,6 @@ export function submitSecurityReport(payload: {
   voice_note?: string;
   notify_cso?: boolean;
   client_submission_id?: string;
-  access_log_id?: string;
 }): Promise<SecurityReport> {
   return apiRequest<SecurityReport>("/api/v1/reports/", {
     method: "POST",
@@ -250,16 +205,12 @@ export function submitSecurityReport(payload: {
 
 export function submitDirectActionReport(payload: {
   classification?: ReportClassification;
-  case_type?: ReportCaseType;
   person_name?: string;
   mobile_number?: string;
   register_number?: string;
   location_block?: string;
   action_taken: string;
   notes?: string;
-  cso_notes?: string;
-  close_case?: boolean;
-  questionnaire?: InvestigationQuestionnaire;
   proof_photo?: string;
   scan_photo?: string;
   voice_note?: string;
@@ -298,7 +249,6 @@ export function escalateSecurityReport(
   comments: string,
   proofPhoto?: string,
   voiceNote?: string,
-  questionnaire?: InvestigationQuestionnaire,
 ): Promise<SecurityReport> {
   return apiRequest<SecurityReport>(`/api/v1/reports/${encodeURIComponent(reportId)}/escalate`, {
     method: "POST",
@@ -306,37 +256,14 @@ export function escalateSecurityReport(
       comments,
       proof_photo: proofPhoto || undefined,
       voice_note: voiceNote || undefined,
-      questionnaire: questionnaire || undefined,
     }),
   });
 }
 
-export function saveCsoReportNotes(reportId: string, comments: string): Promise<SecurityReport> {
-  return apiRequest<SecurityReport>(`/api/v1/reports/${encodeURIComponent(reportId)}/cso-notes`, {
-    method: "POST",
-    body: JSON.stringify({ comments }),
-  });
-}
-
-export function takeCsoReportAction(
-  reportId: string,
-  comments: string,
-  csoNotes?: string,
-  closeCase = false,
-): Promise<SecurityReport> {
+export function takeCsoReportAction(reportId: string, comments: string): Promise<SecurityReport> {
   return apiRequest<SecurityReport>(`/api/v1/reports/${encodeURIComponent(reportId)}/action`, {
     method: "POST",
-    body: JSON.stringify({
-      comments,
-      cso_notes: csoNotes?.trim() || undefined,
-      close_case: closeCase,
-    }),
-  });
-}
-
-export function closeSecurityReport(reportId: string): Promise<SecurityReport> {
-  return apiRequest<SecurityReport>(`/api/v1/reports/${encodeURIComponent(reportId)}/close`, {
-    method: "POST",
+    body: JSON.stringify({ comments }),
   });
 }
 
@@ -361,13 +288,10 @@ export function formatReportTimestamp(iso?: string | null): string {
 }
 
 export function reportStatusTone(status: string): "amber" | "blue" | "green" | "red" {
-  switch (String(status || "").toUpperCase()) {
-    case "UNDER INVESTIGATION":
-    case "INVESTIGATION COMPLETED":
+  switch (status) {
     case "ESCALATED TO CSO":
       return "blue";
     case "ACTION TAKEN":
-    case "CLOSED":
       return "green";
     case "REVOKED":
       return "red";
@@ -817,56 +741,31 @@ export function ReportDetailModal({
   onReportUpdated: (updated: SecurityReport) => void;
 }) {
   const { isTamil, tr } = useLanguage();
-  const [actionMode, setActionMode] = useState<"escalate" | "action" | "revoke" | "notes" | "cso_notes" | null>(null);
+  const [actionMode, setActionMode] = useState<"escalate" | "action" | "revoke" | "notes" | null>(null);
   const [actionText, setActionText] = useState("");
-  const [csoNotesDraft, setCsoNotesDraft] = useState("");
-  const [closeOnAction, setCloseOnAction] = useState(true);
-  const [qPersonName, setQPersonName] = useState(report.person_name || "");
-  const [qContactNumber, setQContactNumber] = useState(report.mobile_number || "");
-  const [qAddress, setQAddress] = useState("");
-  const [qPurpose, setQPurpose] = useState("");
-  const [qLocation, setQLocation] = useState(report.location_block || "Main Gate");
-  const [qVisitedLocation, setQVisitedLocation] = useState(true);
   const [escalateProofPhoto, setEscalateProofPhoto] = useState<string | null>(null);
   const [escalateVoiceNote, setEscalateVoiceNote] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isFlagging, setIsFlagging] = useState(false);
 
-  const isRevoked = report.status === "REVOKED";
-  const isClosedFinal = report.status === "CLOSED";
-  const isActionTaken = report.status === "ACTION TAKEN";
-  const isClosed = isRevoked || isActionTaken || isClosedFinal;
-  const isInvestigationDone = isInvestigationCompletedStatus(report.status);
-  const existingQ = (report.investigation_questionnaire ||
-    report.authorisation_details?.investigation_questionnaire ||
-    null) as InvestigationQuestionnaire | null;
-
   useEffect(() => {
-    const canSupervisorInvestigateNow =
-      role === "supervisor" && !isClosed && !isInvestigationDone;
-    setActionMode(canSupervisorInvestigateNow ? "escalate" : null);
-    setActionText(canSupervisorInvestigateNow ? (report.maintenance_comments || "") : "");
-    setCsoNotesDraft(report.cso_notes || report.authorisation_details?.cso_notes || "");
-    setCloseOnAction(true);
-    setQPersonName(existingQ?.person_name || report.person_name || "");
-    setQContactNumber(existingQ?.contact_number || (report.mobile_number === "Not provided" ? "" : report.mobile_number || ""));
-    setQAddress(existingQ?.address || "");
-    setQPurpose(existingQ?.purpose || "");
-    setQLocation(existingQ?.incident_location || report.location_block || "Main Gate");
-    setQVisitedLocation(existingQ?.visited_location !== false);
+    setActionMode(null);
+    setActionText("");
     setEscalateProofPhoto(null);
     setEscalateVoiceNote(null);
     setActionError("");
     setIsSubmitting(false);
-  }, [report.report_id, report.status, role]);
+  }, [report.report_id, report.status]);
 
-  const canSupervisorEscalate = role === "supervisor" && !isClosed && !isInvestigationDone;
-  const canSupervisorAddNotes = role === "supervisor" && !isClosed && !isInvestigationDone;
-  const canCsoAddNotes = role === "cso" && !isClosed;
-  const canCsoAct = role === "cso" && !isClosed;
-  const canCsoRevoke = role === "cso" && !isClosed;
-  const canCsoClose = role === "cso" && isActionTaken;
+  const isRevoked = report.status === "REVOKED";
+  const isActionTaken = report.status === "ACTION TAKEN";
+  const isClosed = isRevoked || isActionTaken;
+
+  const canSupervisorEscalate = role === "supervisor" && report.status === "PENDING REVIEW";
+  const canSupervisorAddNotes = role === "supervisor" && report.classification === "AUTHORISED" && !isClosed;
+  const canCsoAct = (role === "cso" || role === "manager") && report.status === "ESCALATED TO CSO";
+  const canCsoRevoke = (role === "cso" || role === "manager") && (report.status === "PENDING REVIEW" || report.status === "ESCALATED TO CSO");
 
   const submitWorkflowAction = async () => {
     if (!actionMode || isSubmitting) return;
@@ -875,11 +774,13 @@ export function ReportDetailModal({
       setActionError(
         actionMode === "revoke"
           ? tr("A mandatory revocation reason is required.", "ரத்து செய்வதற்கான காரணம் கட்டாயம்.")
-          : actionMode === "notes" || actionMode === "cso_notes"
+          : actionMode === "notes"
           ? tr("Please enter notes/comments before saving.", "சேமிக்கும் முன் குறிப்புகளை உள்ளிடவும்.")
           : actionMode === "action"
-          ? tr("Please enter the action taken details.", "எடுக்கப்பட்ட நடவடிக்கை விவரங்களை உள்ளிடவும்.")
-          : tr("Please complete the investigation findings before submitting.", "சமர்ப்பிக்கும் முன் விசாரணை முடிவுகளை உள்ளிடவும்.")
+          ? role === "cso"
+            ? tr("Please enter the action taken details.", "எடுக்கப்பட்ட நடவடிக்கை விவரங்களை உள்ளிடவும்.")
+            : tr("Please enter the report details.", "அறிக்கை விவரங்களை உள்ளிடவும்.")
+          : tr("Mandatory comments are required before submitting.", "சமர்ப்பிக்கும் முன் கருத்துகள் கட்டாயம்.")
       );
       return;
     }
@@ -894,15 +795,6 @@ export function ReportDetailModal({
           cleaned,
           escalateProofPhoto || undefined,
           escalateVoiceNote || undefined,
-          {
-            person_name: qPersonName.trim() || report.person_name,
-            contact_number: qContactNumber.trim() || report.mobile_number,
-            address: qAddress.trim() || undefined,
-            purpose: qPurpose.trim() || undefined,
-            incident_location: qLocation.trim() || report.location_block,
-            visited_location: qVisitedLocation,
-            findings: cleaned,
-          },
         );
       } else if (actionMode === "notes") {
         updated = await recordMaintenanceAction(
@@ -911,10 +803,8 @@ export function ReportDetailModal({
           escalateProofPhoto || undefined,
           escalateVoiceNote || undefined,
         );
-      } else if (actionMode === "cso_notes") {
-        updated = await saveCsoReportNotes(report.report_id, cleaned);
       } else if (actionMode === "action") {
-        updated = await takeCsoReportAction(report.report_id, cleaned, csoNotesDraft, closeOnAction);
+        updated = await takeCsoReportAction(report.report_id, cleaned);
       } else {
         updated = await revokeSecurityReport(report.report_id, cleaned);
       }
@@ -930,7 +820,7 @@ export function ReportDetailModal({
     }
   };
 
-  const isMisbehave = isMisbehaveReport(report);
+  const isMisbehave = report.classification === "AUTHORISED";
   const isStaffRecord = isMisbehave && report.authorisation_details?.person_type === "Staff";
   const authDetails = report.authorisation_details || {};
 
@@ -1207,73 +1097,23 @@ export function ReportDetailModal({
             </div>
           )}
 
-          {report.supervisor_comments && role !== "security" && (
-            <div className="report-section-box report-box-blue">
+          {report.supervisor_comments && (
+            <div className={`report-section-box ${report.status === "ACTION TAKEN" && !report.cso_comments ? "report-box-green" : "report-box-blue"}`}>
               <h4>
-                {tr("Supervisor Investigation Details", "மேற்பார்வையாளர் விசாரணை விவரங்கள்")}
+                {report.status === "ACTION TAKEN" && !report.cso_comments
+                  ? tr("Supervisor Report", "மேற்பார்வையாளர் அறிக்கை")
+                  : tr("Supervisor Escalation Comments", "மேற்பார்வையாளர் மேல்முறையீட்டு கருத்துகள்")}
               </h4>
               <p className="report-comment-text">{report.supervisor_comments}</p>
-              {existingQ && (
-                <dl className="report-kv-grid" style={{ marginTop: 10 }}>
-                  {existingQ.visited_location !== undefined && (
-                    <div>
-                      <dt>{tr("Visited Location", "இடத்தைப் பார்வையிட்டாரா")}</dt>
-                      <dd>{existingQ.visited_location ? tr("Yes", "ஆம்") : tr("No", "இல்லை")}</dd>
-                    </div>
-                  )}
-                  {existingQ.incident_location && (
-                    <div>
-                      <dt>{tr("Verified Location", "சரிபார்க்கப்பட்ட இடம்")}</dt>
-                      <dd>{existingQ.incident_location}</dd>
-                    </div>
-                  )}
-                  {existingQ.person_name && (
-                    <div>
-                      <dt>{tr("Verified Name", "சரிபார்க்கப்பட்ட பெயர்")}</dt>
-                      <dd>{existingQ.person_name}</dd>
-                    </div>
-                  )}
-                  {existingQ.contact_number && existingQ.contact_number !== "Not provided" && (
-                    <div>
-                      <dt>{tr("Contact Number", "தொடர்பு எண்")}</dt>
-                      <dd>{existingQ.contact_number}</dd>
-                    </div>
-                  )}
-                  {existingQ.address && (
-                    <div>
-                      <dt>{tr("Address", "முகவரி")}</dt>
-                      <dd>{existingQ.address}</dd>
-                    </div>
-                  )}
-                  {existingQ.purpose && (
-                    <div>
-                      <dt>{tr("Purpose / Context", "நோக்கம் / விவரம்")}</dt>
-                      <dd>{existingQ.purpose}</dd>
-                    </div>
-                  )}
-                </dl>
-              )}
               <small>
                 {report.supervisor_name} ({report.supervisor_id}) · {formatReportTimestamp(report.escalated_at || report.action_taken_at)}
               </small>
             </div>
           )}
 
-          {(report.cso_notes || authDetails.cso_notes) && (role === "cso" || role === "admin" || role === "manager") && (
-            <div className="report-section-box report-box-blue">
-              <h4>{tr("CSO Notes", "CSO குறிப்புகள்")}</h4>
-              <p className="report-comment-text">{report.cso_notes || authDetails.cso_notes}</p>
-              {(report.cso_notes_by_name || authDetails.cso_notes_by_name) && (
-                <small>
-                  {report.cso_notes_by_name || authDetails.cso_notes_by_name} · {formatReportTimestamp(report.cso_notes_at || authDetails.cso_notes_at)}
-                </small>
-              )}
-            </div>
-          )}
-
-          {report.cso_comments && role !== "security" && (
+          {report.cso_comments && (
             <div className="report-section-box report-box-green">
-              <h4>{tr("Final Action Taken", "எடுக்கப்பட்ட இறுதி நடவடிக்கை")}</h4>
+              <h4>{role === "cso" ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை") : tr("CSO Final Report", "CSO இறுதி அறிக்கை")}</h4>
               <p className="report-comment-text">{report.cso_comments}</p>
               <small>
                 {report.cso_name} ({report.cso_id}) · {formatReportTimestamp(report.action_taken_at)}
@@ -1281,7 +1121,7 @@ export function ReportDetailModal({
             </div>
           )}
 
-          {report.revocation_reason && role !== "security" && (
+          {report.revocation_reason && (
             <div className="report-section-box report-box-red">
               <h4>{tr("Revocation Reason", "ரத்து செய்வதற்கான காரணம்")}</h4>
               <p className="report-comment-text">{report.revocation_reason}</p>
@@ -1317,98 +1157,21 @@ export function ReportDetailModal({
               <span>
                 {isRevoked
                   ? tr("This report is REVOKED. No further escalation or action is permitted.", "இந்த அறிக்கை ரத்து செய்யப்பட்டது. மேலும் எந்த நடவடிக்கையும் அனுமதிக்கப்படாது.")
-                  : report.status === "CLOSED"
-                  ? tr("This case is CLOSED. No further modification is permitted.", "இந்த வழக்கு மூடப்பட்டது. இனி மாற்றம் செய்ய இயலாது.")
-                  : tr("Final Action Taken recorded by CSO.", "CSO மூலம் இறுதி நடவடிக்கை பதிவு செய்யப்பட்டது.")}
+                  : tr("This report is CLOSED (ACTION TAKEN). No further modification is permitted.", "இந்த அறிக்கை முடிக்கப்பட்டது (நடவடிக்கை எடுக்கப்பட்டது).")}
               </span>
             </div>
           )}
 
           {actionMode && (
             <div className="report-action-editor">
-              {actionMode === "escalate" && role === "supervisor" && (
-                <div className="report-fields-stack" style={{ marginBottom: 10 }}>
-                  <label className="field">
-                    <span>{tr("Visited Incident Location?", "சம்பவ இடத்தைப் பார்வையிட்டீர்களா?")}</span>
-                    <select
-                      value={qVisitedLocation ? "yes" : "no"}
-                      onChange={(e) => setQVisitedLocation(e.target.value === "yes")}
-                      disabled={isSubmitting}
-                    >
-                      <option value="yes">{tr("Yes · Visited location & investigated", "ஆம் · இடத்தைப் பார்வையிட்டு விசாரித்தேன்")}</option>
-                      <option value="no">{tr("No · Verified remotely", "இல்லை · தொலைவிலிருந்து சரிபார்த்தேன்")}</option>
-                    </select>
-                  </label>
-                  <label className="field">
-                    <span>{tr("Incident Location", "சம்பவ இடம்")}</span>
-                    <select
-                      value={qLocation}
-                      onChange={(e) => setQLocation(e.target.value)}
-                      disabled={isSubmitting}
-                    >
-                      {Array.from(new Set([qLocation, ...CAMPUS_LOCATION_OPTIONS].filter(Boolean))).map((loc) => (
-                        <option key={loc} value={loc}>{loc}</option>
-                      ))}
-                    </select>
-                  </label>
-                  {!isMisbehave && (
-                    <>
-                      <label className="field">
-                        <span>{tr("Person Name", "நபரின் பெயர்")}</span>
-                        <VoiceCommentField
-                          fieldId={`q-person-${report.report_id}`}
-                          as="input"
-                          value={qPersonName}
-                          onChangeValue={setQPersonName}
-                          placeholder={tr("Enter verified name", "சரிபார்க்கப்பட்ட பெயரை உள்ளிடவும்")}
-                        />
-                      </label>
-                      <label className="field">
-                        <span>{tr("Contact Number", "தொடர்பு எண்")}</span>
-                        <VoiceCommentField
-                          fieldId={`q-contact-${report.report_id}`}
-                          as="input"
-                          inputType="tel"
-                          value={qContactNumber}
-                          onChangeValue={setQContactNumber}
-                          placeholder={tr("Enter mobile number", "கைபேசி எண்ணை உள்ளிடவும்")}
-                        />
-                      </label>
-                      <label className="field">
-                        <span>{tr("Address", "முகவரி")}</span>
-                        <VoiceCommentField
-                          fieldId={`q-address-${report.report_id}`}
-                          value={qAddress}
-                          onChangeValue={setQAddress}
-                          rows={2}
-                          placeholder={tr("Enter address or hostel/department details", "முகவரி அல்லது துறை விவரங்களை உள்ளிடவும்")}
-                        />
-                      </label>
-                    </>
-                  )}
-                  <label className="field">
-                    <span>{tr("Purpose / Incident Context", "நோக்கம் / சம்பவ விவரம்")}</span>
-                    <VoiceCommentField
-                      fieldId={`q-purpose-${report.report_id}`}
-                      as="input"
-                      value={qPurpose}
-                      onChangeValue={setQPurpose}
-                      placeholder={tr("Reason for entry / incident context", "வருகையின் நோக்கம் / சம்பவ சூழல்")}
-                    />
-                  </label>
-                </div>
-              )}
-
               <label className="field">
                 <span>
                   {actionMode === "escalate"
-                    ? tr("Supervisor Investigation Findings & Notes", "மேற்பார்வையாளர் விசாரணை முடிவுகள் & குறிப்புகள்")
+                    ? tr("Supervisor Escalation Comments", "மேற்பார்வையாளர் மேல்முறையீட்டு கருத்துகள்")
                     : actionMode === "notes"
-                    ? tr("Investigation Notes", "விசாரணைக் குறிப்புகள்")
-                    : actionMode === "cso_notes"
-                    ? tr("CSO Notes", "CSO குறிப்புகள்")
+                    ? tr("Supervisor Notes", "மேற்பார்வையாளர் குறிப்புகள்")
                     : actionMode === "action"
-                    ? tr("Final Action Taken", "எடுக்கப்பட்ட இறுதி நடவடிக்கை")
+                    ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை")
                     : tr("Why is this report / restriction being revoked?", "இந்த அறிக்கை / கட்டுப்பாடு ஏன் ரத்து செய்யப்படுகிறது?")}{" "}
                   *
                 </span>
@@ -1424,29 +1187,14 @@ export function ReportDetailModal({
                     actionMode === "revoke"
                       ? tr("Enter mandatory revocation reason (English or தமிழ்)...", "ரத்து செய்வதற்கான காரணத்தை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம்)...")
                       : actionMode === "notes"
-                      ? tr("Enter investigation notes (English or தமிழ் speech supported)...", "விசாரணைக் குறிப்புகளை உள்ளிடவும்...")
-                      : actionMode === "cso_notes"
-                      ? tr("Enter CSO notes (English or தமிழ் speech supported)...", "CSO குறிப்புகளை உள்ளிடவும்...")
+                      ? tr("Enter supervisor notes (English or தமிழ் speech supported)...", "மேற்பார்வையாளர் குறிப்புகளை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம் பேசலாம்)...")
                       : actionMode === "action"
                       ? ""
-                      : tr("Summarize investigation findings before forwarding to CSO...", "CSO-வுக்கு அனுப்பும் முன் விசாரணை முடிவுகளை உள்ளிடவும்...")
+                      : tr("Enter mandatory comments (English or தமிழ்)...", "கருத்துகளை உள்ளிடவும் (தமிழ் அல்லது ஆங்கிலம்)...")
                   }
                 />
               </label>
-
-              {actionMode === "action" && role === "cso" && (
-                <label className="bulk-row-select" style={{ marginTop: 8, display: "inline-flex", alignItems: "center", gap: 8 }}>
-                  <input
-                    type="checkbox"
-                    checked={closeOnAction}
-                    onChange={(e) => setCloseOnAction(e.target.checked)}
-                    disabled={isSubmitting}
-                  />
-                  <span>{tr("Close case immediately after submitting Action Taken", "நடவடிக்கை சமர்ப்பித்தவுடன் வழக்கை மூடு")}</span>
-                </label>
-              )}
-
-              {(actionMode === "escalate" || actionMode === "notes") && role === "supervisor" && (
+              {((actionMode === "escalate" && role === "supervisor" && !isMisbehave) || actionMode === "notes") && (
                 <>
                   <VoiceNoteRecorder
                     value={escalateVoiceNote}
@@ -1466,53 +1214,20 @@ export function ReportDetailModal({
                 </div>
               )}
               <div className="dialog-actions">
-                {!(actionMode === "escalate" && role === "supervisor") && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={isSubmitting}
-                    onClick={() => {
-                      setActionMode(null);
-                      setActionText("");
-                      setEscalateProofPhoto(null);
-                      setEscalateVoiceNote(null);
-                      setActionError("");
-                    }}
-                  >
-                    {tr("Cancel", "ரத்து செய்")}
-                  </button>
-                )}
-                {actionMode === "escalate" && role === "supervisor" && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={isSubmitting}
-                    onClick={async () => {
-                      const cleaned = actionText.trim();
-                      if (!cleaned) {
-                        setActionError(tr("Please enter investigation notes before saving.", "சேமிக்கும் முன் விசாரணைக் குறிப்புகளை உள்ளிடவும்."));
-                        return;
-                      }
-                      setIsSubmitting(true);
-                      setActionError("");
-                      try {
-                        const updated = await recordMaintenanceAction(
-                          report.report_id,
-                          cleaned,
-                          escalateProofPhoto || undefined,
-                          escalateVoiceNote || undefined,
-                        );
-                        onReportUpdated(updated);
-                      } catch (err: any) {
-                        setActionError(err?.message || tr("Failed to save notes.", "குறிப்புகளைச் சேமிக்க முடியவில்லை."));
-                      } finally {
-                        setIsSubmitting(false);
-                      }
-                    }}
-                  >
-                    {tr("Save Notes (Under Investigation)", "குறிப்புகளைச் சேமி")}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={isSubmitting}
+                  onClick={() => {
+                    setActionMode(null);
+                    setActionText("");
+                    setEscalateProofPhoto(null);
+                    setEscalateVoiceNote(null);
+                    setActionError("");
+                  }}
+                >
+                  {tr("Cancel", "ரத்து செய்")}
+                </button>
                 <button
                   type="button"
                   className={`btn ${actionMode === "revoke" ? "btn-report-red" : actionMode === "action" ? "btn-success" : "btn-primary"}`}
@@ -1521,10 +1236,6 @@ export function ReportDetailModal({
                 >
                   {isSubmitting
                     ? tr("Saving...", "சேமிக்கப்படுகிறது...")
-                    : actionMode === "escalate"
-                    ? tr("Submit", "சமர்ப்பி")
-                    : actionMode === "action"
-                    ? tr("Submit Final Action", "இறுதி நடவடிக்கையைச் சமர்ப்பி")
                     : tr("Confirm", "உறுதி செய்")}
                 </button>
               </div>
@@ -1532,7 +1243,7 @@ export function ReportDetailModal({
           )}
         </div>
 
-        {!actionMode && (canSupervisorEscalate || canSupervisorAddNotes || canCsoAct || canCsoClose || canCsoRevoke) && (
+        {!actionMode && (canSupervisorEscalate || canSupervisorAddNotes || canCsoAct || canCsoRevoke) && (
           <div className="dialog-actions">
             {canSupervisorEscalate && (
               <button
@@ -1540,11 +1251,26 @@ export function ReportDetailModal({
                 className="btn btn-primary"
                 onClick={() => {
                   setActionMode("escalate");
-                  setActionText(report.maintenance_comments || "");
+                  setActionText("");
                   setActionError("");
                 }}
               >
-                {tr("Open Investigation Questionnaire", "விசாரணைப் படிவத்தைத் திற")}
+                {tr("ESCALATE TO CSO", "CSO-வுக்கு மேல்முறையீடு செய்")}
+              </button>
+            )}
+            {canSupervisorAddNotes && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setActionMode("notes");
+                  setActionText(report.maintenance_comments || "");
+                  setEscalateProofPhoto(null);
+                  setEscalateVoiceNote(null);
+                  setActionError("");
+                }}
+              >
+                {tr("Add Notes", "குறிப்பு சேர்")}
               </button>
             )}
             {canCsoAct && (
@@ -1557,28 +1283,7 @@ export function ReportDetailModal({
                   setActionError("");
                 }}
               >
-                {tr("Enter Action Taken", "நடவடிக்கையைப் பதிவு செய்")}
-              </button>
-            )}
-            {canCsoClose && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={isSubmitting}
-                onClick={async () => {
-                  setIsSubmitting(true);
-                  setActionError("");
-                  try {
-                    const updated = await closeSecurityReport(report.report_id);
-                    onReportUpdated(updated);
-                  } catch (err: any) {
-                    setActionError(err?.message || tr("Failed to close case.", "வழக்கை மூட முடியவில்லை."));
-                  } finally {
-                    setIsSubmitting(false);
-                  }
-                }}
-              >
-                {tr("Close Case", "வழக்கை மூடு")}
+                {tr("ACTION", "நடவடிக்கை")}
               </button>
             )}
             {canCsoRevoke && (
@@ -1609,8 +1314,8 @@ export function ReportAlertCard({
   onOpen: (report: SecurityReport) => void;
 }) {
   const { isTamil, tr } = useLanguage();
-  const isClosed = isClosedReportStatus(report.status);
-  const isMisbehave = isMisbehaveReport(report);
+  const isClosed = report.status === "REVOKED" || report.status === "ACTION TAKEN";
+  const isMisbehave = report.classification === "AUTHORISED";
   const tone = reportStatusTone(report.status);
   const scanPhoto = resolveReportScanPhoto(report);
   const hasPhoto = Boolean(scanPhoto);
@@ -1652,7 +1357,7 @@ export function ReportAlertCard({
           )}
           <span>
             {report.report_id} ·{" "}
-            {isMisbehave
+            {report.classification === "AUTHORISED"
               ? tr("MISBEHAVE", "தவறான நடத்தை")
               : tr("UNAUTHORISED", "அனுமதியற்றது")}
           </span>
@@ -1696,7 +1401,6 @@ export function ActionReportModal({
   onClose,
   role,
   initialClassification = "UNAUTHORISED",
-  caseType,
   initialPersonName = "",
   initialRegisterNumber = "",
   initialMobileNumber = "",
@@ -1708,7 +1412,6 @@ export function ActionReportModal({
   onClose: () => void;
   role: "cso" | "supervisor";
   initialClassification?: ReportClassification;
-  caseType?: ReportCaseType;
   initialPersonName?: string;
   initialRegisterNumber?: string;
   initialMobileNumber?: string;
@@ -1717,19 +1420,11 @@ export function ActionReportModal({
   onSubmitted?: (report: SecurityReport) => void;
 }) {
   const { tr } = useLanguage();
-  const resolvedCaseType: ReportCaseType =
-    caseType || (initialClassification === "AUTHORISED" ? "MISBEHAVE" : "UNAUTHORISED");
-  const isMisbehaveCase = resolvedCaseType === "MISBEHAVE";
   const [personName, setPersonName] = useState(initialPersonName);
   const [registerNumber, setRegisterNumber] = useState(initialRegisterNumber);
   const [mobileNumber, setMobileNumber] = useState(initialMobileNumber);
-  const [address, setAddress] = useState("");
-  const [purpose, setPurpose] = useState("");
-  const [visitedLocation, setVisitedLocation] = useState(true);
   const [locationBlock, setLocationBlock] = useState(defaultLocation);
   const [actionTaken, setActionTaken] = useState("");
-  const [csoNotes, setCsoNotes] = useState("");
-  const [closeCaseOnSubmit, setCloseCaseOnSubmit] = useState(true);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [proofPhoto, setProofPhoto] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState("");
@@ -1745,13 +1440,8 @@ export function ActionReportModal({
     setPersonName(initialPersonName);
     setRegisterNumber(initialRegisterNumber);
     setMobileNumber(initialMobileNumber);
-    setAddress("");
-    setPurpose("");
-    setVisitedLocation(true);
     setLocationBlock(defaultLocation);
     setActionTaken("");
-    setCsoNotes("");
-    setCloseCaseOnSubmit(true);
     setVoiceNote(null);
     setProofPhoto(null);
     setSubmitError("");
@@ -1769,7 +1459,7 @@ export function ActionReportModal({
       setSubmitError(
         role === "cso"
           ? tr("Please enter the action taken details before submitting.", "சமர்ப்பிக்கும் முன் எடுக்கப்பட்ட நடவடிக்கை விவரங்களை உள்ளிடவும்.")
-          : tr("Please enter your investigation findings before submitting.", "சமர்ப்பிக்கும் முன் விசாரணை முடிவுகளை உள்ளிடவும்.")
+          : tr("Please enter the report details before submitting.", "சமர்ப்பிக்கும் முன் அறிக்கை விவரங்களை உள்ளிடவும்.")
       );
       return;
     }
@@ -1779,26 +1469,11 @@ export function ActionReportModal({
     try {
       const created = await submitDirectActionReport({
         classification: initialClassification,
-        case_type: resolvedCaseType,
-        person_name: personName.trim() || "External Visitor",
+        person_name: personName.trim() || "Campus Incident / General",
         register_number: registerNumber.trim() || undefined,
         mobile_number: mobileNumber.trim() || "Not provided",
         location_block: locationBlock.trim() || defaultLocation,
         action_taken: cleanedAction,
-        cso_notes: role === "cso" ? (csoNotes.trim() || undefined) : undefined,
-        close_case: role === "cso" ? closeCaseOnSubmit : false,
-        questionnaire:
-          role === "supervisor"
-            ? {
-                person_name: personName.trim() || "External Visitor",
-                contact_number: mobileNumber.trim() || "Not provided",
-                address: address.trim() || undefined,
-                purpose: purpose.trim() || undefined,
-                incident_location: locationBlock.trim() || defaultLocation,
-                visited_location: visitedLocation,
-                findings: cleanedAction,
-              }
-            : undefined,
         proof_photo: proofPhoto || undefined,
         scan_photo: capturedPhoto || undefined,
         voice_note: voiceNote || undefined,
@@ -1810,7 +1485,7 @@ export function ActionReportModal({
         onClose();
       }
     } catch (err: any) {
-      setSubmitError(err?.message || tr("Failed to store case report.", "வழக்கு அறிக்கையை சேமிக்க முடியவில்லை."));
+      setSubmitError(err?.message || tr("Failed to store action report.", "நடவடிக்கை அறிக்கையை சேமிக்க முடியவில்லை."));
     } finally {
       setIsSubmitting(false);
     }
@@ -1832,16 +1507,12 @@ export function ActionReportModal({
             </span>
             <div>
               <h3 id="action-report-modal-title">
-                {isMisbehaveCase ? tr("Misbehave", "தவறான நடத்தை") : tr("Unauthorised", "அனுமதியற்றது")}
+                {tr("Misbehave", "தவறான நடத்தை")}
               </h3>
               <p>
                 {role === "cso"
-                  ? isMisbehaveCase
-                    ? tr("CSO Direct Misbehaviour Case · Final Action", "CSO நேரடி தவறான நடத்தை வழக்கு · இறுதி நடவடிக்கை")
-                    : tr("CSO Direct Unauthorised Case · Final Action", "CSO நேரடி அனுமதியற்ற வழக்கு · இறுதி நடவடிக்கை")
-                  : isMisbehaveCase
-                  ? tr("Supervisor Investigation Questionnaire · Misbehaviour", "மேற்பார்வையாளர் விசாரணைப் படிவம் · தவறான நடத்தை")
-                  : tr("Supervisor Investigation Questionnaire · Unauthorised", "மேற்பார்வையாளர் விசாரணைப் படிவம் · அனுமதியற்றது")}
+                  ? tr("CSO Misbehave Record", "CSO தவறான நடத்தை பதிவு")
+                  : tr("Campus Supervisor Misbehave Record", "வளாக மேற்பார்வையாளர் தவறான நடத்தை பதிவு")}
               </p>
             </div>
           </div>
@@ -1859,19 +1530,6 @@ export function ActionReportModal({
         <div className="report-detail-scroll">
           <form id={`action-report-form-${role}`} onSubmit={handleSubmit} className="report-form-body">
               <div className="report-fields-stack">
-                {role === "supervisor" && (
-                  <label className="field">
-                    <span>{tr("Visited Incident Location?", "சம்பவ இடத்தைப் பார்வையிட்டீர்களா?")}</span>
-                    <select
-                      value={visitedLocation ? "yes" : "no"}
-                      onChange={(e) => setVisitedLocation(e.target.value === "yes")}
-                      disabled={isSubmitting}
-                    >
-                      <option value="yes">{tr("Yes · Inspected on site", "ஆம் · நேரில் ஆய்வு செய்தேன்")}</option>
-                      <option value="no">{tr("No · Verified remotely", "இல்லை · தொலைவிலிருந்து சரிபார்த்தேன்")}</option>
-                    </select>
-                  </label>
-                )}
                 <label className="field">
                   <span>{tr("Location / Gate", "இடம் / வாயில்")}</span>
                   <select
@@ -1886,58 +1544,11 @@ export function ActionReportModal({
                     ))}
                   </select>
                 </label>
-                {!isMisbehaveCase && (
-                  <>
-                    <label className="field">
-                      <span>{tr("Person Name", "நபரின் பெயர்")}</span>
-                      <VoiceCommentField
-                        fieldId={`action-report-name-${role}`}
-                        as="input"
-                        value={personName}
-                        onChangeValue={setPersonName}
-                        placeholder={tr("Enter person name", "நபரின் பெயரை உள்ளிடவும்")}
-                      />
-                    </label>
-                    <label className="field">
-                      <span>{tr("Contact Number", "தொடர்பு எண்")}</span>
-                      <VoiceCommentField
-                        fieldId={`action-report-phone-${role}`}
-                        as="input"
-                        inputType="tel"
-                        value={mobileNumber}
-                        onChangeValue={setMobileNumber}
-                        placeholder={tr("Enter phone number", "தொலைபேசி எண்ணை உள்ளிடவும்")}
-                      />
-                    </label>
-                    {role === "supervisor" && (
-                      <label className="field">
-                        <span>{tr("Address", "முகவரி")}</span>
-                        <VoiceCommentField
-                          fieldId={`action-report-address-${role}`}
-                          value={address}
-                          onChangeValue={setAddress}
-                          rows={2}
-                          placeholder={tr("Enter address details", "முகவரி விவரங்களை உள்ளிடவும்")}
-                        />
-                      </label>
-                    )}
-                    <label className="field">
-                      <span>{tr("Purpose / Context", "நோக்கம் / விவரம்")}</span>
-                      <VoiceCommentField
-                        fieldId={`action-report-purpose-${role}`}
-                        as="input"
-                        value={purpose}
-                        onChangeValue={setPurpose}
-                        placeholder={tr("Reason for entry / incident context", "வருகையின் நோக்கம் / சூழல்")}
-                      />
-                    </label>
-                  </>
-                )}
                 <label className="field">
                   <span>
                     {role === "cso"
-                      ? tr("Final Action Taken", "எடுக்கப்பட்ட இறுதி நடவடிக்கை")
-                      : tr("Supervisor Investigation Findings & Notes", "மேற்பார்வையாளர் விசாரணை முடிவுகள் & குறிப்புகள்")}{" "}
+                      ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை")
+                      : tr("Report", "அறிக்கை")}{" "}
                     *
                   </span>
                   <VoiceCommentField
@@ -1951,23 +1562,12 @@ export function ActionReportModal({
                     placeholder={
                       role === "cso"
                         ? tr("Enter the action taken details...", "எடுக்கப்பட்ட நடவடிக்கை விவரங்களை உள்ளிடவும்...")
-                        : tr("Enter investigation findings to forward to CSO...", "CSO-வுக்கு அனுப்ப வேண்டிய விசாரணை முடிவுகளை உள்ளிடவும்...")
+                        : tr("Enter the report details...", "அறிக்கை விவரங்களை உள்ளிடவும்...")
                     }
                     required
                   />
                 </label>
-                {role === "cso" && (
-                  <label className="bulk-row-select" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                    <input
-                      type="checkbox"
-                      checked={closeCaseOnSubmit}
-                      onChange={(e) => setCloseCaseOnSubmit(e.target.checked)}
-                      disabled={isSubmitting}
-                    />
-                    <span>{tr("Mark case as Closed upon submitting", "சமர்ப்பித்தவுடன் வழக்கை மூடியதாகக் குறிக்கவும்")}</span>
-                  </label>
-                )}
-                {role === "supervisor" && (
+                {role !== "cso" && (
                   <VoiceNoteRecorder
                     value={voiceNote}
                     onChangeValue={setVoiceNote}
@@ -1999,9 +1599,7 @@ export function ActionReportModal({
             <Send size={15} />
             {isSubmitting
               ? tr("Submitting...", "சமர்ப்பிக்கப்படுகிறது...")
-              : role === "cso"
-              ? tr("Submit Final Action", "இறுதி நடவடிக்கையைச் சமர்ப்பி")
-              : tr("Submit", "சமர்ப்பி")}
+              : tr("Confirm", "உறுதி செய்")}
           </button>
         </div>
       </section>

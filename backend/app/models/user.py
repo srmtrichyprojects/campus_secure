@@ -4,9 +4,6 @@ from sqlalchemy.orm import relationship
 from app.core.database import Base
 
 
-REMOVED_PORTAL_ROLES = ("warden", "welfare", "students")
-
-
 class User(Base):
     __tablename__ = "users"
 
@@ -15,7 +12,7 @@ class User(Base):
     email = Column(String(255), unique=True, index=True, nullable=True)
     full_name = Column(String(255), nullable=False)
     hashed_password = Column(String(255), nullable=False)
-    role = Column(String(50), nullable=False, index=True)  # security, supervisor, cso, manager, admin, staff, access-supervisor
+    role = Column(String(50), nullable=False, index=True)  # security, warden, staff, supervisor, access-supervisor, etc.
     phone = Column(String(50), nullable=True)
     department = Column(String(150), nullable=True)
     notes = Column(Text, nullable=True)

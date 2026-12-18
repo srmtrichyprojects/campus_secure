@@ -43,10 +43,7 @@ def list_notifications(
     if role:
         q = q.filter((Notification.recipient_role == role) | (Notification.recipient_role == "all"))
     if username:
-        q = q.filter(
-            (Notification.recipient_username == username)
-            | (Notification.recipient_username.is_(None))
-        )
+        q = q.filter(Notification.recipient_username == username)
     if unread_only:
         q = q.filter(Notification.is_read == False)
     return q.order_by(desc(Notification.id)).offset(skip).limit(limit).all()

@@ -10,7 +10,6 @@ from app.schemas.student import (
     StudentUpdate,
     StudentBulkImportRequest,
     StudentBulkImportResponse,
-    BulkImportHistoryBatchOut,
     AccommodationUpdateRequest,
     StudentAccommodationOut,
     AccommodationHistoryOut,
@@ -21,7 +20,6 @@ from app.services.student_service import (
     create_student,
     update_student_record,
     bulk_import_students_with_training,
-    get_bulk_import_history,
     get_student_accommodation,
     update_student_accommodation,
 )
@@ -51,7 +49,7 @@ def list_students_endpoint(
     residence_type: Optional[str] = Query(None),
     institution_id: Optional[int] = Query(None),
     skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=2000),
+    limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
@@ -96,7 +94,7 @@ def update_accommodation_endpoint(
         if current_user and current_user.full_name:
             updated_by = current_user.full_name
         elif not updated_by:
-            updated_by = "Institute Manager"
+            updated_by = "Student Welfare"
         payload.updated_by = updated_by
 
         return update_student_accommodation(db, register_number, payload)
@@ -116,31 +114,12 @@ def bulk_import_students_endpoint(
     if current_user and current_user.role in ("security", "staff"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted to bulk import students.")
     actor_name = (payload.updated_by or (current_user.full_name if current_user else None) or "A. Balaji").strip()
-    actor_username = current_user.username if current_user else actor_name
-    actor_role = "Super admin" if (not current_user or current_user.role == "admin") else current_user.role
     return bulk_import_students_with_training(
         db,
         payload.records,
         upsert_existing=payload.upsert_existing,
         updated_by=actor_name,
-        file_name=payload.file_name,
-        comments=payload.comments,
-        import_batch_id=payload.import_batch_id,
-        actor_username=actor_username,
-        actor_role=actor_role,
     )
-
-
-@router.get("/bulk-import-history", response_model=List[BulkImportHistoryBatchOut])
-def get_bulk_import_history_endpoint(
-    limit: int = Query(100, ge=1, le=500),
-    db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
-):
-    _forbid_cso(current_user)
-    if current_user and current_user.role in ("security", "staff"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not permitted to view bulk import history.")
-    return get_bulk_import_history(db, limit=limit)
 
 
 @router.post("/extract-excel-photos")

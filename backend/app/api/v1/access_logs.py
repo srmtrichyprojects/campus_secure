@@ -17,7 +17,6 @@ from app.schemas.access_log import (
 from app.models.access_log import AccessLog
 from app.models.guard import SecurityGuard, Supervisor
 from app.services.access_log_service import (
-    filter_access_logs_for_guard,
     log_access_event,
     list_access_logs,
     review_access_log,
@@ -63,7 +62,6 @@ def get_logs(
         skip=skip,
         limit=limit,
         institution_id=effective_cso_institution_id(current_user),
-        guard_user=current_user,
     )
 
 
@@ -216,16 +214,18 @@ def get_pending_alerts(
 def get_unrecognized_history(
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     """Retrieve only actual unrecognized face scans from access logs, sorted newest first."""
-    q = db.query(AccessLog).filter(
-        AccessLog.verification_method == "Face Recognition",
-        AccessLog.verification_status == "Unauthorized",
+    return (
+        db.query(AccessLog)
+        .filter(
+            AccessLog.verification_method == "Face Recognition",
+            AccessLog.verification_status == "Unauthorized",
+        )
+        .order_by(desc(AccessLog.id))
+        .limit(limit)
+        .all()
     )
-    if current_user and current_user.role == "security":
-        q = filter_access_logs_for_guard(db, q, current_user)
-    return q.order_by(desc(AccessLog.id)).limit(limit).all()
 
 
 @router.get("/unauthorized-count")
@@ -393,7 +393,6 @@ class UnauthorizedReportRequest(BaseModel):
 def record_unauthorized_report(
     req: UnauthorizedReportRequest,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     from app.services.notification_service import create_notification
     snapshot_url = None
@@ -426,23 +425,7 @@ def record_unauthorized_report(
         flag_notes.append(req.notes)
     flag_reason_str = ". ".join(flag_notes) if flag_notes else "Unauthorized person detected at security gate"
 
-    effective_guard_name = (
-        (current_user.full_name if current_user and current_user.role == "security" else None)
-        or req.guard_name
-    )
-    guard_record = None
-    if current_user and current_user.role == "security":
-        guard_record = (
-            db.query(SecurityGuard)
-            .filter(SecurityGuard.user_id == current_user.id)
-            .first()
-        )
-    if not guard_record and effective_guard_name and effective_guard_name.strip():
-        guard_record = (
-            db.query(SecurityGuard)
-            .filter(SecurityGuard.name.ilike(effective_guard_name.strip()))
-            .first()
-        )
+    guard_record = db.query(SecurityGuard).filter(SecurityGuard.name == req.guard_name).first()
     guard_id = guard_record.id if guard_record else None
 
     created_log = log_access_event(
@@ -455,7 +438,7 @@ def record_unauthorized_report(
             phone_number=req.phone_number,
             department="N/A",
             location_block=req.location_block,
-            guard_name=effective_guard_name,
+            guard_name=req.guard_name,
             guard_id=guard_id,
             event_type="ENTRY",
             verification_method="Face Recognition",

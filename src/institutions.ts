@@ -212,7 +212,6 @@ export function normalizeInstitutionName(
     low === "institution a" ||
     low === "institution b" ||
     low.includes("science and technology") ||
-    low.includes("science & technology") ||
     low.includes("group of institutions trichy") ||
     low.includes("engineering")
   ) {

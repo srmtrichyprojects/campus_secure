@@ -92,7 +92,7 @@ def sync_user_to_roster(
                 supervisor_code=code,
                 name=display_name or "Campus Supervisor",
                 department="Campus Security & Safety",
-                assigned_zone=(user.department or "").strip() or "Main Campus",
+                assigned_zone="Main Campus",
                 institution=inst_name,
                 phone=user.phone,
                 is_active=bool(user.is_active),
@@ -110,9 +110,6 @@ def sync_user_to_roster(
                 changed = True
             if sup.institution != inst_name:
                 sup.institution = inst_name
-                changed = True
-            if (user.department or "").strip() and sup.assigned_zone != user.department.strip():
-                sup.assigned_zone = user.department.strip()
                 changed = True
             if bool(sup.is_active) != bool(user.is_active):
                 sup.is_active = bool(user.is_active)
@@ -148,7 +145,7 @@ def sync_user_to_roster(
             name=display_name or "Security Officer",
             phone=phone,
             institution=inst_name,
-            current_gate=(user.department or "").strip() or "Gate 1 Main Entrance",
+            current_gate="Gate 1 Main Entrance",
             shift_name="Full-time",
             shift_start="08:00 AM",
             shift_end="04:00 PM",
@@ -173,9 +170,6 @@ def sync_user_to_roster(
             changed = True
         if guard.institution != inst_name:
             guard.institution = inst_name
-            changed = True
-        if (user.department or "").strip() and guard.current_gate != user.department.strip():
-            guard.current_gate = user.department.strip()
             changed = True
         next_active = bool(user.is_active)
         if bool(guard.is_active) != next_active:

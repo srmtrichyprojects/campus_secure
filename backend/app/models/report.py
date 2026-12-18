@@ -68,35 +68,6 @@ class Report(Base):
         order_by="ReportHistory.id.asc()",
     )
 
-    @property
-    def case_type(self) -> str:
-        details = self.authorisation_details or {}
-        raw = str(details.get("case_type") or "").strip().upper()
-        if raw in ("UNAUTHORISED", "MISBEHAVE", "MISBEHAVIOUR"):
-            return "MISBEHAVE" if raw.startswith("MISBEHAV") else "UNAUTHORISED"
-        return "MISBEHAVE" if self.classification == "AUTHORISED" else "UNAUTHORISED"
-
-    @property
-    def investigation_questionnaire(self):
-        details = self.authorisation_details or {}
-        q = details.get("investigation_questionnaire")
-        return q if isinstance(q, dict) else None
-
-    @property
-    def cso_notes(self):
-        details = self.authorisation_details or {}
-        return details.get("cso_notes")
-
-    @property
-    def cso_notes_by_name(self):
-        details = self.authorisation_details or {}
-        return details.get("cso_notes_by_name")
-
-    @property
-    def cso_notes_at(self):
-        details = self.authorisation_details or {}
-        return details.get("cso_notes_at")
-
 
 class ReportHistory(Base):
     __tablename__ = "report_history"

@@ -47,11 +47,7 @@ import {
   ReportDetailModal,
   fetchReports,
   generateClientSubmissionId,
-  isClosedReportStatus,
-  isInvestigationCompletedStatus,
-  isMisbehaveReport,
   submitSecurityReport,
-  type ReportCaseType,
   type SecurityReport,
 } from "./reports";
 import {
@@ -70,7 +66,6 @@ import {
   DoorOpen,
   Download,
   Eye,
-  EyeOff,
   FileClock,
   FileSpreadsheet,
   FileText,
@@ -78,7 +73,9 @@ import {
   Flag,
   Flashlight,
   FlashlightOff,
+  HeartHandshake,
   History,
+  Home,
   IdCard,
   ImagePlus,
   KeyRound,
@@ -118,8 +115,6 @@ import { evaluateBiometrics } from "./biometrics";
 import WebPortalLayout, { isWebPortalRole, type WebAlertNotification } from "./webPortalShell";
 import {
   AuditLogItem,
-  formatAuditComment,
-  normalizeAuditLogItem,
   LogFieldVisibility,
   DEFAULT_LOG_FIELD_VISIBILITY,
   RoleFieldVisibilityMap,
@@ -156,7 +151,7 @@ try {
   }
 } catch {}
 
-export type Role = "security" | "staff" | "supervisor" | "access-supervisor" | "admin" | "cso" | "manager";
+export type Role = "security" | "warden" | "staff" | "supervisor" | "access-supervisor" | "students" | "welfare" | "admin" | "cso" | "manager";
 type ReviewStatus = "Pending Verification" | "Verified" | "Authorised" | "Unauthorised" | "Revoked";
 type ReviewAction = {
   type: "Verified" | "Authorised" | "Unauthorised" | "Revoked";
@@ -213,6 +208,7 @@ export type Screen =
   | "unauthorised"
   | "success"
   | "logs"
+  | "workload"
   | "assignments"
   | "create-guard"
   | "create-supervisor"
@@ -231,6 +227,7 @@ export type Screen =
   | "bulk-pass"
   | "pass-detail"
   | "access-notifications"
+  | "welfare-logs"
   | "manager-students"
   | "add-student"
   | "admin-bulk-students"
@@ -238,7 +235,8 @@ export type Screen =
   | "admin-audit-logs"
   | "admin-access-settings"
   | "admin-db-clearance"
-  | "admin-securities";
+  | "admin-securities"
+  | "accommodation-details";
 
 export type AuthorizedFaceProfile = {
   id: string;
@@ -347,9 +345,12 @@ function buildAuthoritativeStudentMatch(
 
 const roleMeta: Record<Role, { label: string; name: string; initials: string; scope: string; guardNumber?: string; supervisorNumber?: string; phoneNumber?: string }> = {
   security: { label: "Security", name: "Arun Kumar", initials: "AK", scope: `Main Gate · ${DEFAULT_INSTITUTION}`, guardNumber: "GRD-B-0017", phoneNumber: "1234567890" },
+  warden: { label: "Warden", name: "Lakshmi Iyer", initials: "LI", scope: `Bharathi Hostel · ${DEFAULT_INSTITUTION}`, guardNumber: "WRD-B-0011", phoneNumber: "1234567895" },
   staff: { label: "Staff", name: "Vijay Nair", initials: "VN", scope: `Block A · ${DEFAULT_INSTITUTION}`, phoneNumber: "1234567896" },
   supervisor: { label: "Campus Supervisor", name: "Meera Nair", initials: "MN", scope: DEFAULT_INSTITUTION, supervisorNumber: "SUP-B-0004", phoneNumber: "1234567891" },
   "access-supervisor": { label: "Access Supervisor", name: "Arun Sharma", initials: "AS", scope: `Main Gate · ${DEFAULT_INSTITUTION}`, supervisorNumber: "ACS-B-0012", phoneNumber: "1234567897" },
+  students: { label: "Student Affairs", name: "Daniel Thomas", initials: "DT", scope: `${DEFAULT_INSTITUTION} · Students`, phoneNumber: "1234567898" },
+  welfare: { label: "Student Welfare", name: "Dr. Kavitha Rao", initials: "KR", scope: `${DEFAULT_INSTITUTION} · Blockwise student logs`, phoneNumber: "1234567899" },
   admin: { label: "Super admin", name: "Avery Williams", initials: "AW", scope: "All 12 Institutions", phoneNumber: "1234567894" },
   cso: { label: "Chief Security Officer", name: "Rohan Mehta", initials: "RM", scope: DEFAULT_INSTITUTION, supervisorNumber: "CSO-0001", phoneNumber: "1234567892" },
   manager: { label: "Institute Manager", name: "Priya Raman", initials: "PR", scope: DEFAULT_INSTITUTION, phoneNumber: "1234567893" },
@@ -357,16 +358,19 @@ const roleMeta: Record<Role, { label: string; name: string; initials: string; sc
 
 const roleIcons: Record<Role, ReactNode> = {
   security: <ShieldCheck size={21} />,
+  warden: <ShieldCheck size={21} />,
   staff: <IdCard size={21} />,
   supervisor: <UserCog size={21} />,
   "access-supervisor": <TicketCheck size={21} />,
+  students: <Users size={21} />,
+  welfare: <HeartHandshake size={21} />,
   admin: <BarChart3 size={21} />,
   cso: <ShieldAlert size={21} />,
   manager: <Building2 size={21} />,
 };
 
 const institutions: string[] = [...CANONICAL_INSTITUTIONS];
-const adminPortalDesignations = ["Security", "Campus Supervisor", "CSO", "Institute Manager"] as const;
+const adminPortalDesignations = ["Security", "Campus Supervisor", "CSO", "Student Welfare", "Hostel Warden", "Institute Manager"] as const;
 const usesMailIdForDesignation = (designation: string) => designation !== "Security" && designation !== "Campus Supervisor";
 
 const EMPTY_STUDENT_MATCH: StudentMatch = {
@@ -475,94 +479,20 @@ function TopBar({ title, subtitle, back, action, collegeBrand = true }: { title:
   </header>;
 }
 
-function getActorDisplayIdentity(role: Role, session?: StoredSession | null) {
-  const meta = roleMeta[role];
-  const fullName = (session?.fullName || "").trim() || meta.name;
-  const initials =
-    fullName
-      .split(/\s+/)
-      .filter(Boolean)
-      .map(part => part[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase() || meta.initials;
-  const defaultBlock =
-    role === "cso"
-      ? "Central Security Office"
-      : role === "supervisor"
-      ? "Main Campus"
-      : role === "staff"
-      ? "Block A"
-      : "Main Gate";
-  const block = (session?.workLocation || "").trim() || defaultBlock;
-  const institution =
-    (session?.institutionName || "").trim() ||
-    (typeof session?.institutionId === "number" ? institutionNameFromId(session.institutionId) : "") ||
-    DEFAULT_INSTITUTION;
-  return {
-    fullName,
-    initials,
-    block,
-    institution,
-    guardCode: session?.username || meta.guardNumber || meta.supervisorNumber || "GRD-B-0017",
-  };
-}
-
-function isOwnSecurityRecord(row: LogRecord, session?: StoredSession | null): boolean {
-  if (!session) return false;
-  const myName = (session.fullName || "").trim().toLowerCase();
-  const myUsername = (session.username || "").trim().toLowerCase();
-  const myPhone = (session.phoneNumber || "").replace(/\D/g, "").slice(-10);
-  const guardName = (row.guard || "").trim().toLowerCase();
-  const guardNum = (row.guardNumber || "").trim().toLowerCase();
-  const guardDigits = guardNum.replace(/\D/g, "").slice(-10);
-  if (myName && guardName && guardName === myName) return true;
-  if (myUsername && guardNum && guardNum === myUsername) return true;
-  if (myPhone && guardDigits && guardDigits === myPhone) return true;
-  return false;
-}
-
-function isOwnSecurityReport(report: SecurityReport, session?: StoredSession | null): boolean {
-  if (!session) return false;
-  if (typeof session.userId === "number" && typeof report.reported_by_user_id === "number") {
-    return report.reported_by_user_id === session.userId;
-  }
-  const myUsername = (session.username || "").trim().toLowerCase();
-  const myName = (session.fullName || "").trim().toLowerCase();
-  if (myUsername && (report.reported_by_username || "").trim().toLowerCase() === myUsername) return true;
-  if (myName && (report.reported_by_name || "").trim().toLowerCase() === myName) return true;
-  return false;
-}
-
-function ProfileHead({
-  role,
-  go,
-  session,
-  alertCount = 0,
-}: {
-  role: Role;
-  go: (screen: Screen) => void;
-  session?: StoredSession | null;
-  alertCount?: number;
-}) {
+function ProfileHead({ role, go }: { role: Role; go: (screen: Screen) => void }) {
   const { tr } = useLanguage();
   const meta = roleMeta[role];
-  const actor = getActorDisplayIdentity(role, session);
-  const scopeText =
-    session?.fullName
-      ? `${actor.block} · ${actor.institution}`
-      : role === "security"
-      ? tr(meta.scope, "முதன்மை வாயில் · நிறுவனம் B")
-      : role === "supervisor"
-      ? tr(meta.scope, "நிறுவனம் B வளாகம்")
-      : meta.scope;
+  const scopeText = role === "security"
+    ? tr(meta.scope, "முதன்மை வாயில் · நிறுவனம் B")
+    : role === "warden"
+    ? tr(meta.scope, "பாரதி விடுதி · நிறுவனம் B")
+    : role === "supervisor"
+    ? tr(meta.scope, "நிறுவனம் B வளாகம்")
+    : meta.scope;
   return <section className="profile-head">
-    <button className="profile-avatar" onClick={() => go("profile")}>{actor.initials}</button>
-    <div><h1>{actor.fullName}</h1><p><MapPin size={12} />{scopeText}</p></div>
-    <button className="notification-btn" onClick={() => go("alerts")} aria-label={tr("Alerts", "எச்சரிக்கைகள்")}>
-      <Bell size={19} />
-      {alertCount > 0 && <i />}
-    </button>
+    <button className="profile-avatar" onClick={() => go("profile")}>{meta.initials}</button>
+    <div><h1>{meta.name}</h1><p><MapPin size={12} />{scopeText}</p></div>
+    {role !== "welfare" && <button className="notification-btn" onClick={() => go("alerts")} aria-label={tr("Alerts", "எச்சரிக்கைகள்")}><Bell size={19} /><i /></button>}
   </section>;
 }
 
@@ -570,6 +500,11 @@ function BottomNav({ role, active, go, alertCount = 0 }: { role: Role; active: S
   const { isTamil } = useLanguage();
   const menus: Record<Role, { screen: Screen; label: string; icon: ReactNode }[]> = {
     security: [
+      { screen: "home", label: "Overview", icon: <Shield size={20} /> },
+      { screen: "scan", label: "Scan", icon: <ScanFace size={20} /> },
+      { screen: "alerts", label: "Alerts", icon: <Bell size={20} /> },
+    ],
+    warden: [
       { screen: "home", label: "Overview", icon: <Shield size={20} /> },
       { screen: "scan", label: "Scan", icon: <ScanFace size={20} /> },
       { screen: "alerts", label: "Alerts", icon: <Bell size={20} /> },
@@ -591,6 +526,17 @@ function BottomNav({ role, active, go, alertCount = 0 }: { role: Role; active: S
       { screen: "home", label: "Overview", icon: <Shield size={20} /> },
       { screen: "visitor-pass", label: "Visitor Pass", icon: <TicketCheck size={20} /> },
       { screen: "pass-records", label: "Records", icon: <History size={20} /> },
+    ],
+    students: [
+      { screen: "home", label: "Overview", icon: <Shield size={20} /> },
+      { screen: "logs", label: "Records", icon: <History size={20} /> },
+      { screen: "workload", label: "Workload", icon: <FileClock size={20} /> },
+      { screen: "profile", label: "Profile", icon: <CircleUserRound size={20} /> },
+    ],
+    welfare: [
+      { screen: "home", label: "Overview", icon: <HeartHandshake size={20} /> },
+      { screen: "welfare-logs", label: "Student logs", icon: <Building2 size={20} /> },
+      { screen: "profile", label: "Profile", icon: <CircleUserRound size={20} /> },
     ],
     admin: [
       { screen: "home", label: "Overview", icon: <BarChart3 size={20} /> },
@@ -631,7 +577,6 @@ function Page({
   session,
   onLogout,
   alertCount = 0,
-  pendingEntriesCount = 0,
   notifications = [],
 }: {
   children: ReactNode;
@@ -643,7 +588,6 @@ function Page({
   session?: StoredSession | null;
   onLogout?: () => void;
   alertCount?: number;
-  pendingEntriesCount?: number;
   notifications?: WebAlertNotification[];
 }) {
   if (webLayout && isWebPortalRole(role)) {
@@ -655,7 +599,6 @@ function Page({
         session={session}
         onLogout={onLogout}
         alertCount={alertCount}
-        pendingEntriesCount={pendingEntriesCount}
         notifications={notifications}
       >
         {children}
@@ -677,8 +620,8 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
   }, [notice]);
 
   const validRoles = new Set<Role>([
-    "security", "staff", "supervisor", "access-supervisor",
-    "admin", "cso", "manager",
+    "security", "warden", "staff", "supervisor", "access-supervisor",
+    "students", "welfare", "admin", "cso", "manager",
   ]);
 
   const signIn = async () => {
@@ -746,7 +689,6 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
       const matchedRole: Role = validRoles.has(rawRole) ? rawRole : "security";
       const nextSession: StoredSession = {
         role: matchedRole,
-        userId: typeof data.user_id === "number" ? data.user_id : undefined,
         username: data.username || normalizedPhone,
         email: data.email || undefined,
         phoneNumber: data.phone || normalizedPhone,
@@ -755,7 +697,6 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
         institutionName:
           data.institution_name ||
           (typeof data.institution_id === "number" ? institutionNameFromId(data.institution_id) : undefined),
-        workLocation: data.work_location || undefined,
         token: data.access_token,
         refreshToken: data.refresh_token,
         deviceId: data.device_id || deviceId,
@@ -795,28 +736,21 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
   </main>;
 }
 
-function LevelOneHome({
-  role,
-  go,
-  session,
-  alertCount = 0,
-}: {
-  role: "security" | "staff";
-  go: (screen: Screen) => void;
-  session?: StoredSession | null;
-  alertCount?: number;
-}) {
+function LevelOneHome({ role, go }: { role: "security" | "warden" | "staff"; go: (screen: Screen) => void }) {
   const { tr } = useLanguage();
   const isSecurity = role === "security";
+  const isWarden = role === "warden";
   const portalTitle = isSecurity
     ? tr("Security Portal", "பாதுகாப்பு தளம்")
+    : isWarden
+    ? tr("Warden Portal", "விடுதி காப்பாளர் தளம்")
     : "Staff Portal";
   const heading = tr("Verify a person", "நபரைச் சரிபார்க்கவும்");
   const actionTitle = tr("Scan person", "நபரை ஸ்கேன் செய்");
   const actionCopy = tr("Capture face and verify campus identity", "முகத்தைப் பதிவு செய்து வளாக அடையாளத்தைச் சரிபார்க்கவும்");
   return <>
     <TopBar title="Campus Secure" subtitle={portalTitle} action={<Status tone="green">{tr("On duty", "பணியில்")}</Status>} />
-    <div className="page-content"><ProfileHead role={role} go={go} session={session} alertCount={alertCount} />
+    <div className="page-content"><ProfileHead role={role} go={go} />
       <div className="section-heading"><div><h2>{heading}</h2></div></div>
       <div className="guard-actions">
         <button className="scan-action single-scan" onClick={() => go("scan")}><span><ScanFace size={29} /></span><div><strong>{actionTitle}</strong>{actionCopy && <small>{actionCopy}</small>}</div><ChevronRight size={18} /></button>
@@ -922,8 +856,8 @@ function getStudentClass(student: { department?: string; registerNumber?: string
 
 function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, ReviewRecord>; logs?: LogRecord[] }) {
   const { tr } = useLanguage();
-  const levelOneRole = role === "security" || role === "staff";
-  const dateOnlyFilters = levelOneRole;
+  const levelOneRole = role === "security" || role === "warden" || role === "staff";
+  const dateOnlyFilters = levelOneRole || role === "students";
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [activeType, setActiveType] = useState("All");
   const [fromDate, setFromDate] = useState(() => (dateOnlyFilters ? getLocalIsoDate() : `${getLocalIsoDate()}T00:00`));
@@ -936,15 +870,19 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
   const [exported, setExported] = useState(false);
   const title = role === "security"
     ? tr("Entries Log", "நுழைவுப் பதிவுகள்")
+    : role === "warden"
+    ? tr("Hostel Entries Log", "விடுதி நுழைவுப் பதிவுகள்")
     : role === "staff"
     ? "Assigned Entries Log"
     : tr("Campus records", "வளாகப் பதிவுகள்");
-  const types = ["All", "Entry", "Exit", "Visitor", "Denied"];
+  const types = role === "students" ? ["All", "Entry", "Exit", "Denied"] : ["All", "Entry", "Exit", "Visitor", "Denied"];
   const currentLogs = logs ?? logRows;
   const matchesRoleScope = (row: LogRecord) => {
     if (role === "security" && row.block !== "Main Gate" && row.block !== "Main Entrance") return false;
     if (role === "security" && row.personType === "External") return false;
+    if (role === "warden" && (!isManagerInstitution(row.institution) || row.hostel !== "Bharathi Hostel" || row.guard !== roleMeta.warden.name)) return false;
     if (role === "staff" && (!isManagerInstitution(row.institution) || row.block !== "Block A")) return false;
+    if (role === "students" && row.accessCategory === "Visitors") return false;
     return true;
   };
   const availableLocations = Array.from(
@@ -963,6 +901,7 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
     if (levelOneRole && category !== "All Categories" && recordCategory(reviews, row) !== category) return false;
     if (role === "security" && institution !== "All visible institutions" && row.institution !== institution) return false;
     if (!levelOneRole && department !== "All departments" && row.department !== department) return false;
+    if (role === "students" && academicYear !== "All years" && row.year !== academicYear) return false;
     const rowLocation = isRowUnauthorized(row, reviewFor(reviews, row)) ? getUnauthorizedLocation(row, reviews) : row.block;
     if (locationFilter !== "All Locations" && rowLocation !== locationFilter) return false;
     return true;
@@ -983,15 +922,17 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
       subtitle={
         role === "security"
           ? tr("Main Gate · Assigned block only", "முதன்மை வாயில் · ஒதுக்கப்பட்ட பகுதி மட்டும்")
+          : role === "warden"
+          ? tr("Bharathi Hostel · Residents only", "பாரதி விடுதி · தங்கும் மாணவர்கள் மட்டும்")
           : role === "staff"
           ? "Block A · Assigned duty only"
           : tr("Organization-wide · Read-only review", "நிறுவனம் முழுவதும் · பார்வை மட்டும்")
       }
-      action={levelOneRole ? undefined : <div className="header-actions"><button className="icon-btn" onClick={() => setExported(true)} aria-label={tr("Export visible logs", "பதிவுகளை ஏற்றுமதி செய்")}><FileClock size={18} /></button><button className={`icon-btn ${filtersOpen ? "primary" : ""}`} onClick={() => setFiltersOpen(!filtersOpen)} aria-label={tr("Toggle filters", "வடிகட்டிகளை மாற்று")}><Filter size={18} /></button></div>}
+      action={levelOneRole || role === "students" ? undefined : <div className="header-actions"><button className="icon-btn" onClick={() => setExported(true)} aria-label={tr("Export visible logs", "பதிவுகளை ஏற்றுமதி செய்")}><FileClock size={18} /></button><button className={`icon-btn ${filtersOpen ? "primary" : ""}`} onClick={() => setFiltersOpen(!filtersOpen)} aria-label={tr("Toggle filters", "வடிகட்டிகளை மாற்று")}><Filter size={18} /></button></div>}
     />
     <div className="page-content">
       {exported && <div className="export-notice"><Check size={14} />{tr(`Export prepared with ${scopedRows.length} filtered records.`, `${scopedRows.length} வடிகட்டப்பட்ட பதிவுகளுடன் ஏற்றுமதி தயார்.`)}<button onClick={() => setExported(false)}>{tr("Close", "மூடு")}</button></div>}
-      {levelOneRole ? <section className="filter-panel guard-log-filters"><div className="filter-panel-head"><div></div><button onClick={resetFilters}>{tr("Reset", "மீட்டமை")}</button></div><div className="filter-fields"><Field label={tr("Category", "வகை")}><select value={category} onChange={event => setCategory(event.target.value)}><option value="All Categories">{tr("All Categories", "அனைத்து வகைகளும்")}</option><option value="Authorized">{tr("Authorized", "அங்கீகரிக்கப்பட்டது")}</option><option value="Unauthorized">{tr("Unauthorized", "அனுமதியற்றது")}</option><option value="Revoked">{tr("Revoked", "ரத்து செய்யப்பட்டது")}</option></select></Field><Field label={tr("Location", "இடம்")}><select value={locationFilter} onChange={event => setLocationFilter(event.target.value)}><option value="All Locations">{tr("All Locations", "அனைத்து இடங்களும்")}</option>{availableLocations.map(item => <option key={item} value={item}>{item}</option>)}</select></Field></div><div className="date-filter"><label><CalendarDays size={15} /><span>{tr("From Date", "முதல் தேதி")}</span><input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>{tr("to", "வரை")}</span><label><Clock3 size={15} /><span>{tr("To Date", "இறுதி தேதி")}</span><input type="date" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div></section> : <>
+      {levelOneRole ? <section className="filter-panel guard-log-filters"><div className="filter-panel-head"><div></div><button onClick={resetFilters}>{tr("Reset", "மீட்டமை")}</button></div><div className="filter-fields"><Field label={tr("Category", "வகை")}><select value={category} onChange={event => setCategory(event.target.value)}><option value="All Categories">{tr("All Categories", "அனைத்து வகைகளும்")}</option><option value="Authorized">{tr("Authorized", "அங்கீகரிக்கப்பட்டது")}</option><option value="Unauthorized">{tr("Unauthorized", "அனுமதியற்றது")}</option><option value="Revoked">{tr("Revoked", "ரத்து செய்யப்பட்டது")}</option></select></Field><Field label={tr("Location", "இடம்")}><select value={locationFilter} onChange={event => setLocationFilter(event.target.value)}><option value="All Locations">{tr("All Locations", "அனைத்து இடங்களும்")}</option>{availableLocations.map(item => <option key={item} value={item}>{item}</option>)}</select></Field></div><div className="date-filter"><label><CalendarDays size={15} /><span>{role === "warden" ? tr("Start Date", "தொடக்க தேதி") : tr("From Date", "முதல் தேதி")}</span><input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>{tr("to", "வரை")}</span><label><Clock3 size={15} /><span>{role === "warden" ? tr("End Date", "முடிவு தேதி") : tr("To Date", "இறுதி தேதி")}</span><input type="date" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div></section> : role === "students" ? <section className="filter-panel student-record-filters"><div className="filter-panel-head"><div><strong>{tr("Filter records", "பதிவுகளை வடிகட்டு")}</strong><span>{tr("Choose a date range and record type.", "தேதி வரம்பு மற்றும் பதிவு வகையைத் தேர்ந்தெடுக்கவும்.")}</span></div><button onClick={resetFilters}>{tr("Reset", "மீட்டமை")}</button></div><Field label={tr("Location", "இடம்")}><select value={locationFilter} onChange={event => setLocationFilter(event.target.value)}><option value="All Locations">{tr("All Locations", "அனைத்து இடங்களும்")}</option>{availableLocations.map(item => <option key={item} value={item}>{item}</option>)}</select></Field><div className="date-filter"><label><CalendarDays size={15} /><span>{tr("From Date", "முதல் தேதி")}</span><input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>{tr("to", "வரை")}</span><label><Clock3 size={15} /><span>{tr("To Date", "இறுதி தேதி")}</span><input type="date" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div><div className="filter-row">{types.map(type => <button key={type} className={activeType === type ? "active" : ""} onClick={() => setActiveType(type)}>{type}</button>)}</div></section> : <>
       <div className="date-filter"><label><CalendarDays size={15} /><span>From</span><input type="datetime-local" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>to</span><label><Clock3 size={15} /><span>To</span><input type="datetime-local" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div>
       <div className="filter-row">{types.map(type => <button key={type} className={activeType === type ? "active" : ""} onClick={() => setActiveType(type)}>{type}</button>)}</div></>}
       {!levelOneRole && filtersOpen && <section className="filter-panel"><div className="filter-panel-head"><div><strong>Filter logs</strong><span>Filters are limited to your authorised scope.</span></div><button onClick={resetFilters}>Reset</button></div>
@@ -1002,8 +943,8 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
           <Field label="Location"><select value={locationFilter} onChange={event => setLocationFilter(event.target.value)}><option value="All Locations">All Locations</option>{(availableLocations.length > 0 ? availableLocations : ["Main Gate", "Block A", "Block B", "Library Block"]).map(item => <option key={item} value={item}>{item}</option>)}</select></Field>
         </div><Button onClick={() => setFiltersOpen(false)} icon={<Filter size={15} />}>Apply filters</Button>
       </section>}
-      <div className="log-summary">
-        {levelOneRole ? (
+      <div className={`log-summary ${role === "students" ? "two-column" : ""}`}>
+        {levelOneRole || role === "students" ? (
           <>
             <div
               role="button"
@@ -1046,7 +987,8 @@ function Logs({ role, reviews, logs }: { role: Role; reviews: Record<string, Rev
       <AuditTable
         rows={scopedRows}
         reviews={reviews}
-        title={levelOneRole ? tr("ASSIGNED SCOPE LOG", "ஒதுக்கப்பட்ட பகுதிப் பதிவு") : "CAMPUS RECORDS"}
+        title={role === "warden" ? "" : levelOneRole ? tr("ASSIGNED SCOPE LOG", "ஒதுக்கப்பட்ட பகுதிப் பதிவு") : "CAMPUS RECORDS"}
+        plainNames={role === "students" || role === "warden"}
         isUnauthorizedOnly={category === "Unauthorized"}
       />
       {scopedRows.length === 0 && <div className="empty-state"><History size={25} /><strong>{tr("No matching records", "பொருந்தும் பதிவுகள் இல்லை")}</strong><span>{tr("Change a filter or expand the date range.", "வடிகட்டியை மாற்றவும் அல்லது தேதி வரம்பை விரிவாக்கவும்.")}</span></div>}
@@ -1173,8 +1115,7 @@ function resolveVerifyFacePayload(
   };
 }
 
-function LevelOneScan({ go, completeScan, role, logs, institutionName, session }: { go: (screen: Screen) => void; completeScan: (capturedImage: string | null, matchResult?: StudentMatch | null, scores?: Record<string, number> | null, lowMatch?: LowMatchScanCandidate | null, backendLogId?: string, snapshotUrl?: string) => void; role: "security" | "staff" | "supervisor" | "cso"; logs?: LogRecord[]; institutionName?: string; session?: StoredSession | null }) {
-  const actor = getActorDisplayIdentity(role, session);
+function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (screen: Screen) => void; completeScan: (capturedImage: string | null, matchResult?: StudentMatch | null, scores?: Record<string, number> | null, lowMatch?: LowMatchScanCandidate | null, backendLogId?: string, snapshotUrl?: string) => void; role: "security" | "warden" | "staff" | "supervisor" | "cso"; logs?: LogRecord[]; institutionName?: string }) {
   const { tr } = useLanguage();
   const [scanning, setScanning] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -1239,8 +1180,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName, session }
     const baseLogs = logs ?? [];
     return baseLogs.filter(r =>
       r.accessCategory === "Unauthorized" &&
-      r.personType === "Unauthorised" &&
-      (role !== "security" || isOwnSecurityRecord(r, session))
+      r.personType === "Unauthorised"
     );
   });
 
@@ -1248,10 +1188,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName, session }
     let active = true;
     async function loadBackendHistory() {
       try {
-        const tok = session?.token || localStorage.getItem("campus_token") || "";
-        const resp = await fetch(`${API_BASE_URL}/api/v1/access-logs/unrecognized?limit=30`, {
-          headers: tok ? { Authorization: `Bearer ${tok}` } : {},
-        });
+        const resp = await fetch(`${API_BASE_URL}/api/v1/access-logs/unrecognized?limit=30`);
         if (resp.ok) {
           const data = await resp.json();
           if (active && Array.isArray(data) && data.length > 0) {
@@ -1263,7 +1200,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName, session }
                 id: item.identifier_value || "Not available",
                 institution: normalizeInstitutionName(item.institution_name || item.institution || DEFAULT_INSTITUTION),
                 department: item.department || "Not available",
-                block: item.location_block || actor.block,
+                block: item.location_block || (role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate"),
                 time: timePart,
                 dateTime: dt,
                 event: "Denied",
@@ -1273,8 +1210,8 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName, session }
                 accessCategory: "Unauthorized",
                 logId: item.record_identifier,
                 phoneNumber: item.phone_number,
-                guard: item.guard_name || actor.fullName,
-                guardNumber: actor.guardCode,
+                guard: item.guard_name || (role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam"),
+                guardNumber: role === "cso" ? (roleMeta.cso.supervisorNumber || "CSO-0001") : role === "supervisor" ? (roleMeta.supervisor.supervisorNumber || "SUP-B-0004") : "GRD-B-0017",
                 guardNotes: item.flag_reason || "Face scan unrecognized at security gate.",
                 entries: 1,
                 decision: "Denied",
@@ -1287,8 +1224,6 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName, session }
               const extras = current.filter(c => c.logId && !existingIds.has(c.logId));
               return [...mapped, ...extras];
             });
-          } else if (active && Array.isArray(data)) {
-            setUnrecognizedHistory([]);
           }
         }
       } catch (err) {
@@ -1297,18 +1232,20 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName, session }
     }
     loadBackendHistory();
     return () => { active = false; };
-  }, [role, session?.token]);
+  }, [role]);
 
-  const location = role === "staff"
-    ? `${actor.block} · ${actor.institution}`
+  const location = role === "warden"
+    ? tr("Bharathi Hostel · SRM Institute of Science and Technology", "பாரதி விடுதி · SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம்")
+    : role === "staff"
+    ? "Block A · SRM Institute of Science and Technology"
     : role === "cso"
     ? tr(
-        `${normalizeInstitutionName(institutionName || actor.institution)} · ${actor.block}`,
-        `${normalizeInstitutionName(institutionName || actor.institution)} · தலைமை பாதுகாப்பு அலுவலகம்`,
+        `${normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION)} · Central Security Office`,
+        `${normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION)} · தலைமை பாதுகாப்பு அலுவலகம்`,
       )
     : role === "supervisor"
-    ? tr(`${actor.block} · ${actor.institution}`, `முதன்மை வளாகம் · ${actor.institution}`)
-    : tr(`${actor.block} · ${actor.institution}`, `${actor.block} · ${actor.institution}`);
+    ? tr("Main Campus · SRM Institute of Science and Technology", "முதன்மை வளாகம் · SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம்")
+    : tr("Main Gate · SRM Institute of Science and Technology", "முதன்மை வாயில் · SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம்");
 
   useEffect(() => {
     let mounted = true;
@@ -1464,19 +1401,15 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName, session }
           ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
           capturedDataUrl = canvas.toDataURL("image/jpeg", 0.90);
 
-          if (role === "security" || role === "supervisor" || role === "cso") {
+          if (role === "security" || role === "warden" || role === "supervisor" || role === "cso") {
             try {
-              const tok = session?.token || localStorage.getItem("campus_token") || "";
               const resp = await fetch(`${API_BASE_URL}/api/v1/ai/verify-face`, {
                 method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
-                },
+                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                   image_base64: capturedDataUrl,
-                  location_block: actor.block,
-                  guard_name: actor.fullName,
+                  location_block: role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
+                  guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? (roleMeta.supervisor.name || "Meera Nair") : "G. Selvam",
                 }),
               });
               if (resp.ok) {
@@ -1584,19 +1517,15 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName, session }
         let logId: string | undefined;
         let snapshotUrl: string | undefined;
 
-        if (role === "security" || role === "supervisor" || role === "cso") {
+        if (role === "security" || role === "warden" || role === "supervisor" || role === "cso") {
           try {
-            const tok = session?.token || localStorage.getItem("campus_token") || "";
             const resp = await fetch(`${API_BASE_URL}/api/v1/ai/verify-face`, {
               method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                ...(tok ? { Authorization: `Bearer ${tok}` } : {}),
-              },
+              headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 image_base64: dataUrl,
-                location_block: actor.block,
-                guard_name: actor.fullName,
+                location_block: role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
+                guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? (roleMeta.supervisor.name || "Meera Nair") : "G. Selvam",
               }),
             });
             if (resp.ok) {
@@ -1838,7 +1767,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName, session }
 
 function buildActionReportAuditLog(report: SecurityReport, role: "cso" | "supervisor"): AuditLogItem {
   const { timestamp, dateTime } = nowLocalAuditTimestamps();
-  const actionComment = formatAuditComment(report.cso_comments || report.supervisor_comments, "Action Report Submitted");
+  const actionText = report.cso_comments || report.supervisor_comments || "Action recorded";
   const editorName = role === "cso" ? (report.cso_name || roleMeta.cso.name) : (report.supervisor_name || roleMeta.supervisor.name);
   return {
     id: `AUD-ACT-${Date.now()}`,
@@ -1849,11 +1778,11 @@ function buildActionReportAuditLog(report: SecurityReport, role: "cso" | "superv
     action: "Action Report Submitted",
     institution: DEFAULT_INSTITUTION,
     block: report.location_block || "Main Campus",
-    actionDetails: `Action taken on ${report.person_name}`,
-    comments: actionComment,
+    actionDetails: `${report.report_id} · ${report.person_name}${report.register_number ? ` (${report.register_number})` : ""}`,
+    comments: actionText,
     changes: [
       { field: "Status", oldVal: "Pending", newVal: report.status },
-      { field: "Action Taken", oldVal: "—", newVal: actionComment === "NA" ? "Action recorded" : actionComment },
+      { field: "Action Taken", oldVal: "—", newVal: actionText },
     ],
   };
 }
@@ -2010,12 +1939,11 @@ function MisbehaveForwardedView({
 }: {
   report: SecurityReport;
   go: (screen: Screen) => void;
-  role?: "security" | "staff" | "supervisor" | "cso";
+  role?: "security" | "warden" | "staff" | "supervisor" | "cso";
 }) {
   const { tr } = useLanguage();
   const isCso = role === "cso";
   const isSupervisor = role === "supervisor";
-  const isMisbehave = isMisbehaveReport(report);
   const actionSummary = report.cso_comments || report.supervisor_comments || report.security_comments;
   return (
     <div className="success-page">
@@ -2033,46 +1961,41 @@ function MisbehaveForwardedView({
         {isCso
           ? tr("ACTION RECORDED", "நடவடிக்கை பதிவு செய்யப்பட்டது")
           : isSupervisor
-          ? tr("FORWARDED TO CSO", "CSO-வுக்கு அனுப்பப்பட்டது")
-          : tr("SUPERVISOR & CSO NOTIFIED", "மேற்பார்வையாளர் & CSO-க்குத் தெரிவிக்கப்பட்டது")}
+          ? tr("CSO & MANAGER NOTIFIED", "CSO & மேலாளருக்குத் தெரிவிக்கப்பட்டது")
+          : tr("CSO, MANAGER & SUPERVISOR NOTIFIED", "CSO, மேலாளர் & மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}
       </Status>
       <h1>
         {isCso
-          ? isMisbehave
-            ? tr("Misbehaviour action recorded", "தவறான நடத்தை நடவடிக்கை பதிவு செய்யப்பட்டது")
-            : tr("Unauthorised action recorded", "அனுமதியற்ற நடவடிக்கை பதிவு செய்யப்பட்டது")
-          : isMisbehave
-          ? tr("Misbehaviour report forwarded", "தவறான நடத்தை புகார் அனுப்பப்பட்டது")
-          : tr("Unauthorised case forwarded", "அனுமதியற்ற வழக்கு அனுப்பப்பட்டது")}
+          ? tr("Misbehaviour action recorded", "தவறான நடத்தை நடவடிக்கை பதிவு செய்யப்பட்டது")
+          : tr("Misbehaviour report forwarded", "தவறான நடத்தை புகார் அனுப்பப்பட்டது")}
       </h1>
       <p>
         {isCso
           ? tr(
-              "The final action has been recorded and saved to the system records.",
-              "இறுதி நடவடிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.",
+              "The misbehaviour action has been recorded and saved to the system records.",
+              "தவறான நடத்தை நடவடிக்கை கணினி பதிவுகளில் சேமிக்கப்பட்டது.",
             )
           : isSupervisor
           ? tr(
-              "Your investigation details have been attached and forwarded to the CSO for final action.",
-              "உங்கள் விசாரணை விவரங்கள் இணைக்கப்பட்டு இறுதி நடவடிக்கைக்காக CSO-வுக்கு அனுப்பப்பட்டது.",
+              "The misbehaviour report has been recorded and forwarded to the CSO and Manager.",
+              "தவறான நடத்தை புகார் CSO மற்றும் மேலாளருக்கு அனுப்பப்பட்டது.",
             )
           : tr(
-              "The case notification has been forwarded to both Supervisor and CSO.",
-              "வழக்கு அறிவிப்பு மேற்பார்வையாளர் மற்றும் CSO ஆகிய இருவருக்கும் அனுப்பப்பட்டது.",
+              "The misbehaviour report has been forwarded to the CSO, Manager, and Campus Supervisor.",
+              "தவறான நடத்தை புகார் CSO, மேலாளர் மற்றும் வளாக மேற்பார்வையாளர் ஆகியோருக்கு அனுப்பப்பட்டது.",
             )}
       </p>
       <section className="success-receipt">
-        <div><span>{tr("Case ID", "வழக்கு எண்")}</span><strong>{report.report_id}</strong></div>
-        <div><span>{tr("Case Type", "வழக்கு வகை")}</span><strong>{isMisbehave ? tr("Misbehaviour", "தவறான நடத்தை") : tr("Unauthorised", "அனுமதியற்றது")}</strong></div>
+        <div><span>{tr("Report ID", "புகார் எண்")}</span><strong>{report.report_id}</strong></div>
         <div><span>{tr("Person", "நபர்")}</span><strong>{report.person_name}</strong></div>
         {report.register_number ? (
           <div><span>{tr("Register Number", "பதிவு எண்")}</span><strong>{report.register_number}</strong></div>
         ) : report.mobile_number ? (
           <div><span>{tr("Mobile Number", "கைபேசி எண்")}</span><strong>{report.mobile_number}</strong></div>
         ) : null}
-        {actionSummary && role !== "security" && (
+        {actionSummary && (
           <div>
-            <span>{isCso ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை") : tr("Investigation Findings", "விசாரணை முடிவுகள்")}</span>
+            <span>{isCso ? tr("Action Taken", "எடுக்கப்பட்ட நடவடிக்கை") : tr("Remarks", "குறிப்பு")}</span>
             <strong>{actionSummary}</strong>
           </div>
         )}
@@ -2082,12 +2005,12 @@ function MisbehaveForwardedView({
             {isCso
               ? report.status || "ACTION TAKEN"
               : isSupervisor
-              ? tr("CSO", "CSO")
-              : tr("Supervisor & CSO", "மேற்பார்வையாளர் & CSO")}
+              ? tr("CSO & Manager", "CSO & மேலாளர்")
+              : tr("CSO, Manager & Supervisor", "CSO, மேலாளர் & மேற்பார்வையாளர்")}
           </strong>
         </div>
       </section>
-      {report.voice_note && role !== "security" && (
+      {report.voice_note && (
         <div className="misbehave-receipt-audio">
           <span>{tr("Shared Voice Note", "பகிரப்பட்ட குரல் குறிப்பு")}</span>
           <audio controls preload="metadata" src={report.voice_note} className="voice-note-audio-player" />
@@ -2099,9 +2022,8 @@ function MisbehaveForwardedView({
   );
 }
 
-function IdentityResult({ go, identityCase, verificationMethod, student, role, capturedPhoto, fieldVisibility = DEFAULT_LOG_FIELD_VISIBILITY, onAddAuditLog, onSessionExpired, session }: { go: (screen: Screen) => void; identityCase: IdentityCase; verificationMethod: VerificationMethod; student: StudentMatch; role: "security" | "staff" | "supervisor" | "cso"; capturedPhoto?: string | null; fieldVisibility?: LogFieldVisibility; onAddAuditLog?: (log: AuditLogItem) => void; onSessionExpired?: () => void; session?: StoredSession | null }) {
+function IdentityResult({ go, identityCase, verificationMethod, student, role, capturedPhoto, fieldVisibility = DEFAULT_LOG_FIELD_VISIBILITY, onAddAuditLog, onSessionExpired }: { go: (screen: Screen) => void; identityCase: IdentityCase; verificationMethod: VerificationMethod; student: StudentMatch; role: "security" | "warden" | "staff" | "supervisor" | "cso"; capturedPhoto?: string | null; fieldVisibility?: LogFieldVisibility; onAddAuditLog?: (log: AuditLogItem) => void; onSessionExpired?: () => void }) {
   const { tr } = useLanguage();
-  const actor = getActorDisplayIdentity(role, session);
   const staff = identityCase === "staff";
   const registerVerified = verificationMethod === "register";
 
@@ -2112,7 +2034,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
   const [restrictAuthExpired, setRestrictAuthExpired] = useState(false);
   const [restrictSubmissionId] = useState(generateClientSubmissionId);
   const [confirmMisbehaveOpen, setConfirmMisbehaveOpen] = useState(false);
-  const [misbehaveLocation, setMisbehaveLocation] = useState(actor.block);
+  const [misbehaveLocation, setMisbehaveLocation] = useState(role === "warden" ? "Bharathi Hostel" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate");
   const [misbehaveComment, setMisbehaveComment] = useState("");
   const [misbehaveVoiceNote, setMisbehaveVoiceNote] = useState<string | null>(null);
   const [misbehaveProofPhoto, setMisbehaveProofPhoto] = useState<string | null>(null);
@@ -2176,7 +2098,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
   const personName = staff ? staffMember.name : activeStudent.name;
   const institute = staff ? staffMember.institute : activeStudent.institute;
   const isTrichySRM = institute.toLowerCase().includes("trichy");
-  const location = actor.block;
+  const location = role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate";
 
   const { displayYear, displayBatch } = formatYearBatch(activeStudent.year, activeStudent.batch);
   const profileYear = formatRomanYearWithSuffix(activeStudent.year);
@@ -2207,15 +2129,15 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
   return <>
     <TopBar
       title={tr("Identity verified", "அடையாளம் சரிபார்க்கப்பட்டது")}
-      subtitle={(role === "security" || role === "cso") ? tr("Authorised - Access Granted", "அனுமதிக்கப்பட்டது - நுழைவு அனுமதி") : tr("Review before confirming", "உறுதிப்படுத்தும் முன் சரிபார்க்கவும்")}
+      subtitle={(role === "security" || role === "cso") ? tr("Authorised - Access Granted", "அனுமதிக்கப்பட்டது - நுழைவு அனுமதி") : role === "warden" ? tr("Entry permitted", "நுழைவு அனுமதிக்கப்பட்டது") : tr("Review before confirming", "உறுதிப்படுத்தும் முன் சரிபார்க்கவும்")}
       back={() => go(registerVerified ? "unrecognized" : "scan")}
     />
     <div className="page-content">
       <div className="progress-line"><span className="done"><Check size={12} /></span><i className="done" /><span className="active">2</span><i /><span>3</span></div>
       <section className="identity-hero">
         <div className={`captured-photo ${photoRingClass}`}>
-          {(capturedPhoto && (verificationMethod === "register" || role === "security" || role === "supervisor" || role === "cso")) || activeStudent.photo ? (
-            <img src={(capturedPhoto && (verificationMethod === "register" || role === "security" || role === "supervisor" || role === "cso")) ? capturedPhoto : activeStudent.photo} alt={personName} className="captured-real-photo" />
+          {(capturedPhoto && (verificationMethod === "register" || role === "security" || role === "warden" || role === "supervisor" || role === "cso")) || activeStudent.photo ? (
+            <img src={(capturedPhoto && (verificationMethod === "register" || role === "security" || role === "warden" || role === "supervisor" || role === "cso")) ? capturedPhoto : activeStudent.photo} alt={personName} className="captured-real-photo" />
           ) : (
             <CircleUserRound size={48} />
           )}
@@ -2318,7 +2240,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
           <section className="access-card allowed">
             <div><ShieldCheck size={21} /></div>
             <div>
-              <span>{tr("CAMPUS IDENTITY", "வளாக அடையாளம்")}</span>
+              <span>{role === "warden" ? tr("RESIDENT IDENTITY", "தங்கும் மாணவர் அடையாளம்") : tr("CAMPUS IDENTITY", "வளாக அடையாளம்")}</span>
               <strong>{tr("Internal person recognized", "நிறுவன நபர் அடையாளம் காணப்பட்டார்")}</strong>
               <p>{tr(`Official student of ${institute}. Entry permitted at ${location}.`, `${institute} மாணவர். ${location} வழியாக நுழைவு அனுமதிக்கப்பட்டது.`)}</p>
             </div>
@@ -2342,8 +2264,10 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
               className="btn btn-report-red"
               disabled={isRestricting || Boolean(restrictResult)}
               onClick={() => {
+                if (isRestricting || restrictResult) return;
                 setRestrictError("");
                 setRestrictAuthExpired(false);
+                setMisbehaveLocation(location);
                 setConfirmMisbehaveOpen(true);
               }}
             >
@@ -2352,7 +2276,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
                 ? tr("Submitting...", "பதியப்படுகிறது...")
                 : restrictResult
                 ? tr("Reported", "பதியப்பட்டது")
-                : tr("Misbehaviour", "தவறான நடத்தை")}
+                : tr("Misbehave", "தவறான நடத்தை")}
             </button>
             <Button
               variant="secondary"
@@ -2369,8 +2293,8 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
               "Report this authorised person for Misbehaviour and notify CSO, Manager, and Campus Supervisor.",
               "இந்த நபரின் தவறான நடத்தையைப் பதிவு செய்து CSO, மேலாளர் மற்றும் வளாக மேற்பார்வையாளருக்குத் தெரிவிக்கவும்.",
             )}
-            summaryTitle={personName}
-            summaryDetail={staff ? staffMember.employeeId : activeStudent.registerNumber}
+            summaryTitle=""
+            summaryDetail=""
             confirmLabel={tr("Confirm", "உறுதி செய்")}
             busy={isRestricting}
             errorText={restrictError}
@@ -2400,7 +2324,6 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
               try {
                 const created = await submitSecurityReport({
                   classification: "AUTHORISED",
-                  case_type: "MISBEHAVE",
                   register_number: staff ? staffMember.employeeId : activeStudent.registerNumber,
                   location_block: misbehaveLocation || location,
                   comments: misbehaveComment.trim(),
@@ -2421,7 +2344,7 @@ function IdentityResult({ go, identityCase, verificationMethod, student, role, c
                         "Your session expired or was signed out on this device. Please sign in again to submit this report.",
                         "உங்கள் அமர்வு காலாவதியானது அல்லது வெளியேற்றப்பட்டது. புகாரைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
                       )
-                    : err?.message || tr("Failed to submit misbehaviour case.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."),
+                    : err?.message || tr("Failed to submit misbehave report.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."),
                 );
               } finally {
                 setIsRestricting(false);
@@ -2485,19 +2408,16 @@ function UnrecognizedResult({
   capturedPhoto,
   biometricScores,
   lowMatchCandidate,
-  lastScanLogId,
   onRecordEvent,
   onAddAuditLog,
   onSessionExpired,
-  session,
 }: {
   go: (screen: Screen) => void;
   verifyRegister: (registerNumber: string) => boolean | Promise<boolean>;
-  role: "security" | "staff" | "supervisor" | "cso";
+  role: "security" | "warden" | "staff" | "supervisor" | "cso";
   capturedPhoto: string | null;
   biometricScores: Record<string, number> | null;
   lowMatchCandidate?: LowMatchScanCandidate | null;
-  lastScanLogId?: string | null;
   onRecordEvent?: (
     photo: string | null,
     notes?: string,
@@ -2509,10 +2429,8 @@ function UnrecognizedResult({
   ) => void;
   onAddAuditLog?: (log: AuditLogItem) => void;
   onSessionExpired?: () => void;
-  session?: StoredSession | null;
 }) {
   const { tr } = useLanguage();
-  const actor = getActorDisplayIdentity(role, session);
   const [registerNumber, setRegisterNumber] = useState("");
   const [registerInputError, setRegisterInputError] = useState("");
   const [verifyingRegister, setVerifyingRegister] = useState(false);
@@ -2528,7 +2446,7 @@ function UnrecognizedResult({
   const [restrictError, setRestrictError] = useState("");
   const [pendingConfirmUnauthorized, setPendingConfirmUnauthorized] = useState(false);
   const [confirmMisbehaveOpen, setConfirmMisbehaveOpen] = useState(false);
-  const [misbehaveLocation, setMisbehaveLocation] = useState(actor.block);
+  const [misbehaveLocation, setMisbehaveLocation] = useState(role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Main Gate");
   const [misbehaveComment, setMisbehaveComment] = useState("");
   const [misbehaveVoiceNote, setMisbehaveVoiceNote] = useState<string | null>(null);
   const [misbehaveProofPhoto, setMisbehaveProofPhoto] = useState<string | null>(null);
@@ -2536,10 +2454,8 @@ function UnrecognizedResult({
   const [misbehaveError, setMisbehaveError] = useState("");
   const [misbehaveAuthExpired, setMisbehaveAuthExpired] = useState(false);
   const [misbehaveResult, setMisbehaveResult] = useState<SecurityReport | null>(null);
-  const [unauthSubmissionId] = useState(generateClientSubmissionId);
   const [misbehaveSubmissionId] = useState(generateClientSubmissionId);
   const [actionReportOpen, setActionReportOpen] = useState(false);
-  const [actionCaseType, setActionCaseType] = useState<ReportCaseType>("UNAUTHORISED");
 
   const maxSimilarityScore = biometricScores
     ? Object.values(biometricScores).reduce((max, val) => {
@@ -2575,67 +2491,33 @@ function UnrecognizedResult({
     }
   };
 
-  const submitSecurityCase = async (targetCaseType: ReportCaseType) => {
-    if (isSubmittingMisbehave || isRecording) return;
-    setIsSubmittingMisbehave(true);
-    setMisbehaveError("");
-    setMisbehaveAuthExpired(false);
-    try {
-      const hasMatchedReg = targetCaseType === "MISBEHAVE" && Boolean(lowMatchCandidate?.registerNumber);
-      const isMisbehaveCase = targetCaseType === "MISBEHAVE";
-      const defaultObs = isMisbehaveCase
-        ? (failedRegisterNo
-            ? `Face match ${bestSimilarityPct}%. Register No "${failedRegisterNo}" did not match database.`
-            : `Face match ${bestSimilarityPct}%. Verification failed.`)
-        : "";
-      const created = await submitSecurityReport({
-        classification: hasMatchedReg ? "AUTHORISED" : "UNAUTHORISED",
-        case_type: targetCaseType,
-        person_name: restrictName.trim() || "External Visitor",
-        mobile_number: restrictMobile.trim() || "Not provided",
-        register_number: hasMatchedReg ? lowMatchCandidate?.registerNumber : (failedRegisterNo || undefined),
-        location_block: misbehaveLocation || actor.block,
-        comments: isMisbehaveCase ? (misbehaveComment.trim() || defaultObs) : unauthComment.trim(),
-        proof_photo: (isMisbehaveCase ? misbehaveProofPhoto : unauthProofPhoto) || undefined,
-        scan_photo: capturedPhoto || undefined,
-        voice_note: (isMisbehaveCase ? misbehaveVoiceNote : unauthVoiceNote) || undefined,
-        notify_cso: true,
-        client_submission_id: isMisbehaveCase ? misbehaveSubmissionId : unauthSubmissionId,
-        access_log_id: lastScanLogId || undefined,
-      });
-      setPendingConfirmUnauthorized(false);
-      setConfirmMisbehaveOpen(false);
-      setMisbehaveResult(created);
-    } catch (err: any) {
-      const isAuthErr = err?.status === 401;
-      setMisbehaveAuthExpired(isAuthErr);
-      setMisbehaveError(
-        isAuthErr
-          ? tr(
-              "Your session expired or was signed out on this device. Please sign in again to submit this case.",
-              "உங்கள் அமர்வு காலாவதியானது. வழக்கைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
-            )
-          : err?.message || tr("Failed to submit case.", "வழக்குப் பதிவு தோல்வியடைந்தது."),
-      );
-    } finally {
-      setIsSubmittingMisbehave(false);
-    }
-  };
-
   const handleMarkUnauthorized = () => {
-    if (role === "security") {
-      setRestrictError("");
-      setMisbehaveError("");
-      setMisbehaveAuthExpired(false);
-      setPendingConfirmUnauthorized(true);
-      return;
+    if (role === "security" || role === "warden") {
+      setIsRecording(true);
+      const loc = role === "warden" ? "Bharathi Hostel" : "Main Gate";
+      const user = role === "warden" ? "Warden" : "Security Officer";
+      const defaultNotes =
+        unauthComment.trim() ||
+        (failedRegisterNo
+          ? `Face match ${bestSimilarityPct}%. Entered Register No "${failedRegisterNo}" did not match database. Marked Unauthorized by ${user} at ${loc}.`
+          : `Face match ${bestSimilarityPct}%. Identity could not be verified by ${user} at ${loc}.`);
+
+      if (onRecordEvent) {
+        onRecordEvent(
+          capturedPhoto,
+          defaultNotes,
+          restrictMobile.trim() || undefined,
+          restrictName.trim() || "External Visitor",
+          undefined,
+          unauthVoiceNote || undefined,
+          unauthProofPhoto || undefined,
+        );
+      }
+      setIsRecording(false);
+      setRecordedSuccess(true);
+    } else {
+      go("unauthorised");
     }
-    if (role === "supervisor" || role === "cso") {
-      setActionCaseType("UNAUTHORISED");
-      setActionReportOpen(true);
-      return;
-    }
-    go("unauthorised");
   };
 
   if (misbehaveResult) {
@@ -2651,10 +2533,16 @@ function UnrecognizedResult({
         <Status tone="amber">{tr("CSO & SUPERVISOR NOTIFIED", "CSO & மேற்பார்வையாளருக்குத் தெரிவிக்கப்பட்டது")}</Status>
         <h1>{tr("Unauthorized Event Recorded", "அனுமதியற்ற நிகழ்வு பதிவு செய்யப்பட்டது")}</h1>
         <p>{tr("Chief Security Officer (CSO) and Campus Supervisor have been notified.", "தலைமைப் பாதுகாப்பு அதிகாரி (CSO) மற்றும் வளாக மேற்பார்வையாளருக்கு தகவல் அனுப்பப்பட்டது.")}</p>
-        <Button onClick={() => go("scan")}>
+        {unauthVoiceNote && (
+          <div className="misbehave-receipt-audio">
+            <span>{tr("Shared Voice Note", "பகிரப்பட்ட குரல் குறிப்பு")}</span>
+            <audio controls preload="metadata" src={unauthVoiceNote} className="voice-note-audio-player" />
+          </div>
+        )}
+        <Button onClick={() => { setRecordedSuccess(false); go("scan"); }}>
           {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
         </Button>
-        <Button variant="secondary" onClick={() => go("home")}>
+        <Button variant="secondary" onClick={() => { setRecordedSuccess(false); go("home"); }}>
           {tr("Return home", "முகப்புக்குத் திரும்பு")}
         </Button>
       </div>
@@ -2674,7 +2562,7 @@ function UnrecognizedResult({
           ) : (
             <CircleUserRound size={46} />
           )}
-          <span>{tr("Captured at", "எடுக்கப்பட்ட இடம்")} {role === "supervisor" ? "Main Campus" : "Main Gate"}</span>
+          <span>{tr("Captured at", "எடுக்கப்பட்ட இடம்")} {role === "warden" ? "Bharathi Hostel" : role === "supervisor" ? "Main Campus" : "Main Gate"}</span>
         </div>
         {!showRegisterVerification && (
           <Status tone="red">{tr("UNAUTHORISED · ENTRY DENIED", "அனுமதியற்றவர் · நுழைவு மறுக்கப்பட்டது")}</Status>
@@ -2710,7 +2598,7 @@ function UnrecognizedResult({
         </form>
       )}
 
-      {(!showRegisterVerification || notVerified) && (
+      {!showRegisterVerification && (
         <div style={{ marginBottom: 14 }}>
           <Button variant="secondary" onClick={() => go("scan")} icon={<ScanFace size={17} />}>
             {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
@@ -2730,14 +2618,13 @@ function UnrecognizedResult({
                 `"${failedRegisterNo}" என்ற பதிவு எண் தரவுத்தளத்தில் உள்ள எந்தச் செயலில் உள்ள பதிவுடனும் பொருந்தவில்லை. நுழைவு அனுமதிக்கப்படாது.`,
               )}
             </p>
-            {(role === "security" || role === "cso" || role === "supervisor") && (
-              <div className="unverified-actions-row">
+            <div className="unverified-actions-row">
+              {(role === "security" || role === "cso" || role === "supervisor") && (
                 <button
                   type="button"
                   className="btn btn-report-red"
                   onClick={() => {
                     if (role === "cso" || role === "supervisor") {
-                      setActionCaseType("MISBEHAVE");
                       setActionReportOpen(true);
                     } else {
                       setMisbehaveError("");
@@ -2749,16 +2636,17 @@ function UnrecognizedResult({
                   <ShieldAlert size={16} />
                   {tr("Report Misbehave", "தவறான நடத்தை புகார்")}
                 </button>
-              </div>
-            )}
+              )}
+              <Button variant="secondary" onClick={() => go("scan")} icon={<ScanFace size={16} />}>
+                {tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}
+              </Button>
+            </div>
           </div>
         </section>
       )}
 
       <div className="unauthorized-action">
-        <p>
-          {tr("Unable to verify identity? Mark as Unauthorised (do not allow entry).", "அடையாளத்தைச் சரிபார்க்க முடியவில்லையா? அனுமதியற்றவர் எனக் குறிக்கவும் (நுழைவை அனுமதிக்க வேண்டாம்).")}
-        </p>
+        <p>{tr("Unable to verify identity? Mark as Unauthorised (do not allow entry).", "அடையாளத்தைச் சரிபார்க்க முடியவில்லையா? அனுமதியற்றவர் எனக் குறிக்கவும் (நுழைவை அனுமதிக்க வேண்டாம்).")}</p>
         {role === "security" ? (
           <>
             <div className="report-fields-stack" style={{ textAlign: "left", marginBottom: 4 }}>
@@ -2802,58 +2690,41 @@ function UnrecognizedResult({
               <VoiceNoteRecorder
                 value={unauthVoiceNote}
                 onChangeValue={setUnauthVoiceNote}
-                disabled={isRecording || isSubmittingMisbehave}
+                disabled={isRecording}
               />
               <ProofPhotoPicker photo={unauthProofPhoto} onChangePhoto={setUnauthProofPhoto} />
             </div>
-            {(restrictError || misbehaveError) && (
-              <div className="report-error-banner" style={{ textAlign: "left", marginBottom: 10 }}>
+            {restrictError && (
+              <div className="report-error-banner" style={{ textAlign: "left" }}>
                 <AlertTriangle size={15} />
-                <div style={{ flex: 1 }}>
-                  <span>{restrictError || misbehaveError}</span>
-                  {misbehaveAuthExpired && onSessionExpired && (
-                    <div style={{ marginTop: 6 }}>
-                      <button type="button" className="voice-note-mini-btn danger" onClick={onSessionExpired}>
-                        {tr("Sign in again", "மீண்டும் உள்நுழையவும்")}
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <span>{restrictError}</span>
               </div>
             )}
             <div className="security-decision-actions">
               <Button
                 variant="danger"
-                onClick={handleMarkUnauthorized}
-                disabled={isRecording || isSubmittingMisbehave}
+                onClick={() => setPendingConfirmUnauthorized(true)}
+                disabled={isRecording}
                 icon={<ShieldAlert size={17} />}
               >
-                {isSubmittingMisbehave ? tr("Submitting...", "பதியப்படுகிறது...") : tr("Unauthorized", "அனுமதியற்றவர்")}
+                {isRecording ? tr("Recording...", "பதிவு செய்யப்படுகிறது...") : tr("Unauthorized", "அனுமதியற்றவர்")}
               </Button>
             </div>
             <SecurityActionConfirmDialog
               open={pendingConfirmUnauthorized}
               title={tr("Confirm Unauthorized", "அனுமதியற்றவர் என்பதை உறுதி செய்")}
               message={tr(
-                "Are you sure you want to mark this person as Unauthorized and notify Supervisor and CSO?",
-                "இந்த நபரை அனுமதியற்றவர் எனப் பதிவு செய்து மேற்பார்வையாளர் மற்றும் CSO-க்குத் தெரிவிக்க விரும்புகிறீர்களா?",
+                "Are you sure you want to mark this person as Unauthorized and notify the CSO?",
+                "இந்த நபரை அனுமதியற்றவர் எனப் பதிவு செய்து CSO-க்குத் தெரிவிக்க விரும்புகிறீர்களா?",
               )}
               summaryTitle={restrictName.trim() || tr("External Visitor", "வெளி பார்வையாளர்")}
-              summaryDetail={`${restrictMobile.trim() || tr("No phone provided", "கைபேசி எண் இல்லை")} · ${misbehaveLocation || actor.block}`}
+              summaryDetail={`${restrictMobile.trim() || tr("No phone provided", "கைபேசி எண் இல்லை")} · Main Gate`}
               confirmLabel={tr("Confirm", "உறுதி செய்")}
-              busy={isSubmittingMisbehave}
-              errorText={misbehaveError}
-              onReauthenticate={misbehaveAuthExpired ? onSessionExpired : undefined}
-              locationOptions={defaultCampusLocations}
-              locationValue={misbehaveLocation}
-              onChangeLocation={setMisbehaveLocation}
-              onCancel={() => {
-                setMisbehaveError("");
-                setMisbehaveAuthExpired(false);
-                setPendingConfirmUnauthorized(false);
-              }}
+              busy={isRecording}
+              onCancel={() => setPendingConfirmUnauthorized(false)}
               onConfirm={() => {
-                void submitSecurityCase("UNAUTHORISED");
+                setPendingConfirmUnauthorized(false);
+                handleMarkUnauthorized();
               }}
             />
             <SecurityActionConfirmDialog
@@ -2886,8 +2757,44 @@ function UnrecognizedResult({
                 setMisbehaveAuthExpired(false);
                 setConfirmMisbehaveOpen(false);
               }}
-              onConfirm={() => {
-                void submitSecurityCase("MISBEHAVE");
+              onConfirm={async () => {
+                if (isSubmittingMisbehave) return;
+                setIsSubmittingMisbehave(true);
+                setMisbehaveError("");
+                setMisbehaveAuthExpired(false);
+                try {
+                  const defaultObs = failedRegisterNo
+                    ? `Face match ${bestSimilarityPct}%. Register No "${failedRegisterNo}" did not match database.`
+                    : `Face match ${bestSimilarityPct}%. Verification failed.`;
+                  const created = await submitSecurityReport({
+                    classification: "UNAUTHORISED",
+                    person_name: restrictName.trim() || "External Visitor",
+                    mobile_number: restrictMobile.trim() || undefined,
+                    register_number: failedRegisterNo || undefined,
+                    location_block: misbehaveLocation || "Main Gate",
+                    comments: misbehaveComment.trim() || defaultObs,
+                    proof_photo: misbehaveProofPhoto || undefined,
+                    scan_photo: capturedPhoto || undefined,
+                    voice_note: misbehaveVoiceNote || undefined,
+                    notify_cso: true,
+                    client_submission_id: misbehaveSubmissionId,
+                  });
+                  setConfirmMisbehaveOpen(false);
+                  setMisbehaveResult(created);
+                } catch (err: any) {
+                  const isAuthErr = err?.status === 401;
+                  setMisbehaveAuthExpired(isAuthErr);
+                  setMisbehaveError(
+                    isAuthErr
+                      ? tr(
+                          "Your session expired or was signed out on this device. Please sign in again to submit this report.",
+                          "உங்கள் அமர்வு காலாவதியானது. புகாரைச் சமர்ப்பிக்க மீண்டும் உள்நுழையவும்.",
+                        )
+                      : err?.message || tr("Failed to submit misbehave report.", "தவறான நடத்தை பதிவு தோல்வியடைந்தது."),
+                  );
+                } finally {
+                  setIsSubmittingMisbehave(false);
+                }
               }}
             />
           </>
@@ -2900,7 +2807,11 @@ function UnrecognizedResult({
                 disabled={isRecording}
                 icon={<ShieldAlert size={17} />}
               >
-                {tr("Unauthorized", "அனுமதியற்றவர்")}
+                {isRecording
+                  ? tr("Recording...", "பதிவு செய்யப்படுகிறது...")
+                  : role === "supervisor"
+                  ? tr("Unauthorized", "அனுமதியற்றவர்")
+                  : tr("Unauthorise", "அனுமதியற்றவர் எனக் குறி")}
               </Button>
             </div>
             <ActionReportModal
@@ -2908,7 +2819,6 @@ function UnrecognizedResult({
               onClose={() => setActionReportOpen(false)}
               role={role}
               initialClassification="UNAUTHORISED"
-              caseType={actionCaseType}
               initialPersonName={restrictName.trim() || "External Visitor"}
               initialRegisterNumber={failedRegisterNo || ""}
               initialMobileNumber={restrictMobile.trim()}
@@ -2957,7 +2867,7 @@ function UnauthorizedForm({
   onRecordEvent,
 }: {
   go: (screen: Screen) => void;
-  role: "security" | "staff" | "supervisor" | "cso";
+  role: "security" | "warden" | "staff" | "supervisor" | "cso";
   capturedPhoto: string | null;
   onRecordEvent?: (
     photo: string | null,
@@ -3070,7 +2980,7 @@ function UnauthorizedForm({
           />
         </label>
         <label className="field">
-          <span>{role === "cso" ? "CSO notes" : role === "staff" ? "Staff notes" : role === "supervisor" ? tr("Supervisor notes", "மேற்பார்வையாளர் குறிப்புகள்") : tr("Security notes", "பாதுகாப்பு குறிப்புகள்")}</span>
+          <span>{role === "cso" ? "CSO notes" : role === "warden" ? tr("Warden notes", "காப்பாளர் குறிப்புகள்") : role === "staff" ? "Staff notes" : role === "supervisor" ? tr("Supervisor notes", "மேற்பார்வையாளர் குறிப்புகள்") : tr("Security notes", "பாதுகாப்பு குறிப்புகள்")}</span>
           <VoiceCommentField
             fieldId={`unauthorized-notes-${role}`}
             as="input"
@@ -3091,9 +3001,9 @@ function UnauthorizedForm({
   </>;
 }
 
-function Success({ go, role }: { go: (screen: Screen) => void; role: "security" | "staff" | "supervisor" | "cso" }) {
+function Success({ go, role }: { go: (screen: Screen) => void; role: "security" | "warden" | "staff" | "supervisor" | "cso" }) {
   const { tr } = useLanguage();
-  const location = role === "staff" ? "Block A" : role === "supervisor" ? "Main Campus" : "Main Gate";
+  const location = role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "supervisor" ? "Main Campus" : "Main Gate";
   return <div className="success-page">
     <div className="success-symbol"><Check size={39} /></div><Status tone="green">{tr("ENTRY RECORDED", "நுழைவு பதிவு செய்யப்பட்டது")}</Status>
     <h1>{tr(`Person entered ${location}`, `${location} வழியாக நபர் நுழைந்தார்`)}</h1><p>{tr("The identity, access decision, officer confirmation, and time have been added to the audit log.", "அடையாளம், அனுமதி முடிவு, அதிகாரி உறுதிப்படுத்தல் மற்றும் நேரம் தணிக்கைப் பதிவில் சேர்க்கப்பட்டன.")}</p>
@@ -3863,7 +3773,6 @@ type LogRecord = {
   actionTaken?: string;
   reviewActions?: ReviewAction[];
   reviewStatus?: ReviewStatus;
-  reportStatus?: string;
   reviewedBy?: string;
   reviewedByNumber?: string;
   reviewedByRole?: string;
@@ -3879,7 +3788,7 @@ const assignedGuardNumbers = new Set<string>();
 const recordKey = (row: LogRecord) => row.logId ?? `${row.name}-${row.dateTime}`;
 
 function getDedupedAlertRows(logs: LogRecord[], role: Role): LogRecord[] {
-  if (!["cso", "supervisor", "security", "admin"].includes(role)) return [];
+  if (!["cso", "supervisor", "security", "admin", "warden"].includes(role)) return [];
   const scoreRow = (row: LogRecord) =>
     (row.voiceNote ? 4 : 0) +
     (row.proofPhoto ? 3 : 0) +
@@ -4145,10 +4054,12 @@ export function getDecisionLevel(role?: string, actorNumber?: string, actorName?
   if (
     r.includes("security") ||
     r.includes("guard") ||
+    r.includes("warden") ||
     r.includes("staff") ||
     num.startsWith("GUARD") ||
     num.startsWith("GRD") ||
     num.startsWith("SG") ||
+    num.startsWith("WRD") ||
     num.startsWith("STF") ||
     name.includes("selvam") ||
     name.includes("murugan") ||
@@ -4156,6 +4067,7 @@ export function getDecisionLevel(role?: string, actorNumber?: string, actorName?
     name.includes("anbarasu") ||
     name.includes("arun kumar") ||
     name.includes("kavya rao") ||
+    name.includes("lakshmi iyer") ||
     name.includes("vijay nair")
   ) {
     return "L1";
@@ -4195,7 +4107,7 @@ export function getDecisionDetails(reviews: Record<string, ReviewRecord>, row: L
       : level === "L4"
       ? ((num.startsWith("MGR") || name.toLowerCase().includes("manager") || name.toLowerCase().includes("priya") || name.toLowerCase().includes("senthil")) ? "Institute Manager" : "Super Admin")
       : level === "L1"
-      ? "Security"
+      ? ((num.startsWith("WRD") || name.toLowerCase().includes("warden") || name.toLowerCase().includes("lakshmi")) ? "Hostel Warden" : "Security")
       : "Campus Supervisor";
 
   return {
@@ -4759,7 +4671,7 @@ function AuditTable({
   </>;
 }
 
-type WorklogDesignation = typeof adminPortalDesignations[number] | "Staff" | "Super Admin";
+type WorklogDesignation = typeof adminPortalDesignations[number] | "Student Affair" | "Staff" | "Super Admin";
 
 type WorklogEntry = {
   name: string;
@@ -4791,9 +4703,12 @@ type ActiveDeviceCount = {
 
 const ROLE_TO_DESIGNATION: Record<Role, WorklogDesignation> = {
   security: "Security",
+  warden: "Hostel Warden",
   staff: "Staff",
   supervisor: "Campus Supervisor",
   "access-supervisor": "Campus Supervisor",
+  students: "Student Affair",
+  welfare: "Student Welfare",
   admin: "Super Admin",
   cso: "CSO",
   manager: "Institute Manager",
@@ -5098,7 +5013,7 @@ function SecurityWorklogTable({
 }: {
   rows: WorklogEntry[];
   scans: LogRecord[];
-  onSelectOfficer?: (name: string) => void;
+  onSelectOfficer: (name: string) => void;
   showMisbehaviors?: boolean;
   hideAuthorized?: boolean;
   scanSummaryByName?: Record<string, { authorized: number; unauthorized: number; misbehaviors: number; scans: number }>;
@@ -5139,13 +5054,9 @@ function SecurityWorklogTable({
               <tr key={`${item.name}${item.day}${index}`}>
                 <td>{index + 1}</td>
                 <td>
-                  {onSelectOfficer ? (
-                    <button className="worklog-name-button" onClick={() => onSelectOfficer(item.name)}>
-                      {item.name}
-                    </button>
-                  ) : (
-                    <strong>{item.name}</strong>
-                  )}
+                  <button className="worklog-name-button" onClick={() => onSelectOfficer(item.name)}>
+                    {item.name}
+                  </button>
                 </td>
                 <td>
                   <span className={`designation-badge designation-${item.designation.toLowerCase().replace(" ", "-")}`}>
@@ -5329,14 +5240,10 @@ function SupervisorHome({
   go,
   reviews = {},
   logs,
-  session,
-  alertCount = 0,
 }: {
   go: (screen: Screen) => void;
   reviews?: Record<string, ReviewRecord>;
   logs?: LogRecord[];
-  session?: StoredSession | null;
-  alertCount?: number;
 }) {
   const { tr } = useLanguage();
   const [misbehaviourCount, setMisbehaviourCount] = useState<number>(0);
@@ -5348,9 +5255,9 @@ function SupervisorHome({
     fetchReports()
       .then(data => {
         if (Array.isArray(data) && isMounted) {
-          const openReports = data.filter(r => !isClosedReportStatus(r.status));
-          setMisbehaviourCount(openReports.filter(isMisbehaveReport).length);
-          setUnauthorisedReportCount(openReports.filter(r => !isMisbehaveReport(r)).length);
+          const openReports = data.filter(r => r.status !== "ACTION TAKEN" && r.status !== "REVOKED");
+          setMisbehaviourCount(openReports.filter(r => r.classification === "AUTHORISED").length);
+          setUnauthorisedReportCount(openReports.filter(r => r.classification === "UNAUTHORISED").length);
         }
       })
       .catch(() => {});
@@ -5387,7 +5294,7 @@ function SupervisorHome({
 
   return <>
     <TopBar title="Campus Secure" subtitle={tr("Campus Supervisor Portal", "வளாக மேற்பார்வையாளர் தளம்")} action={<Status tone="green">{tr("Live", "நேரலை")}</Status>} />
-    <div className="page-content"><ProfileHead role="supervisor" go={go} session={session} alertCount={alertCount} />
+    <div className="page-content"><ProfileHead role="supervisor" go={go} />
       <section className="supervisor-hero"><div><span>{tr("CAMPUS STATUS", "வளாக நிலை")}</span><strong>{activeGuardCount} / {assignedGuards.length}</strong><p>{tr("Assigned Security", "ஒதுக்கப்பட்ட பாதுகாப்பு")}</p></div><ShieldCheck size={55} /></section>
       <div className="dashboard-stats three">
         <div><span className="stat-icon blue-bg"><UserCog size={18} /></span><strong>{activeGuardCount}</strong><small>{tr("Security on duty", "பணியில் உள்ள காவலர்கள்")}</small></div>
@@ -5805,8 +5712,8 @@ function Assignments({
           action: "Security Assignment Updated",
           institution: prevRow.institution || DEFAULT_INSTITUTION,
           block: nextBlock,
-          actionDetails: `Assigned ${selectedOfficer || prevRow.name} to ${nextBlock}`,
-          comments: formatAuditComment(reassignReason),
+          actionDetails: `Reassigned ${prevRow.name} to ${nextBlock} (${prevRow.entityType === "security" ? nextShiftTiming : "Supervisor Duty"})`,
+          comments: reassignReason.trim() || "Reassigned by CSO",
           changes: [
             { field: "Assigned Block / Location", oldVal: prevRow.block, newVal: nextBlock },
             ...(prevRow.entityType === "security"
@@ -5836,8 +5743,8 @@ function Assignments({
           action: "Security Assignment Updated",
           institution: DEFAULT_INSTITUTION,
           block: prev[0],
-          actionDetails: `Assigned ${selectedOfficer} to ${prev[0]}`,
-          comments: formatAuditComment(reassignReason),
+          actionDetails: `Reassigned ${prev[0]} from ${prev[1]} to ${selectedOfficer} (${nextShiftTiming})`,
+          comments: reassignReason.trim(),
           changes: [
             { field: "Assigned Officer", oldVal: prev[1], newVal: selectedOfficer },
             { field: "Shift Timing", oldVal: prev[2], newVal: nextShiftTiming },
@@ -6671,59 +6578,26 @@ function CreateGuard({
     try {
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: "array" });
-      const firstSheetName = workbook.SheetNames[0];
-      const firstSheet = firstSheetName ? workbook.Sheets[firstSheetName] : undefined;
-      if (!firstSheet) {
-        setBulkError(tr("The uploaded spreadsheet is empty.", "பதிவேற்றப்பட்ட அட்டவணையில் தரவு இல்லை."));
-        setBulkSecRows([]);
-        setBulkSupRows([]);
-        return;
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (isCsoScope) {
+        const headerMatrix = XLSX.utils.sheet_to_json<unknown[]>(firstSheet, { header: 1, defval: "" });
+        const actualHeaders = Array.isArray(headerMatrix[0])
+          ? headerMatrix[0].map(h => String(h ?? "").trim())
+          : [];
+        const expectedHeaders = [...CSO_BULK_TEMPLATE_HEADERS];
+        const headersMatch =
+          actualHeaders.length === expectedHeaders.length &&
+          expectedHeaders.every((h, idx) => actualHeaders[idx] === h);
+        if (!headersMatch) {
+          setBulkError(
+            `Invalid template headings. Expected exact order: ${expectedHeaders.join(", ")}`,
+          );
+          setBulkSecRows([]);
+          setBulkSupRows([]);
+          return;
+        }
       }
-
-      const headerMatrix = XLSX.utils.sheet_to_json<unknown[]>(firstSheet, { header: 1, defval: "" });
-      const headerRowIdx = headerMatrix.findIndex(
-        r => Array.isArray(r) && r.some(cell => String(cell ?? "").trim() !== ""),
-      );
-      if (headerRowIdx < 0) {
-        setBulkError(tr("The uploaded spreadsheet is empty.", "பதிவேற்றப்பட்ட அட்டவணையில் தரவு இல்லை."));
-        setBulkSecRows([]);
-        setBulkSupRows([]);
-        return;
-      }
-
-      const actualHeaders = (headerMatrix[headerRowIdx] || []).map(h => String(h ?? "").trim());
-      const normalizedHeaders = new Set(actualHeaders.map(normalizeSheetKey).filter(Boolean));
-      const nameAliases = isSupervisor
-        ? ["fullname", "name", "supervisorname"]
-        : ["fullname", "name", "securityname", "guardname"];
-      const idAliases = isSupervisor
-        ? ["idno", "supervisorid", "supervisorcode", "employeeid", "empid", "id", "code"]
-        : ["idno", "securityid", "guardcode", "guardid", "employeeid", "empid", "id", "code"];
-
-      if (
-        !nameAliases.some(alias => normalizedHeaders.has(alias)) ||
-        !idAliases.some(alias => normalizedHeaders.has(alias))
-      ) {
-        setBulkError(
-          isCsoScope
-            ? `Invalid template headings. Ensure columns include Name and ID/No (template: ${CSO_BULK_TEMPLATE_HEADERS.join(", ")}).`
-            : tr(
-                "Invalid spreadsheet headings. Ensure Name and ID columns are present.",
-                "தவறான அட்டவணை தலைப்புகள். பெயர் மற்றும் அடையாள எண் நெடுவரிசைகள் உள்ளதா எனச் சரிபார்க்கவும்.",
-              ),
-        );
-        setBulkSecRows([]);
-        setBulkSupRows([]);
-        return;
-      }
-
-      const rawRowsAll = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, {
-        defval: "",
-        range: headerRowIdx,
-      });
-      const rawRows = rawRowsAll.filter(row =>
-        Object.values(row).some(v => String(v ?? "").trim() !== ""),
-      );
+      const rawRows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, { defval: "" });
       if (!rawRows || rawRows.length === 0) {
         setBulkError(tr("The uploaded spreadsheet is empty.", "பதிவேற்றப்பட்ட அட்டவணையில் தரவு இல்லை."));
         setBulkSecRows([]);
@@ -6760,7 +6634,7 @@ function CreateGuard({
           if (supervisorCode) seenCodes.add(codeLower);
 
           return {
-            rowNum: headerRowIdx + idx + 2,
+            rowNum: idx + 2,
             supervisor_code: supervisorCode,
             name,
             phone: phone || "9876543210",
@@ -6815,7 +6689,7 @@ function CreateGuard({
           if (guardCode) seenCodes.add(codeLower);
 
           return {
-            rowNum: headerRowIdx + idx + 2,
+            rowNum: idx + 2,
             guard_code: guardCode,
             name,
             phone: phone || "9876543210",
@@ -6834,8 +6708,6 @@ function CreateGuard({
       }
     } catch {
       setBulkError(tr("Could not read spreadsheet. Upload a valid .xlsx, .xls, or .csv file matching the template.", "அட்டவணையைப் படிக்க முடியவில்லை. சரியான .xlsx, .xls, அல்லது .csv கோப்பைப் பதிவேற்றவும்."));
-    } finally {
-      e.target.value = "";
     }
   };
 
@@ -6903,8 +6775,8 @@ function CreateGuard({
             action: "User Created",
             institution: isCsoScope ? csoInstitution : "All institutions",
             block: isCsoScope ? `${csoInstitution} directory` : "Multi-institution directory",
-            actionDetails: `Imported ${createdList.length} supervisor${createdList.length === 1 ? "" : "s"}`,
-            comments: "NA",
+            actionDetails: `Bulk imported ${createdList.length} supervisor account(s)`,
+            comments: `Spreadsheet import from ${bulkFileName || "template"}`,
             changes: createdList.slice(0, 5).map(item => ({
               field: item.supervisorCode,
               oldVal: "(New Supervisor)",
@@ -6918,8 +6790,6 @@ function CreateGuard({
             (skippedCodes.length > 0 ? ` (${skippedCodes.length} skipped: ${skippedCodes.join(", ")})` : "."),
         );
         setBulkSupRows([]);
-        setBulkFileName("");
-        if (bulkInputRef.current) bulkInputRef.current.value = "";
       } else {
         const validRows = bulkSecRows.filter(r => !r.error);
         if (validRows.length === 0) {
@@ -6975,8 +6845,8 @@ function CreateGuard({
             action: "User Created",
             institution: isCsoScope ? csoInstitution : "All institutions",
             block: isCsoScope ? `${csoInstitution} directory` : "Multi-institution directory",
-            actionDetails: `Imported ${createdList.length} security officer${createdList.length === 1 ? "" : "s"}`,
-            comments: "NA",
+            actionDetails: `Bulk imported ${createdList.length} security account(s)`,
+            comments: `Spreadsheet import from ${bulkFileName || "template"}`,
             changes: createdList.slice(0, 5).map(item => ({
               field: item.guardCode,
               oldVal: "(New Security)",
@@ -6990,8 +6860,6 @@ function CreateGuard({
             (skippedCodes.length > 0 ? ` (${skippedCodes.length} skipped: ${skippedCodes.join(", ")})` : "."),
         );
         setBulkSecRows([]);
-        setBulkFileName("");
-        if (bulkInputRef.current) bulkInputRef.current.value = "";
       }
     } catch {
       setBulkError(tr("Failed to complete bulk import.", "மொத்த இறக்குமதியை முடிக்க முடியவில்லை."));
@@ -7144,8 +7012,8 @@ function CreateGuard({
         action: original.isActive !== updated.isActive ? "User Status Changed" : "Security Assignment Updated",
         institution: isCsoScope ? csoInstitution : (updated.institution || "All institutions"),
         block: updated.currentGate,
-        actionDetails: original.isActive !== updated.isActive ? `Updated status for ${updated.name}` : `Updated security ${updated.name}`,
-        comments: formatAuditComment(editComment),
+        actionDetails: `Updated security details for ${updated.name} (${updated.guardCode})`,
+        comments: editComment.trim() || "Security officer details updated via CSO portal.",
         changes: changes.length > 0 ? changes : [{ field: "Security Record", oldVal: original.name, newVal: updated.name }],
       });
     }
@@ -7240,8 +7108,8 @@ function CreateGuard({
         action: original.isActive !== updated.isActive ? "User Status Changed" : "User Details Updated",
         institution: isCsoScope ? csoInstitution : (updated.institution || "All institutions"),
         block: updated.assignedZone,
-        actionDetails: original.isActive !== updated.isActive ? `Updated status for ${updated.name}` : `Updated supervisor ${updated.name}`,
-        comments: formatAuditComment(editComment),
+        actionDetails: `Updated supervisor details for ${updated.name} (${updated.supervisorCode})`,
+        comments: editComment.trim() || "Campus supervisor details updated via CSO portal.",
         changes: changes.length > 0 ? changes : [{ field: "Supervisor Record", oldVal: original.name, newVal: updated.name }],
       });
     }
@@ -7384,9 +7252,13 @@ function CreateGuard({
         institution: targetInstitution,
         block: assignedPost,
         actionDetails: isSupervisor
-          ? `Created supervisor ${guardName}`
-          : `Created security ${guardName}`,
-        comments: formatAuditComment(supervisorNotes),
+          ? `Created supervisor account ${guardName} (${guardId}) for ${assignedPost}`
+          : `Created security account ${guardName} (${guardId}) at ${assignedPost}`,
+        comments:
+          supervisorNotes.trim() ||
+          (isSupervisor
+            ? "New campus supervisor account onboarding and scope assignment."
+            : "New security account onboarding and shift allocation."),
         changes: [
           { field: "Full Name", oldVal: "(New Account)", newVal: guardName },
           { field: "Role", oldVal: "(New Account)", newVal: isSupervisor ? "Campus Supervisor" : "Security" },
@@ -8390,28 +8262,21 @@ function buildUnifiedIncidentRows(
   unauthorizedEntries: LogRecord[],
   reviews: Record<string, ReviewRecord>,
 ): UnifiedIncidentRow[] {
-  const linkedAccessLogIds = new Set(
-    reports
-      .map(r => String(r.authorisation_details?.access_log_id || "").trim())
-      .filter(Boolean),
-  );
   const reportItems: UnifiedIncidentRow[] = reports.map(report => {
     const { dateTime } = backendTimestampToLocal(report.created_at);
-    const isMisbehave = isMisbehaveReport(report);
-    const isUnauth = !isMisbehave;
+    const isUnauth = report.classification === "UNAUTHORISED";
     const detailsText =
       report.cso_comments?.trim() ||
       report.supervisor_comments?.trim() ||
       report.security_comments?.trim() ||
       report.maintenance_comments?.trim() ||
       (isUnauth ? "Unauthorised incident reported" : "Misbehave alert sent to Supervisor");
-    const upperStatus = String(report.status || "").toUpperCase();
     const tone: "green" | "amber" | "red" | "blue" =
-      upperStatus === "ACTION TAKEN" || upperStatus === "CLOSED"
+      report.status === "ACTION TAKEN"
         ? "green"
-        : upperStatus === "REVOKED"
+        : report.status === "REVOKED"
         ? "red"
-        : isInvestigationCompletedStatus(upperStatus) || upperStatus === "UNDER INVESTIGATION"
+        : report.status === "ESCALATED TO CSO"
         ? "blue"
         : "amber";
     const reporterName = report.reported_by_name || "Security Officer";
@@ -8447,9 +8312,7 @@ function buildUnifiedIncidentRows(
     };
   });
 
-  const accessItems: UnifiedIncidentRow[] = unauthorizedEntries
-    .filter(row => !row.logId || !linkedAccessLogIds.has(String(row.logId)))
-    .map(row => {
+  const accessItems: UnifiedIncidentRow[] = unauthorizedEntries.map(row => {
     const rev = reviewFor(reviews, row);
     const statusLabel = rev.status === "Pending Verification" ? "Unauthorised" : rev.status;
     const tone = rev.status === "Pending Verification" ? "red" : reviewTone(rev.status);
@@ -9482,7 +9345,6 @@ function Alerts({
   deleteLog,
   onAddAuditLog,
   institutionName,
-  session,
 }: {
   go: (screen: Screen) => void;
   back: () => void;
@@ -9493,7 +9355,6 @@ function Alerts({
   deleteLog?: (row: LogRecord) => void;
   onAddAuditLog?: (log: AuditLogItem) => void;
   institutionName?: string;
-  session?: StoredSession | null;
 }) {
   const { isTamil, tr } = useLanguage();
   const csoInstitution = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
@@ -9501,8 +9362,6 @@ function Alerts({
   const scopedAlertLogs =
     role === "cso"
       ? currentLogs.filter(row => normalizeInstitutionName(row.institution || DEFAULT_INSTITUTION) === csoInstitution)
-      : role === "security"
-      ? currentLogs.filter(row => isOwnSecurityRecord(row, session))
       : currentLogs;
   const alertRows = getDedupedAlertRows(scopedAlertLogs, role);
   const [readKeys, setReadKeys] = useState<string[]>([]);
@@ -9549,8 +9408,6 @@ function Alerts({
                   return !inst || normalizeInstitutionName(inst) === csoInstitution;
                 }),
               );
-            } else if (role === "security") {
-              setReportsList(deduped.filter(r => isOwnSecurityReport(r, session)));
             } else {
               setReportsList(deduped);
             }
@@ -10522,25 +10379,13 @@ function Alerts({
 
           const entries: FeedEntry[] = [];
 
-          const linkedAccessLogIds = new Set(
-            reportsList
-              .map(r => String(r.authorisation_details?.access_log_id || "").trim())
-              .filter(Boolean),
-          );
-
           if (isReportPortal) {
             reportsList.forEach(report => {
-              const isMisbehave = isMisbehaveReport(report);
+              const isMisbehave = report.classification === "AUTHORISED";
               if (reportFilter === "alerts" && isMisbehave) return;
               if (reportFilter === "reports" && !isMisbehave) return;
-              const isClosed = isClosedReportStatus(report.status);
-              const isInvDone = isInvestigationCompletedStatus(report.status);
-              const statusRank =
-                report.status === "REPORTED" || report.status === "PENDING REVIEW" || report.status === "UNDER INVESTIGATION"
-                  ? 0
-                  : isInvDone
-                  ? 1
-                  : 2;
+              const isClosed = report.status === "ACTION TAKEN" || report.status === "REVOKED";
+              const statusRank = report.status === "PENDING REVIEW" ? 0 : !isClosed ? 1 : 2;
               const parsedTs = Date.parse(report.created_at || "") || 0;
               entries.push({
                 kind: "report",
@@ -10558,7 +10403,6 @@ function Alerts({
             alertOrder
               .map(key => alertRows.find(row => recordKey(row) === key))
               .filter((row): row is LogRecord => Boolean(row))
-              .filter(row => !row.logId || !linkedAccessLogIds.has(String(row.logId)))
               .forEach(row => {
                 const rev = reviewFor(reviews, row);
                 const isPending =
@@ -10598,8 +10442,9 @@ function Alerts({
             const row = entry.row;
             const review = reviewFor(reviews, row);
             const unread = !readKeys.includes(recordKey(row));
-            const notificationType =
-              review.status === "Verified"
+            const notificationType = role === "warden"
+              ? tr("Unrecognized Hostel Entry", "அடையாளம் தெரியாத விடுதி நுழைவு")
+              : review.status === "Verified"
               ? tr("Verification Completed", "சரிபார்ப்பு முடிந்தது")
               : review.status === "Unauthorised"
               ? tr("Marked Unauthorised", "அனுமதியற்றது எனக் குறிக்கப்பட்டது")
@@ -11523,6 +11368,7 @@ function OverviewAnalyticsBoard({
                         {secondaryArea && <path d={secondaryArea} fill="url(#overviewTrendAmberGrad)" />}
                         {tertiaryArea && <path d={tertiaryArea} fill="url(#overviewTrendRedGrad)" />}
                         {primaryPath && <path d={primaryPath} fill="none" stroke={primary.color} strokeWidth="2.5" strokeLinecap="round" />}
+                        {secondaryPath && <path d={secondaryPath} fill="none" stroke={secondary.color} strokeWidth="2.3" strokeLinecap="round" />}
                         {tertiaryPath && tertiary && <path d={tertiaryPath} fill="none" stroke={tertiary.color} strokeWidth="2.3" strokeLinecap="round" />}
 
                         {trendData.map((d, i) => {
@@ -12624,6 +12470,44 @@ function InstitutionUserDirectory({ go: _go }: { go: (screen: Screen) => void })
   );
 }
 
+function StudentAffairsHome({ go, logs = [] }: { go: (screen: Screen) => void; logs?: LogRecord[] }) {
+  const [studentCount, setStudentCount] = useState(0);
+  const [monthCount, setMonthCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const token = localStorage.getItem("campus_token") || "";
+    fetch(`${API_BASE_URL}/api/v1/students/?institution_id=1&limit=500`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then(r => (r.ok ? r.json() : []))
+      .then(data => {
+        if (!active || !Array.isArray(data)) return;
+        setStudentCount(data.length);
+        const ym = getLocalIsoDate().slice(0, 7);
+        setMonthCount(data.filter((s: any) => String(s?.created_at || "").startsWith(ym)).length);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const todayIso = getLocalIsoDate();
+  const entriesToday = logs.filter(r => (r.dateTime || "").slice(0, 10) === todayIso).length;
+
+  return <>
+    <TopBar title="Campus Secure" subtitle="Student Affairs Portal" action={<Status tone="green">SRMIST</Status>} />
+    <div className="page-content"><ProfileHead role="students" go={go} />
+      <section className="department-hero"><div><span>ACTIVE STUDENTS</span><strong>{studentCount}</strong><p>SRM Institute of Science and Technology records</p></div><div className="round-icon"><Users size={27} /></div></section>
+      <div className="dashboard-stats three"><div><strong>{monthCount}</strong><small>Added this month</small></div><div><strong>{entriesToday}</strong><small>Entries today</small></div><div><strong>0</strong><small>Records updated</small></div></div>
+      <div className="section-heading compact"><div><h2>Quick actions</h2></div></div>
+      <div className="admin-list">
+        <button onClick={() => go("logs")}><span><History size={21} /></span><div><strong>Campus records</strong></div><ChevronRight size={18} /></button>
+        <button onClick={() => go("workload")}><span><FileClock size={21} /></span><div><strong>Officer workload</strong></div><ChevronRight size={18} /></button>
+      </div>
+    </div>
+  </>;
+}
+
 function AdminHome({
   logs,
   reviews = {},
@@ -12863,7 +12747,7 @@ function AdminHome({
         <div className="admin-dashboard-top-wrap">
           <div className="cso-kpi-grid four admin-dashboard-kpis" aria-label="Super Admin Summary Cards">
             <div className="cso-kpi-card blue">
-              <span className="cso-kpi-label">Total Records</span>
+              <span className="cso-kpi-label">Campus Records</span>
               <strong>{totalCampusRecordsCount}</strong>
             </div>
             <div className="cso-kpi-card">
@@ -12954,13 +12838,9 @@ function AdminHome({
 
 function UserAdministration({
   onAddAuditLog,
-  onSessionExpired,
-  liveLocations = [],
 }: {
   go: (screen: Screen) => void;
   onAddAuditLog?: (log: AuditLogItem) => void;
-  onSessionExpired?: () => void;
-  liveLocations?: CampusLocationItem[];
 }) {
   type PortalUserRow = {
     id?: number;
@@ -12972,7 +12852,6 @@ function UserAdministration({
     active: boolean;
     phone?: string;
     department?: string;
-    workLocation?: string;
     notes?: string;
     username?: string;
   };
@@ -12980,6 +12859,8 @@ function UserAdministration({
     "Security": "security",
     "Campus Supervisor": "supervisor",
     "CSO": "cso",
+    "Student Welfare": "welfare",
+    "Hostel Warden": "warden",
     "Institute Manager": "manager",
     "Super admin": "admin",
   };
@@ -12987,9 +12868,12 @@ function UserAdministration({
     security: "Security",
     supervisor: "Campus Supervisor",
     cso: "CSO",
+    welfare: "Student Welfare",
+    warden: "Hostel Warden",
     manager: "Institute Manager",
     admin: "Super admin",
     staff: "Campus Supervisor",
+    students: "Student Welfare",
     "access-supervisor": "Campus Supervisor",
   };
   const [creating, setCreating] = useState(false);
@@ -13000,8 +12884,6 @@ function UserAdministration({
   const [createPhone, setCreatePhone] = useState("");
   const [createEmail, setCreateEmail] = useState("");
   const [createDepartment, setCreateDepartment] = useState("");
-  const [createPassword, setCreatePassword] = useState("");
-  const [showCreatePassword, setShowCreatePassword] = useState(false);
   const [createComment, setCreateComment] = useState("");
   const [query, setQuery] = useState("");
   const [institutionFilter, setInstitutionFilter] = useState("All institutions");
@@ -13029,12 +12911,7 @@ function UserAdministration({
         const res = await fetch(`${API_BASE_URL}/api/v1/users/`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
-        if (!active) return;
-        if (res.status === 401) {
-          onSessionExpired?.();
-          return;
-        }
-        if (!res.ok) return;
+        if (!active || !res.ok) return;
         const data = await res.json();
         if (!Array.isArray(data)) return;
         const mapped: PortalUserRow[] = data.map((u: any) => {
@@ -13055,7 +12932,6 @@ function UserAdministration({
             active: u.is_active !== false,
             phone: u.phone || undefined,
             department: u.department || undefined,
-            workLocation: u.work_location || u.department || undefined,
             notes: u.notes || undefined,
             username: u.username || undefined,
           };
@@ -13069,24 +12945,10 @@ function UserAdministration({
   }, []);
 
   const nextEmpId = `EMP-${String(1001 + users.length).padStart(4, "0")}`;
-  const getBlockLocationOptions = (roleName: string, instName: string, currentVal?: string) => {
-    const isGlobal = (roleName as string) === "Super admin";
-    const normInst = normalizeInstitutionName(instName);
-    const liveForInst = (liveLocations || [])
-      .filter(loc => loc.is_active && (isGlobal || normalizeInstitutionName(loc.institution_name) === normInst))
-      .map(loc => loc.name.trim())
-      .filter(Boolean);
-    const fallbackList = isGlobal
-      ? Object.values(INSTITUTION_BLOCKS).flat()
-      : INSTITUTION_BLOCKS[normInst] || INSTITUTION_BLOCKS[DEFAULT_INSTITUTION] || [];
-    const base = liveForInst.length > 0 ? liveForInst : fallbackList;
-    const trimmedCurrent = (currentVal || "").trim();
-    return Array.from(new Set(trimmedCurrent ? [trimmedCurrent, ...base] : base));
-  };
   const getUserKey = (user: PortalUserRow) => (user.id ? `id:${user.id}` : user.email || `${user.name}::${user.role}`);
   const filteredUsers = users.filter(
     user =>
-      `${user.name} ${user.phone || ""} ${user.role} ${user.workLocation || ""} ${usesMailIdForDesignation(user.role) ? user.email : ""} ${user.institution} ${user.department || ""}`
+      `${user.name} ${user.phone || ""} ${user.role} ${usesMailIdForDesignation(user.role) ? user.email : ""} ${user.institution} ${user.department || ""}`
         .toLowerCase()
         .includes(query.toLowerCase()) &&
       (institutionFilter === "All institutions" || user.institution === institutionFilter) &&
@@ -13108,12 +12970,10 @@ function UserAdministration({
       return;
     }
     const existing = users.find(u => getUserKey(u) === editingEmail);
-    const nextWorkLoc = (draft.workLocation ?? draft.department ?? "").trim();
     const updatedUser: PortalUserRow = {
       ...draft,
       phone: (draft.phone || "").trim(),
-      department: nextWorkLoc,
-      workLocation: nextWorkLoc || undefined,
+      department: (draft.department || "").trim(),
       notes: (draft.notes || "").trim(),
       email: usesMailIdForDesignation(draft.role) ? draft.email : "",
       initials: draft.name.split(" ").map(part => part[0]).join("").slice(0, 2).toUpperCase() || "US",
@@ -13133,26 +12993,17 @@ function UserAdministration({
             full_name: updatedUser.name,
             email: updatedUser.email || null,
             phone: updatedUser.phone || null,
-            department: nextWorkLoc || null,
-            work_location: nextWorkLoc || null,
+            department: updatedUser.department || null,
             notes: updatedUser.notes || null,
             role: roleMapToBackend[updatedUser.role] || "staff",
             institution_id: (roleMapToBackend[updatedUser.role] || "staff") === "admin" ? null : institutionIdFromName(updatedUser.institution),
             is_active: updatedUser.active,
           }),
         });
-        if (res.status === 401) {
-          onSessionExpired?.();
-          return;
-        }
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
           setEditCommentError(errData?.detail || "Failed to update user in backend.");
           return;
-        }
-        const savedUser = await res.json().catch(() => null);
-        if (savedUser && typeof savedUser.work_location === "string" && savedUser.work_location.trim()) {
-          updatedUser.workLocation = savedUser.work_location.trim();
         }
       } catch {
         setEditCommentError("Network error while saving user update.");
@@ -13169,13 +13020,7 @@ function UserAdministration({
       if (usesMailIdForDesignation(updatedUser.role) && existing.email !== updatedUser.email) changes.push({ field: "Official Email", oldVal: existing.email, newVal: updatedUser.email });
       if (existing.role !== updatedUser.role) changes.push({ field: "Role", oldVal: existing.role, newVal: updatedUser.role });
       if (existing.institution !== updatedUser.institution) changes.push({ field: "Institution", oldVal: existing.institution, newVal: updatedUser.institution });
-      if ((existing.workLocation ?? existing.department ?? "") !== (updatedUser.workLocation ?? updatedUser.department ?? "")) {
-        changes.push({
-          field: "Block / Location",
-          oldVal: (existing.workLocation ?? existing.department) || "—",
-          newVal: (updatedUser.workLocation ?? updatedUser.department) || "—",
-        });
-      }
+      if ((existing.department || "") !== (updatedUser.department || "")) changes.push({ field: "Department / Office", oldVal: existing.department || "—", newVal: updatedUser.department || "—" });
       if (existing.active !== updatedUser.active) {
         changes.push({
           field: "Account Status",
@@ -13185,13 +13030,9 @@ function UserAdministration({
       }
       const statusOnlyChanged = existing.active !== updatedUser.active;
       const { timestamp, dateTime } = nowLocalAuditTimestamps();
-      const changeSummary = statusOnlyChanged
-        ? `Updated status for ${updatedUser.name}`
-        : changes.length === 1
-        ? `Updated ${changes[0].field} for ${updatedUser.name}`
-        : changes.length > 1
-        ? `Updated ${changes.length} fields for ${updatedUser.name}`
-        : `Updated user ${updatedUser.name}`;
+      const changeSummary = changes.length > 0
+        ? `Updated ${changes.slice(0, 2).map(c => c.field).join(", ")}${changes.length > 2 ? ` +${changes.length - 2} more` : ""} for ${updatedUser.name}`
+        : `Updated user account details for ${updatedUser.name}`;
       onAddAuditLog({
         id: `AUD-USR-${Date.now()}`,
         timestamp,
@@ -13201,7 +13042,7 @@ function UserAdministration({
         action: statusOnlyChanged ? "User Status Changed" : "User Details Updated",
         institution: updatedUser.institution,
         actionDetails: changeSummary,
-        comments: formatAuditComment(editComment),
+        comments: editComment.trim(),
         changes,
       });
     }
@@ -13217,10 +13058,6 @@ function UserAdministration({
     const trimmedPhone = createPhone.trim();
     const trimmedDept = createDepartment.trim();
     const trimmedNotes = createComment.trim();
-    if (!createPassword.trim()) {
-      setCreateUserError("Please enter a password for this user.");
-      return;
-    }
     const needsMailId = usesMailIdForDesignation(createdRole);
     const trimmedEmail = needsMailId
       ? (createEmail.trim() || `${trimmedName.toLowerCase().replace(/\s+/g, ".")}@campus.edu`)
@@ -13245,17 +13082,12 @@ function UserAdministration({
           role: backendRole,
           phone: trimmedPhone || null,
           department: trimmedDept || null,
-          work_location: trimmedDept || null,
           notes: trimmedNotes || null,
           is_active: true,
           institution_id: backendRole === "admin" ? null : institutionIdFromName(createdInstitution),
-          password: createPassword,
+          password: trimmedPhone || "Campus@123",
         }),
       });
-      if (res.status === 401) {
-        onSessionExpired?.();
-        return;
-      }
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         setCreateUserError(errData?.detail || "Failed to create portal user.");
@@ -13263,15 +13095,14 @@ function UserAdministration({
       }
       const saved = await res.json();
       createdId = saved?.id;
-      const savedWorkLoc = typeof saved?.work_location === "string" ? saved.work_location : (trimmedDept || undefined);
-      setUsers(prev => [
-        { id: createdId, initials, name: trimmedName, role: createdRole, email: trimmedEmail, institution: createdInstitution, active: true, phone: trimmedPhone, department: trimmedDept, workLocation: savedWorkLoc, notes: trimmedNotes, username: usernameSlug },
-        ...prev,
-      ]);
     } catch {
       setCreateUserError("Network error while creating portal user.");
       return;
     }
+    setUsers(prev => [
+      { id: createdId, initials, name: trimmedName, role: createdRole, email: trimmedEmail, institution: createdInstitution, active: true, phone: trimmedPhone, department: trimmedDept, notes: trimmedNotes, username: usernameSlug },
+      ...prev,
+    ]);
     if (onAddAuditLog) {
       const { timestamp, dateTime } = nowLocalAuditTimestamps();
       const auditChanges = [
@@ -13290,8 +13121,8 @@ function UserAdministration({
         editorRole: "Super admin",
         action: "User Created",
         institution: createdInstitution,
-        actionDetails: `Created user ${trimmedName}`,
-        comments: formatAuditComment(createComment),
+        actionDetails: `Created portal user ${trimmedName} (${createdRole})`,
+        comments: createComment.trim() || "Portal account provisioned and role assigned.",
         changes: auditChanges,
       });
     }
@@ -13299,8 +13130,6 @@ function UserAdministration({
     setCreatePhone("");
     setCreateEmail("");
     setCreateDepartment("");
-    setCreatePassword("");
-    setShowCreatePassword(false);
     setCreateComment("");
     setCreated(true);
   };
@@ -13320,7 +13149,7 @@ function UserAdministration({
             <div><span>Institution</span><strong>{createdInstitution}</strong></div>
             <div><span>Status</span><strong>{createdNeedsMailId ? "Invitation pending" : "Active"}</strong></div>
           </section>
-          <Button onClick={() => { setCreated(false); setCreating(false); }}>Back</Button>
+          <Button onClick={() => { setCreated(false); setCreating(false); }}>Return to Portal Users</Button>
         </div>
       </div>
     );
@@ -13331,16 +13160,7 @@ function UserAdministration({
       <div className="page-content cso-web-page">
         <section className="cso-web-toolbar-card">
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-            <button
-              type="button"
-              className="cso-bulk-toggle-btn"
-              onClick={() => {
-                setCreatePassword("");
-                setShowCreatePassword(false);
-                setCreateUserError("");
-                setCreating(false);
-              }}
-            >
+            <button type="button" className="cso-bulk-toggle-btn" onClick={() => setCreating(false)}>
               <ArrowLeft size={15} />
               Back to Portal Users
             </button>
@@ -13380,18 +13200,7 @@ function UserAdministration({
               {(createdRole as string) === "Super admin" ? (
                 <input readOnly value="All Institutions (Global Super Admin)" />
               ) : (
-                <select
-                  value={createdInstitution}
-                  onChange={event => {
-                    const nextInst = event.target.value;
-                    setCreatedInstitution(nextInst);
-                    setCreateUserError("");
-                    const nextOptions = getBlockLocationOptions(createdRole, nextInst);
-                    if (createDepartment && !nextOptions.includes(createDepartment)) {
-                      setCreateDepartment("");
-                    }
-                  }}
-                >
+                <select value={createdInstitution} onChange={event => { setCreatedInstitution(event.target.value); setCreateUserError(""); }}>
                   {institutions.map(item => <option key={item}>{item}</option>)}
                 </select>
               )}
@@ -13403,41 +13212,8 @@ function UserAdministration({
               </label>
             )}
             <label className="field">
-              <span>Block / Location</span>
-              <select
-                value={createDepartment}
-                onChange={e => setCreateDepartment(e.target.value)}
-              >
-                <option value="">Select block/location</option>
-                {getBlockLocationOptions(createdRole, createdInstitution).map(loc => (
-                  <option key={loc} value={loc}>{loc}</option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>Password <b>*</b></span>
-              <div className="password-input">
-                <input
-                  required
-                  type={showCreatePassword ? "text" : "password"}
-                  value={createPassword}
-                  onChange={e => {
-                    setCreatePassword(e.target.value);
-                    if (createUserError) setCreateUserError("");
-                  }}
-                  placeholder="Set user password"
-                  autoComplete="new-password"
-                  style={{ paddingRight: "42px" }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowCreatePassword(prev => !prev)}
-                  aria-label={showCreatePassword ? "Hide password" : "Show password"}
-                  title={showCreatePassword ? "Hide password" : "Show password"}
-                >
-                  {showCreatePassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
+              <span>Department / office</span>
+              <input value={createDepartment} onChange={e => setCreateDepartment(e.target.value)} placeholder="e.g. Campus Security" />
             </label>
             <label className="field form-span-full">
               <span>Comments / Reason</span>
@@ -13503,12 +13279,7 @@ function UserAdministration({
             <button
               type="button"
               className="cso-primary-toolbar-btn manager-filter-btn"
-              onClick={() => {
-                setCreatePassword("");
-                setShowCreatePassword(false);
-                setCreateUserError("");
-                setCreating(true);
-              }}
+              onClick={() => setCreating(true)}
             >
               <UserPlus size={15} />
               Create Portal User
@@ -13562,6 +13333,7 @@ function UserAdministration({
                       <td style={{ textAlign: "center", fontWeight: 700, color: "#64748b" }}>{idx + 1}</td>
                       <td>
                         <div className="admin-user-name-cell">
+                          <span className="admin-user-avatar-sm">{user.initials}</span>
                           <button
                             type="button"
                             className="portal-user-name-link"
@@ -13573,11 +13345,7 @@ function UserAdministration({
                       </td>
                       <td>{emailText}</td>
                       <td>
-                        <span className="admin-role-pill">
-                          {user.role !== "Campus Supervisor" && user.workLocation
-                            ? `${user.role} - ${user.workLocation}`
-                            : user.role}
-                        </span>
+                        <span className="admin-role-pill">{user.role}</span>
                       </td>
                       <td>{user.institution}</td>
                       <td>
@@ -13659,18 +13427,7 @@ function UserAdministration({
                 ) : (
                   <select
                     value={draft.institution}
-                    onChange={event => {
-                      const nextInst = event.target.value;
-                      const currentLoc = (draft.workLocation ?? draft.department ?? "").trim();
-                      const nextOptions = getBlockLocationOptions(draft.role, nextInst);
-                      const keepLoc = currentLoc && nextOptions.includes(currentLoc) ? currentLoc : "";
-                      setDraft(current => ({
-                        ...current,
-                        institution: nextInst,
-                        department: keepLoc,
-                        workLocation: keepLoc,
-                      }));
-                    }}
+                    onChange={event => setDraft(current => ({ ...current, institution: event.target.value }))}
                   >
                     {institutions.map(item => <option key={item}>{item}</option>)}
                   </select>
@@ -13688,26 +13445,12 @@ function UserAdministration({
                 </label>
               )}
               <label className="field">
-                <span>Block / Location</span>
-                <select
-                  value={draft.workLocation ?? draft.department ?? ""}
-                  onChange={event =>
-                    setDraft(current => ({
-                      ...current,
-                      department: event.target.value,
-                      workLocation: event.target.value,
-                    }))
-                  }
-                >
-                  <option value="">Select block/location</option>
-                  {getBlockLocationOptions(
-                    draft.role,
-                    draft.institution,
-                    draft.workLocation ?? draft.department,
-                  ).map(loc => (
-                    <option key={loc} value={loc}>{loc}</option>
-                  ))}
-                </select>
+                <span>Department / office</span>
+                <input
+                  value={draft.department || ""}
+                  onChange={event => setDraft(current => ({ ...current, department: event.target.value }))}
+                  placeholder="e.g. Campus Security"
+                />
               </label>
               <label className="field form-span-full">
                 <span>Account notes / onboarding comments</span>
@@ -13772,11 +13515,12 @@ function Worklog({
   institutionName,
 }: {
   go: (screen: Screen) => void;
-  scope?: "admin" | "security-oversight" | "cso";
+  scope?: "admin" | "student-affairs" | "security-oversight" | "cso";
   session?: StoredSession | null;
   logs?: LogRecord[];
   institutionName?: string;
 }) {
+  const studentAffairsScope = scope === "student-affairs";
   const securityOversightScope = scope === "security-oversight";
   const csoScope = scope === "cso";
   const csoInstitution = institutionName ? normalizeInstitutionName(institutionName) : getSessionInstitution(session);
@@ -13845,8 +13589,10 @@ function Worklog({
       ? ["CSO", "Campus Supervisor", "Security"].includes(item.designation) &&
         normalizeInstitutionName(item.institution) === csoInstitution
       : securityOversightScope
-      ? (isManagerInstitution(item.institution) || item.institution === "All institutions") && ["Campus Supervisor", "Staff", "Security", "CSO"].includes(item.designation)
-      : [...adminPortalDesignations, "Super Admin", "Staff"].includes(item.designation)
+      ? (isManagerInstitution(item.institution) || item.institution === "All institutions") && ["Campus Supervisor", "Hostel Warden", "Staff", "Security", "CSO"].includes(item.designation)
+      : studentAffairsScope
+      ? ["Campus Supervisor", "Security"].includes(item.designation)
+      : [...adminPortalDesignations, "Super Admin", "Staff", "Student Affair"].includes(item.designation)
   );
 
   const rows = accessibleEntries.filter(
@@ -13871,7 +13617,7 @@ function Worklog({
       )
     : logs;
 
-  const selectedOfficer = !csoScope ? rows.find(item => item.name === selectedOfficerName) : undefined;
+  const selectedOfficer = rows.find(item => item.name === selectedOfficerName);
   if (selectedOfficer) {
     return (
       <OfficerDetailView
@@ -13893,8 +13639,8 @@ function Worklog({
     <>
       {!isWebWorklog && (
         <TopBar
-          title={securityOversightScope ? "Worklog" : "User worklog"}
-          subtitle={securityOversightScope ? "SRM Institute of Science and Technology · Security personnel" : "Entries & timing"}
+          title={studentAffairsScope ? "Officer workload" : securityOversightScope ? "Worklog" : "User worklog"}
+          subtitle={studentAffairsScope ? "Campus Supervisors & security" : securityOversightScope ? "SRM Institute of Science and Technology · Security personnel" : "Entries & timing"}
           back={() => go("home")}
         />
       )}
@@ -13916,7 +13662,7 @@ function Worklog({
           </div>
         ) : !isAdminWebWorklog ? (
           <div className="login-summary">
-            <div><strong>{rows.length}</strong><span>{securityOversightScope ? "Worklog sessions" : "User entries"}</span></div>
+            <div><strong>{rows.length}</strong><span>{securityOversightScope ? "Worklog sessions" : studentAffairsScope ? "Officer entries" : "User entries"}</span></div>
             <div><strong>{formatDuration(totalMinutes)}</strong><span>Total logged time</span></div>
           </div>
         ) : null}
@@ -13935,7 +13681,13 @@ function Worklog({
                   <>
                     <option>Campus Supervisor</option>
                     <option>CSO</option>
+                    <option>Hostel Warden</option>
                     <option>Staff</option>
+                    <option>Security</option>
+                  </>
+                ) : studentAffairsScope ? (
+                  <>
+                    <option>Campus Supervisor</option>
                     <option>Security</option>
                   </>
                 ) : (
@@ -14000,13 +13752,13 @@ function Worklog({
           <div className="cso-entries-table-stack">
             <div className="cso-entries-result-bar">
               <div><strong>{rows.length}</strong> <span>worklog {rows.length === 1 ? "entry" : "entries"}</span></div>
-              {!csoScope && <span>Click any officer name to view detailed sessions &amp; scans</span>}
+              <span>Click any officer name to view detailed sessions &amp; scans</span>
             </div>
             {rows.length > 0 ? (
               <SecurityWorklogTable
                 rows={rows}
                 scans={scopedScans}
-                onSelectOfficer={csoScope ? undefined : name => setSelectedOfficerName(name)}
+                onSelectOfficer={name => setSelectedOfficerName(name)}
                 showMisbehaviors={csoScope || isAdminWebWorklog}
                 hideAuthorized={csoScope}
                 scanSummaryByName={csoScope || isAdminWebWorklog ? scanSummaryByName : undefined}
@@ -14042,33 +13794,16 @@ function Worklog({
   );
 }
 
-function normalizeCsoEntryStatus(status: string): "Pending" | "Action Taken" {
-  const upper = String(status || "").trim().toUpperCase();
-  if (
-    upper === "ACTION TAKEN" ||
-    upper === "ACTION_TAKEN" ||
-    upper === "CLOSED" ||
-    upper === "REVOKED" ||
-    upper === "AUTHORIZED" ||
-    upper === "VERIFIED"
-  ) {
-    return "Action Taken";
-  }
-  return "Pending";
-}
-
 function CsoEntries({
   reviews,
   logs,
   institutionName,
   liveLocations = [],
-  onReportUpdated,
 }: {
   reviews: Record<string, ReviewRecord>;
   logs?: LogRecord[];
   institutionName?: string;
   liveLocations?: CampusLocationItem[];
-  onReportUpdated?: (updated: SecurityReport) => void;
 }) {
   const csoInstitution = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
   const [reports, setReports] = useState<SecurityReport[]>([]);
@@ -14193,7 +13928,13 @@ function CsoEntries({
     [dateFilteredRows, locationFilter]
   );
 
-  const statusOptions = ["Pending", "Action Taken"] as const;
+  const formatCsoStatusLabel = (status: string) =>
+    status.trim().toUpperCase() === "ESCALATED TO CSO" ? "Pending" : status;
+
+  const statusOptions = useMemo(
+    () => Array.from(new Set(allIncidentRows.map(item => item.statusLabel).filter(Boolean))),
+    [allIncidentRows]
+  );
 
   const categoryCounts = useMemo(
     () => ({
@@ -14211,11 +13952,11 @@ function CsoEntries({
       if (categoryFilter === "flagged" && !(item.kind === "report" && item.isFlagged)) return false;
       if (categoryFilter === "misbehave" && item.recordType !== "misbehave") return false;
       if (categoryFilter === "unauthorised" && item.recordType !== "unauthorised") return false;
-      const displayStatus = normalizeCsoEntryStatus(item.statusLabel);
-      if (statusFilter !== "all" && displayStatus !== statusFilter) return false;
+      if (statusFilter !== "all" && item.statusLabel !== statusFilter) return false;
+      const displayStatus = formatCsoStatusLabel(item.statusLabel);
       if (
         q &&
-        !`${item.name} ${item.subId} ${item.contact} ${item.location} ${item.reportedBy} ${item.details} ${displayStatus} ${item.kind === "report" && item.isFlagged ? "severe flagged" : ""}`
+        !`${item.name} ${item.subId} ${item.contact} ${item.location} ${item.reportedBy} ${item.details} ${item.statusLabel} ${displayStatus} ${item.kind === "report" && item.isFlagged ? `flagged severity ${item.flagLabel || ""}` : ""}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -14227,14 +13968,10 @@ function CsoEntries({
 
   const tableRows = useMemo(
     () =>
-      filteredRows.map(item => {
-        const normalizedStatus = normalizeCsoEntryStatus(item.statusLabel);
-        return {
-          ...item,
-          statusLabel: normalizedStatus,
-          statusTone: normalizedStatus === "Action Taken" ? ("green" as const) : ("amber" as const),
-        };
-      }),
+      filteredRows.map(item => ({
+        ...item,
+        statusLabel: formatCsoStatusLabel(item.statusLabel),
+      })),
     [filteredRows],
   );
 
@@ -14279,7 +14016,7 @@ function CsoEntries({
           esc(item.name),
           esc(item.location),
           esc(item.reportedBy),
-          esc(normalizeCsoEntryStatus(item.statusLabel)),
+          esc(formatCsoStatusLabel(item.statusLabel)),
           esc(item.displayDateTime),
         ].join(",")
       );
@@ -14392,7 +14129,7 @@ function CsoEntries({
               <option value="all">All Statuses</option>
               {statusOptions.map(status => (
                 <option key={status} value={status}>
-                  {status}
+                  {formatCsoStatusLabel(status)}
                 </option>
               ))}
             </select>
@@ -14446,7 +14183,6 @@ function CsoEntries({
           onReportUpdated={updated => {
             setReports(prev => prev.map(item => (item.report_id === updated.report_id ? updated : item)));
             setSelectedReport(updated);
-            onReportUpdated?.(updated);
           }}
         />
       )}
@@ -14482,16 +14218,9 @@ function CampusEntries({
   const [institution, setInstitution] = useState(isManagerScope || isCsoScope ? DEFAULT_INSTITUTION : "All institutions");
   const [block, setBlock] = useState("All Locations");
   const [category, setCategory] = useState("All Categories");
-  const [statusFilter, setStatusFilter] = useState("All Statuses");
   const [query, setQuery] = useState("");
   const [fromDate, setFromDate] = useState(() => `${getLocalIsoDate()}T00:00`);
   const [toDate, setToDate] = useState(() => `${getLocalIsoDate()}T23:59`);
-  const [draftInstitution, setDraftInstitution] = useState(isManagerScope || isCsoScope ? DEFAULT_INSTITUTION : "All institutions");
-  const [draftBlock, setDraftBlock] = useState("All Locations");
-  const [draftCategory, setDraftCategory] = useState("All Categories");
-  const [draftStatus, setDraftStatus] = useState("All Statuses");
-  const [draftFromDate, setDraftFromDate] = useState(() => `${getLocalIsoDate()}T00:00`);
-  const [draftToDate, setDraftToDate] = useState(() => `${getLocalIsoDate()}T23:59`);
   const [dbLogs, setDbLogs] = useState<LogRecord[] | null>(null);
   const [misbehaviourRows, setMisbehaviourRows] = useState<LogRecord[]>([]);
 
@@ -14554,7 +14283,6 @@ function CampusEntries({
                   : r.status === "ACTION TAKEN"
                   ? "Verified"
                   : "Pending Verification",
-              reportStatus: r.status,
             };
           });
         setMisbehaviourRows(mappedMis);
@@ -14579,25 +14307,24 @@ function CampusEntries({
         ...baseSourceLogs.filter(b => !misbehaviourRows.some(m => m.logId === b.logId)),
       ];
 
-  const locationScopeInst = isManagerScope ? institution : draftInstitution;
   const liveBlockList = liveLocations
     .filter(
       loc =>
         loc.is_active &&
-        (locationScopeInst === "All institutions" || normalizeInstitutionName(loc.institution_name) === normalizeInstitutionName(locationScopeInst)),
+        (institution === "All institutions" || normalizeInstitutionName(loc.institution_name) === normalizeInstitutionName(institution)),
     )
     .map(loc => loc.name.trim())
     .filter(Boolean);
   const staticBlocks = liveBlockList.length > 0
     ? liveBlockList
-    : locationScopeInst === "All institutions"
+    : institution === "All institutions"
     ? ["Main Gate", "Block A", "Block B", "Library Block", "Bharathi Hostel", "Medical College Gate", "Engineering Block", "Hospital Gate"]
-    : (blocksByInst[locationScopeInst] || ["Main Gate", "Block A", "Block B"]);
+    : (blocksByInst[institution] || ["Main Gate", "Block A", "Block B"]);
   const dynamicBlocks = currentSourceLogs
     .filter(row =>
       isManagerScope
         ? isManagerInstitution(row.institution) || assignedGuardNumbers.has(row.guardNumber)
-        : locationScopeInst === "All institutions" || normalizeInstitutionName(row.institution) === locationScopeInst
+        : institution === "All institutions" || normalizeInstitutionName(row.institution) === institution
     )
     .map(row => (isRowUnauthorized(row, reviewFor(reviews, row)) ? getUnauthorizedLocation(row, reviews) : row.block))
     .filter(loc => Boolean(loc && loc !== "Not available"));
@@ -14616,128 +14343,76 @@ function CampusEntries({
   const isMisbehaveRow = (row: LogRecord) =>
     row.accessCategory === "Misbehaviour" || recordCategory(reviews, row) === "Misbehaviour";
 
-  const matchesCampusRecordStatus = (row: LogRecord) => {
-    if (isManagerScope || statusFilter === "All Statuses") return true;
-    const revStatus = reviewFor(reviews, row).status;
-    const rawReportStatus = (row.reportStatus || "").trim().toUpperCase();
-    if (statusFilter === "Pending") {
-      return (
-        revStatus === "Pending Verification" ||
-        rawReportStatus === "PENDING REVIEW" ||
-        rawReportStatus === "ESCALATED TO CSO"
-      );
-    }
-    if (statusFilter === "Action Taken") {
-      return (
-        rawReportStatus === "ACTION TAKEN" ||
-        rawReportStatus === "REVOKED" ||
-        revStatus === "Unauthorised" ||
-        revStatus === "Authorised" ||
-        revStatus === "Revoked"
-      );
-    }
-    return true;
-  };
-
   const rows = baseFilteredRows
     .filter(row =>
-      (category === "All Categories"
+      category === "All Categories"
         ? true
         : category === "Misbehaviour"
         ? isMisbehaveRow(row)
-        : recordCategory(reviews, row) === category) &&
-      matchesCampusRecordStatus(row),
+        : recordCategory(reviews, row) === category,
     )
     .sort((a, b) => b.dateTime.localeCompare(a.dateTime));
 
-  const handleApplyWebEntriesFilters = (event?: FormEvent) => {
-    event?.preventDefault();
-    setInstitution(draftInstitution);
-    setBlock(draftBlock);
-    setCategory(draftCategory);
-    setStatusFilter(draftStatus);
-    setFromDate(draftFromDate);
-    setToDate(draftToDate);
-  };
+  const authorizedTileCount = baseFilteredRows.filter(
+    row => !isMisbehaveRow(row) && recordCategory(reviews, row) === "Authorized",
+  ).length;
+  const unauthorizedTileCount = baseFilteredRows.filter(
+    row => recordCategory(reviews, row) === "Unauthorized",
+  ).length;
+  const misbehaveTileCount = baseFilteredRows.filter(isMisbehaveRow).length;
 
   const resetWebEntriesFilters = () => {
-    const defaultFrom = `${getLocalIsoDate()}T00:00`;
-    const defaultTo = `${getLocalIsoDate()}T23:59`;
     setQuery("");
     if (!isManagerScope) {
       setInstitution("All institutions");
-      setDraftInstitution("All institutions");
     }
     setBlock("All Locations");
-    setDraftBlock("All Locations");
     setCategory("All Categories");
-    setDraftCategory("All Categories");
-    setStatusFilter("All Statuses");
-    setDraftStatus("All Statuses");
-    setFromDate(defaultFrom);
-    setDraftFromDate(defaultFrom);
-    setToDate(defaultTo);
-    setDraftToDate(defaultTo);
+    setFromDate(`${getLocalIsoDate()}T00:00`);
+    setToDate(`${getLocalIsoDate()}T23:59`);
   };
 
   if (isManagerScope || !isCsoScope) {
-    const searchControl = (
-      <div className="cso-inline-search manager-entries-search">
-        <Search size={15} />
-        <input
-          value={query}
-          onChange={event => setQuery(event.target.value)}
-          placeholder={isManagerScope ? "Search name, ID, department or security" : "Search person, institution, department or security"}
-        />
-        {query && (
-          <button
-            type="button"
-            className="cso-inline-clear-btn"
-            onClick={() => setQuery("")}
-            aria-label="Clear entry log search"
-          >
-            <X size={13} />
-          </button>
-        )}
-      </div>
-    );
-
-    const resetButton = (
-      <button type="button" className="cso-bulk-toggle-btn manager-filter-btn" onClick={resetWebEntriesFilters}>
-        <RefreshCw size={14} />
-        Reset
-      </button>
-    );
-
-    const exportCsvButton = (
-      <button
-        type="button"
-        className={`${isManagerScope ? "cso-primary-toolbar-btn" : "cso-bulk-toggle-btn"} manager-filter-btn`}
-        onClick={() => exportRecordsToCsv(rows, reviews, !isManagerScope && category === "Unauthorized")}
-        disabled={rows.length === 0}
-      >
-        <Download size={15} />
-        Export CSV ({rows.length})
-      </button>
-    );
-
     return (
       <div className="page-content cso-web-page">
-        <form
-          className="filter-panel cso-web-filter-card manager-entries-filter-card"
-          onSubmit={handleApplyWebEntriesFilters}
-        >
-          {isManagerScope && (
-            <div className="manager-entries-top-row">
-              {searchControl}
-              <div className="manager-entries-top-actions">
-                {resetButton}
-                {exportCsvButton}
-              </div>
+        <section className="filter-panel cso-web-filter-card manager-entries-filter-card">
+          <div className="manager-entries-top-row">
+            <div className="cso-inline-search manager-entries-search">
+              <Search size={15} />
+              <input
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+                placeholder={isManagerScope ? "Search name, ID, department or security" : "Search person, institution, department or security"}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="cso-inline-clear-btn"
+                  onClick={() => setQuery("")}
+                  aria-label="Clear entry log search"
+                >
+                  <X size={13} />
+                </button>
+              )}
             </div>
-          )}
+            <div className="manager-entries-top-actions">
+              <button type="button" className="cso-bulk-toggle-btn manager-filter-btn" onClick={resetWebEntriesFilters}>
+                <RefreshCw size={14} />
+                Reset
+              </button>
+              <button
+                type="button"
+                className="cso-primary-toolbar-btn manager-filter-btn"
+                onClick={() => exportRecordsToCsv(rows, reviews, !isManagerScope && category === "Unauthorized")}
+                disabled={rows.length === 0}
+              >
+                <Download size={15} />
+                Export CSV ({rows.length})
+              </button>
+            </div>
+          </div>
 
-          <div className={`filter-fields manager-entries-filter-grid ${!isManagerScope ? "admin-campus-filter-grid" : ""}`}>
+          <div className="filter-fields manager-entries-filter-grid">
             <Field label="Institution">
               {isManagerScope ? (
                 <input
@@ -14749,10 +14424,10 @@ function CampusEntries({
                 />
               ) : (
                 <select
-                  value={draftInstitution}
+                  value={institution}
                   onChange={event => {
-                    setDraftInstitution(event.target.value);
-                    setDraftBlock("All Locations");
+                    setInstitution(event.target.value);
+                    setBlock("All Locations");
                   }}
                 >
                   <option>All institutions</option>
@@ -14761,82 +14436,70 @@ function CampusEntries({
               )}
             </Field>
             <Field label="Location">
-              <select
-                value={isManagerScope ? block : draftBlock}
-                onChange={event => {
-                  const val = event.target.value;
-                  if (isManagerScope) setBlock(val);
-                  else setDraftBlock(val);
-                }}
-              >
+              <select value={block} onChange={event => setBlock(event.target.value)}>
                 {availableBlocks.map(item => <option key={item} value={item}>{item}</option>)}
               </select>
             </Field>
             <Field label="Category">
-              <select
-                value={isManagerScope ? category : draftCategory}
-                onChange={event => {
-                  const val = event.target.value;
-                  if (isManagerScope) setCategory(val);
-                  else setDraftCategory(val);
-                }}
-              >
+              <select value={category} onChange={event => setCategory(event.target.value)}>
                 <option value="All Categories">All Categories</option>
                 <option value="Authorized">Authorized</option>
                 <option value="Unauthorized">Unauthorised</option>
                 <option value="Misbehaviour">Misbehave</option>
-                {isManagerScope && <option value="Revoked">Revoked</option>}
+                <option value="Revoked">Revoked</option>
               </select>
             </Field>
-            {!isManagerScope && (
-              <Field label="Status">
-                <select
-                  value={draftStatus}
-                  onChange={event => setDraftStatus(event.target.value)}
-                >
-                  <option value="All Statuses">All Statuses</option>
-                  <option value="Pending">Pending</option>
-                  <option value="Action Taken">Action Taken</option>
-                </select>
-              </Field>
-            )}
             <Field label="From Date & Time">
               <input
                 type="datetime-local"
-                value={isManagerScope ? fromDate : draftFromDate}
-                onChange={event => {
-                  const val = event.target.value;
-                  if (isManagerScope) setFromDate(val);
-                  else setDraftFromDate(val);
-                }}
+                value={fromDate}
+                onChange={event => setFromDate(event.target.value)}
               />
             </Field>
             <Field label="To Date & Time">
               <input
                 type="datetime-local"
-                value={isManagerScope ? toDate : draftToDate}
-                onChange={event => {
-                  const val = event.target.value;
-                  if (isManagerScope) setToDate(val);
-                  else setDraftToDate(val);
-                }}
+                value={toDate}
+                onChange={event => setToDate(event.target.value)}
               />
             </Field>
           </div>
+        </section>
 
-          {!isManagerScope && (
-            <div className="manager-entries-top-row admin-campus-bottom-bar">
-              {searchControl}
-              <div className="manager-entries-top-actions admin-campus-actions-group">
-                <button type="submit" className="cso-primary-toolbar-btn manager-filter-btn">
-                  Apply
-                </button>
-                {resetButton}
-                {exportCsvButton}
-              </div>
+        {!isManagerScope && (
+          <div className="entry-overview three-column">
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setCategory(category === "Authorized" ? "All Categories" : "Authorized")}
+              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCategory(category === "Authorized" ? "All Categories" : "Authorized"); } }}
+              className={`overview-card-clickable ${category === "Authorized" ? "active-filter-green" : ""}`}
+            >
+              <strong>{authorizedTileCount}</strong>
+              <span>Authorized</span>
             </div>
-          )}
-        </form>
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setCategory(category === "Unauthorized" ? "All Categories" : "Unauthorized")}
+              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCategory(category === "Unauthorized" ? "All Categories" : "Unauthorized"); } }}
+              className={`overview-card-clickable ${category === "Unauthorized" ? "active-filter-red" : ""}`}
+            >
+              <strong>{unauthorizedTileCount}</strong>
+              <span>Unauthorized</span>
+            </div>
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setCategory(category === "Misbehaviour" ? "All Categories" : "Misbehaviour")}
+              onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setCategory(category === "Misbehaviour" ? "All Categories" : "Misbehaviour"); } }}
+              className={`overview-card-clickable ${category === "Misbehaviour" ? "active-filter-amber" : ""}`}
+            >
+              <strong>{misbehaveTileCount}</strong>
+              <span>Misbehave</span>
+            </div>
+          </div>
+        )}
 
         <div className="cso-entries-table-stack">
           <div className="manager-log-count cso-entries-result-bar">
@@ -15019,8 +14682,8 @@ function AssignSupervisor({
         action: "Security Assignment Updated",
         institution,
         block,
-        actionDetails: `Assigned ${supervisor} to ${block}`,
-        comments: formatAuditComment(assignComment),
+        actionDetails: `Assigned supervisor ${supervisor} to ${block} (${days} days)`,
+        comments: assignComment.trim() || `Campus supervisor rotation scheduled for ${days} days.`,
         changes: [
           { field: "Supervisor", oldVal: "(Previous Roster)", newVal: supervisor },
           { field: "Institution", oldVal: "—", newVal: institution },
@@ -15045,6 +14708,1209 @@ function AssignSupervisor({
       <Button type="submit" icon={<Check size={17} />}>Assign Campus Supervisor</Button>
     </form>
   </>;
+}
+
+type WelfareLog = { name: string; id: string; department: string; year: string; block: string; time: string; event: "Entry" | "Exit"; residence: "Hosteller" | "Day Scholar"; denied?: string };
+const welfareBlocks = ["Main Gate", "Block A", "Block B", "Library Block", "Hostel Gate"];
+const welfareLogs: WelfareLog[] = [];
+function WelfareHome({ go, logs = [] }: { go: (screen: Screen) => void; logs?: LogRecord[] }) {
+  const todayIso = getLocalIsoDate();
+  const studentLogs = logs.filter(row => row.personType === "Student" && (row.dateTime || "").slice(0, 10) === todayIso);
+  const unauthorized = studentLogs.filter(row => row.accessCategory === "Unauthorized" || row.event === "Denied").length;
+  return <>
+    <TopBar title="Campus Secure" subtitle="Student Welfare Portal" action={<Status tone="green">SRMIST</Status>} />
+    <div className="page-content"><ProfileHead role="welfare" go={go} />
+      <section className="admin-hero"><div><span>STUDENT MOVEMENTS TODAY</span><strong>{studentLogs.length}</strong></div><HeartHandshake size={50} /></section>
+      <div className="dashboard-stats three"><div><strong>{studentLogs.length - unauthorized}</strong><small>Authorized</small></div><div><strong>{unauthorized}</strong><small>Unauthorized</small></div><div><strong>{welfareBlocks.length}</strong><small>Blocks</small></div></div>
+      <div className="section-heading compact" style={{ marginTop: 22 }}>
+        <div><h2>Student Residence Management</h2></div>
+      </div>
+      <div className="admin-list">
+        <button onClick={() => go("accommodation-details")}>
+          <span className="blue-icon"><Home size={21} /></span>
+          <div>
+            <strong>Accommodation Details</strong>
+            <small>View and update student's residence (Hostel / PG / Day Scholar)</small>
+          </div>
+          <ChevronRight size={18} />
+        </button>
+      </div>
+    </div>
+  </>;
+}
+
+const welfareRecords: LogRecord[] = [];
+
+function WelfareBlockLogs({ reviews, logs = [] }: { reviews: Record<string, ReviewRecord>; logs?: LogRecord[] }) {
+  const [block, setBlock] = useState("All Locations");
+  const [category, setCategory] = useState("All Categories");
+  const [query, setQuery] = useState("");
+  const [fromDate, setFromDate] = useState(() => `${getLocalIsoDate()}T00:00`);
+  const [toDate, setToDate] = useState(() => `${getLocalIsoDate()}T23:59`);
+  const sourceStudentLogs = logs.filter(row => row.personType === "Student" && row.accessCategory !== "Visitors");
+  const rows = sourceStudentLogs.filter(row => {
+    const rowLoc = isRowUnauthorized(row, reviewFor(reviews, row)) ? getUnauthorizedLocation(row, reviews) : row.block;
+    return (
+      (block === "All Locations" || rowLoc === block) &&
+      (category === "All Categories" || row.accessCategory === category) &&
+      row.dateTime >= fromDate &&
+      row.dateTime <= toDate &&
+      (!query || `${row.name} ${row.id} ${row.department}`.toLowerCase().includes(query.toLowerCase()))
+    );
+  });
+  return <>
+    <TopBar title="Student logs" subtitle="SRM Institute of Science and Technology · Students only" />
+    <div className="page-content"><div className="search-input"><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search student, register no. or department" />{query && <button onClick={() => setQuery("")}>Clear</button>}</div>
+      <section className="filter-panel admin-filters"><div className="filter-fields"><Field label="Location"><select value={block} onChange={event => setBlock(event.target.value)}><option value="All Locations">All Locations</option>{welfareBlocks.map(item => <option key={item} value={item}>{item}</option>)}</select></Field><Field label="Category"><select value={category} onChange={event => setCategory(event.target.value)}><option>All Categories</option><option>Authorized</option><option>Unauthorized</option></select></Field></div></section>
+      <div className="date-filter admin-date"><label><CalendarDays size={15} /><span>From</span><input type="datetime-local" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>to</span><label><Clock3 size={15} /><span>To</span><input type="datetime-local" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div>
+      <div className="entry-overview two-column">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setCategory(category === "Authorized" ? "All Categories" : "Authorized")}
+          className={`overview-card-clickable ${category === "Authorized" ? "active-filter-green" : ""}`}
+        >
+          <strong>{rows.filter(row => row.accessCategory === "Authorized").length}</strong>
+          <span>Authorized</span>
+        </div>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setCategory(category === "Unauthorized" ? "All Categories" : "Unauthorized")}
+          className={`overview-card-clickable ${category === "Unauthorized" ? "active-filter-red" : ""}`}
+        >
+          <strong>{rows.filter(row => row.accessCategory === "Unauthorized").length}</strong>
+          <span>Unauthorized</span>
+        </div>
+      </div>
+      <AuditTable
+        rows={rows}
+        reviews={reviews}
+        title="STUDENT LOGS"
+        plainNames
+        isUnauthorizedOnly={category === "Unauthorized"}
+      />
+      {rows.length === 0 && <div className="empty-state"><Users size={25} /><strong>No matching student logs</strong><span>Reset or change the filters.</span></div>}
+    </div>
+  </>;
+}
+
+interface AccommodationHistoryItem {
+  id: number;
+  register_number: string;
+  previous_residence_type?: string;
+  previous_details?: Record<string, any>;
+  new_residence_type: string;
+  new_details: Record<string, any>;
+  effective_date: string;
+  updated_by: string;
+  updated_timestamp: string;
+}
+
+function AccommodationDetails({
+  go,
+  back,
+  role,
+  students,
+  onUpdateStudent,
+}: {
+  go: (screen: Screen) => void;
+  back: () => void;
+  role: Role;
+  students: StudentMatch[];
+  onUpdateStudent?: (
+    student: StudentMatch,
+    changeMeta?: { actionDetails: string; comments: string; changes: { field: string; oldVal: string; newVal: string }[] }
+  ) => void;
+}) {
+  const { tr } = useLanguage();
+  const [selectedReg, setSelectedReg] = useState<string>(students[0]?.registerNumber ?? "");
+  useEffect(() => {
+    if (!selectedReg && students.length > 0 && students[0]?.registerNumber) {
+      setSelectedReg(students[0].registerNumber);
+    }
+  }, [students, selectedReg]);
+  const [selectedStudentOverride, setSelectedStudentOverride] = useState<StudentMatch | null>(null);
+  const student = (selectedStudentOverride && selectedStudentOverride.registerNumber === selectedReg)
+    ? selectedStudentOverride
+    : (students.find(s => s.registerNumber === selectedReg) || students[0]);
+
+  // Section A Phone Number (actual student phone retrieved from PostgreSQL)
+  const [studentPhone, setStudentPhone] = useState<string>("");
+
+  // Searchable student selection state
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [apiSearchResults, setApiSearchResults] = useState<StudentMatch[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+
+  // Permitted institutional scope filter (Dr. Kavitha Rao: Student Welfare for Institution B / SRM GROUP OF INSTITUTIONS TRICHY)
+  const isInPermittedScope = (s: { institute?: string; department?: string; registerNumber?: string }) => {
+    if (!s.institute) return true;
+    const inst = s.institute.toLowerCase();
+    return inst.includes("institution b") || inst.includes("srm") || inst.includes("trichy");
+  };
+
+  const permittedStudents = useMemo(() => {
+    return students.filter(isInPermittedScope);
+  }, [students]);
+
+  // Dynamic search from PostgreSQL backend with institutional scope restriction
+  useEffect(() => {
+    if (!isSearchOpen) return;
+    let active = true;
+
+    const fetchResults = async () => {
+      setIsSearching(true);
+      try {
+        const q = searchQuery.trim();
+        const url = q
+          ? `${API_BASE_URL}/api/v1/students/?query=${encodeURIComponent(q)}&institution_id=1`
+          : `${API_BASE_URL}/api/v1/students/?institution_id=1`;
+        const res = await fetch(url);
+        if (res.ok && active) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            const mapped: StudentMatch[] = data.map((item: any) => ({
+              initials: item.initials || item.name.slice(0, 2).toUpperCase(),
+              name: item.name,
+              registerNumber: item.register_number,
+              dateOfBirth: item.date_of_birth,
+              department: item.department,
+              year: item.year_roman || "I Year",
+              batch: item.batch,
+              institute: normalizeInstitutionName(item.institution_name || institutionNameFromId(item.institution_id)),
+              similarity: 100,
+              accommodationType: (item.residence_type === "PG" ? "PG" : item.residence_type?.toLowerCase().includes("day") ? "Day Scholar" : "Hosteller") as any,
+              hostelName: item.hostel_name,
+              roomNumber: item.room_number,
+              routeNumber: item.bus_route,
+              boardingPoint: item.bus_boarding_point,
+              vehicleNumber: item.vehicle_number,
+              photo: item.photo_url,
+              phoneNumber: item.phone_number || item.contact_number,
+              contactNumber: item.contact_number,
+            }));
+            setApiSearchResults(mapped);
+          }
+        }
+      } catch (e) {
+        // offline/fallback to local students
+      } finally {
+        if (active) setIsSearching(false);
+      }
+    };
+
+    const debounce = setTimeout(fetchResults, 150);
+    return () => {
+      active = false;
+      clearTimeout(debounce);
+    };
+  }, [searchQuery, isSearchOpen]);
+
+  // Combined, deduplicated, case-insensitive filtered results for dropdown
+  const displayedResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const map = new Map<string, StudentMatch>();
+
+    // Add API PostgreSQL results within permitted scope
+    apiSearchResults.forEach(s => {
+      if (isInPermittedScope(s)) {
+        map.set(s.registerNumber.toUpperCase(), s);
+      }
+    });
+
+    // Also include matching local permitted students
+    permittedStudents.forEach(s => {
+      const regUpper = s.registerNumber.toUpperCase();
+      if (!map.has(regUpper)) {
+        if (!q || s.name.toLowerCase().includes(q) || s.registerNumber.toLowerCase().includes(q)) {
+          map.set(regUpper, s);
+        }
+      }
+    });
+
+    return Array.from(map.values()).filter(s => {
+      if (!q) return true;
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.registerNumber.toLowerCase().includes(q)
+      );
+    });
+  }, [searchQuery, apiSearchResults, permittedStudents]);
+
+  // Close dropdown on click outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setIsSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const handleSelectStudent = (s: StudentMatch) => {
+    setSelectedStudentOverride(s);
+    setSelectedReg(s.registerNumber);
+    setIsSearchOpen(false);
+    setSearchQuery("");
+    setIsEditing(false);
+    setErrors({});
+    setApiError(null);
+    setSaveSuccess(null);
+  };
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [historyList, setHistoryList] = useState<AccommodationHistoryItem[]>([]);
+
+  // Residence Type
+  const [residenceType, setResidenceType] = useState<"Hosteller" | "PG" | "Day Scholar">("Hosteller");
+
+  // Hosteller Fields
+  const [hostelName, setHostelName] = useState("");
+  const [hostelBlock, setHostelBlock] = useState("");
+  const [roomNumber, setRoomNumber] = useState("");
+  const [hostelAddress, setHostelAddress] = useState("");
+  const [hostelNotes, setHostelNotes] = useState("");
+
+  // PG Fields
+  const [pgName, setPgName] = useState("");
+  const [pgAddress, setPgAddress] = useState("");
+  const [pgContact, setPgContact] = useState("");
+  const [distanceFromCampus, setDistanceFromCampus] = useState("");
+  const [pgNotes, setPgNotes] = useState("");
+
+  // Day Scholar Fields
+  const [residentialAddress, setResidentialAddress] = useState("");
+  const [contactNumber, setContactNumber] = useState("");
+  const [transportationType, setTransportationType] = useState<"College Bus" | "Own Vehicle" | "Other">("College Bus");
+  const [routeNumber, setRouteNumber] = useState("");
+  const [boardingPoint, setBoardingPoint] = useState("");
+  const [vehicleType, setVehicleType] = useState("");
+  const [vehicleNumber, setVehicleNumber] = useState("");
+  const [transportDescription, setTransportDescription] = useState("");
+  const [dayScholarNotes, setDayScholarNotes] = useState("");
+
+  // Inline Validation Errors
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const populateFields = (targetStudent: StudentMatch, apiData?: any) => {
+    if (!targetStudent) return;
+    const rawType = (apiData?.residence_type || targetStudent.accommodationType || "Hosteller") as string;
+    const normType = rawType === "PG" ? "PG" : rawType.toLowerCase().includes("day") ? "Day Scholar" : "Hosteller";
+    setResidenceType(normType);
+
+    setHostelName(apiData?.hostel_name ?? targetStudent.hostelName ?? "");
+    setHostelBlock(apiData?.hostel_block ?? targetStudent.hostelBlock ?? "");
+    setRoomNumber(apiData?.room_number ?? targetStudent.roomNumber ?? "");
+    setHostelAddress(apiData?.hostel_address ?? targetStudent.hostelAddress ?? "");
+    setHostelNotes(apiData?.accommodation_notes ?? targetStudent.accommodationNotes ?? "");
+
+    setPgName(apiData?.pg_name ?? targetStudent.pgName ?? "");
+    setPgAddress(apiData?.pg_address ?? targetStudent.pgAddress ?? "");
+    setPgContact(apiData?.pg_contact ?? targetStudent.pgContact ?? "");
+    setDistanceFromCampus(apiData?.distance_from_campus ?? targetStudent.distanceFromCampus ?? "");
+    setPgNotes(apiData?.accommodation_notes ?? targetStudent.accommodationNotes ?? "");
+
+    setResidentialAddress(apiData?.residential_address ?? targetStudent.residentialAddress ?? "");
+    setContactNumber(apiData?.contact_number ?? targetStudent.contactNumber ?? "");
+    const trans = (apiData?.transportation_type || targetStudent.transportationType || "College Bus") as string;
+    setTransportationType(trans === "Own Vehicle" ? "Own Vehicle" : trans === "Other" ? "Other" : "College Bus");
+    setRouteNumber(apiData?.bus_route ?? targetStudent.routeNumber ?? "");
+    setBoardingPoint(apiData?.bus_boarding_point ?? targetStudent.boardingPoint ?? "");
+    setVehicleType(apiData?.vehicle_type ?? targetStudent.vehicleType ?? "");
+    setVehicleNumber(apiData?.vehicle_number ?? targetStudent.vehicleNumber ?? "");
+    setTransportDescription(apiData?.transport_description ?? targetStudent.transportDescription ?? "");
+    setDayScholarNotes(apiData?.accommodation_notes ?? targetStudent.accommodationNotes ?? "");
+  };
+
+  const fetchBackendData = async (reg: string) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/students/accommodation/${encodeURIComponent(reg)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.history && Array.isArray(data.history)) {
+          setHistoryList(data.history);
+        }
+        const ph = data.phone_number || data.contact_number || student?.phoneNumber || student?.contactNumber || "";
+        setStudentPhone(ph);
+        populateFields(student, data);
+        return;
+      }
+    } catch (e) {
+      // Backend unavailable or offline
+    }
+    const ph = student?.phoneNumber || student?.contactNumber || "";
+    setStudentPhone(ph);
+    populateFields(student);
+  };
+
+  useEffect(() => {
+    setIsEditing(false);
+    setErrors({});
+    setApiError(null);
+    setSaveSuccess(null);
+    if (student) {
+      fetchBackendData(student.registerNumber);
+    }
+  }, [selectedReg]);
+
+  const handleStartEdit = () => {
+    populateFields(student);
+    setErrors({});
+    setApiError(null);
+    setSaveSuccess(null);
+    setIsEditing(true);
+  };
+
+  const handleCancel = () => {
+    populateFields(student);
+    setErrors({});
+    setApiError(null);
+    setIsEditing(false);
+  };
+
+  const handleSave = async () => {
+    const errs: Record<string, string> = {};
+
+    if (residenceType === "Hosteller") {
+      if (!hostelName.trim()) errs.hostelName = "Hostel name is required.";
+      if (!roomNumber.trim()) errs.roomNumber = "Room number is required.";
+    } else if (residenceType === "PG") {
+      if (!pgName.trim()) errs.pgName = "PG name is required.";
+      if (!pgAddress.trim()) errs.pgAddress = "Complete PG address is required.";
+      if (!pgContact.trim()) {
+        errs.pgContact = "Contact number is required.";
+      } else if (!isValidPhoneNumber(pgContact)) {
+        errs.pgContact = "Please enter a valid 10-digit contact number.";
+      }
+    } else if (residenceType === "Day Scholar") {
+      if (!residentialAddress.trim()) errs.residentialAddress = "Complete residential address is required.";
+      if (!contactNumber.trim()) {
+        errs.contactNumber = "Contact number is required.";
+      } else if (!isValidPhoneNumber(contactNumber)) {
+        errs.contactNumber = "Please enter a valid 10-digit contact number.";
+      }
+      if (!transportationType) {
+        errs.transportationType = "Transportation type is required.";
+      } else if (transportationType === "College Bus") {
+        if (!routeNumber.trim()) errs.routeNumber = "Bus route number is required.";
+        if (!boardingPoint.trim()) errs.boardingPoint = "Boarding point is required.";
+      } else if (transportationType === "Own Vehicle") {
+        if (!vehicleType.trim()) errs.vehicleType = "Vehicle type is required.";
+      } else if (transportationType === "Other") {
+        if (!transportDescription.trim()) errs.transportDescription = "Description of travel mode is required.";
+      }
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setErrors(errs);
+      return;
+    }
+
+    setErrors({});
+    setIsSaving(true);
+    setApiError(null);
+
+    const updaterName = roleMeta["welfare"]?.name || "Dr. Kavitha Rao";
+    const todayFormatted = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
+    const nowStr = new Date().toLocaleString();
+
+    const payload = {
+      residence_type: residenceType,
+      hostel_name: residenceType === "Hosteller" ? hostelName.trim() : null,
+      hostel_block: residenceType === "Hosteller" ? (hostelBlock.trim() || null) : null,
+      room_number: residenceType === "Hosteller" ? roomNumber.trim() : null,
+      hostel_address: residenceType === "Hosteller" ? (hostelAddress.trim() || null) : null,
+      pg_name: residenceType === "PG" ? pgName.trim() : null,
+      pg_address: residenceType === "PG" ? pgAddress.trim() : null,
+      pg_contact: residenceType === "PG" ? pgContact.trim() : null,
+      distance_from_campus: residenceType === "PG" ? (distanceFromCampus.trim() || null) : null,
+      residential_address: residenceType === "Day Scholar" ? residentialAddress.trim() : null,
+      contact_number: residenceType === "Day Scholar" ? contactNumber.trim() : null,
+      transportation_type: residenceType === "Day Scholar" ? transportationType : null,
+      bus_route: residenceType === "Day Scholar" && transportationType === "College Bus" ? routeNumber.trim() : null,
+      bus_boarding_point: residenceType === "Day Scholar" && transportationType === "College Bus" ? boardingPoint.trim() : null,
+      vehicle_type: residenceType === "Day Scholar" && transportationType === "Own Vehicle" ? vehicleType.trim() : null,
+      vehicle_number: residenceType === "Day Scholar" && transportationType === "Own Vehicle" ? vehicleNumber.trim() : null,
+      transport_description: residenceType === "Day Scholar" && transportationType === "Other" ? transportDescription.trim() : null,
+      notes: (residenceType === "PG" ? pgNotes.trim() : residenceType === "Day Scholar" ? dayScholarNotes.trim() : hostelNotes.trim()) || null,
+      effective_date: todayFormatted,
+      updated_by: updaterName,
+    };
+
+    let updatedBackendHistory: AccommodationHistoryItem[] | null = null;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/students/accommodation/${encodeURIComponent(student.registerNumber)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.history && Array.isArray(data.history)) {
+          updatedBackendHistory = data.history;
+        }
+      } else {
+        const errJson = await res.json().catch(() => null);
+        if (errJson?.detail) {
+          setApiError(errJson.detail);
+          setIsSaving(false);
+          return;
+        }
+      }
+    } catch (e) {
+      // offline/fallback
+    }
+
+    const updatedStudent: StudentMatch = {
+      ...student,
+      accommodationType: residenceType,
+      hostelName: residenceType === "Hosteller" ? hostelName.trim() : undefined,
+      hostelBlock: residenceType === "Hosteller" ? (hostelBlock.trim() || undefined) : undefined,
+      roomNumber: residenceType === "Hosteller" ? roomNumber.trim() : undefined,
+      hostelAddress: residenceType === "Hosteller" ? (hostelAddress.trim() || undefined) : undefined,
+      pgName: residenceType === "PG" ? pgName.trim() : undefined,
+      pgAddress: residenceType === "PG" ? pgAddress.trim() : undefined,
+      pgContact: residenceType === "PG" ? pgContact.trim() : undefined,
+      distanceFromCampus: residenceType === "PG" ? (distanceFromCampus.trim() || undefined) : undefined,
+      residentialAddress: residenceType === "Day Scholar" ? residentialAddress.trim() : undefined,
+      contactNumber: residenceType === "Day Scholar" ? contactNumber.trim() : undefined,
+      transportationType: residenceType === "Day Scholar" ? transportationType : undefined,
+      routeNumber: (residenceType === "Day Scholar" && transportationType === "College Bus") ? routeNumber.trim() : undefined,
+      boardingPoint: (residenceType === "Day Scholar" && transportationType === "College Bus") ? boardingPoint.trim() : undefined,
+      vehicleType: (residenceType === "Day Scholar" && transportationType === "Own Vehicle") ? vehicleType.trim() : undefined,
+      vehicleNumber: (residenceType === "Day Scholar" && transportationType === "Own Vehicle") ? vehicleNumber.trim() : undefined,
+      transportDescription: (residenceType === "Day Scholar" && transportationType === "Other") ? transportDescription.trim() : undefined,
+      accommodationNotes: (residenceType === "PG" ? pgNotes.trim() : residenceType === "Day Scholar" ? dayScholarNotes.trim() : hostelNotes.trim()) || undefined,
+      residenceUpdatedAt: nowStr,
+      residenceUpdatedBy: updaterName,
+    };
+
+    const changes: { field: string; oldVal: string; newVal: string }[] = [];
+    const checkAccDiff = (field: string, oldV?: string, newV?: string) => {
+      if ((oldV || "") !== (newV || "")) {
+        changes.push({ field, oldVal: oldV || "(empty)", newVal: newV || "(empty)" });
+      }
+    };
+    checkAccDiff("Residence Type", student.accommodationType, residenceType);
+    if (residenceType === "Hosteller") {
+      checkAccDiff("Hostel Name", student.hostelName, updatedStudent.hostelName);
+      checkAccDiff("Room Number", student.roomNumber, updatedStudent.roomNumber);
+    } else if (residenceType === "PG") {
+      checkAccDiff("PG Name", student.pgName, updatedStudent.pgName);
+      checkAccDiff("PG Contact", student.pgContact, updatedStudent.pgContact);
+    } else {
+      checkAccDiff("Transportation Type", student.transportationType, updatedStudent.transportationType);
+      checkAccDiff("Residential Address", student.residentialAddress, updatedStudent.residentialAddress);
+    }
+    const actionDetailsLine =
+      student.accommodationType !== residenceType
+        ? `Changed residence (${student.accommodationType} → ${residenceType}) for ${updatedStudent.name} (${updatedStudent.registerNumber})`
+        : `Updated ${residenceType} accommodation details for ${updatedStudent.name} (${updatedStudent.registerNumber})`;
+    const enteredComment = updatedStudent.accommodationNotes || `Updated ${residenceType} residence details.`;
+
+    if (onUpdateStudent) {
+      onUpdateStudent(updatedStudent, {
+        actionDetails: actionDetailsLine,
+        comments: enteredComment,
+        changes,
+      });
+    }
+
+    if (updatedBackendHistory) {
+      setHistoryList(updatedBackendHistory);
+    } else {
+      const mockHist: AccommodationHistoryItem = {
+        id: Date.now(),
+        register_number: student.registerNumber,
+        previous_residence_type: student.accommodationType,
+        previous_details: {
+          hostelName: student.hostelName,
+          roomNumber: student.roomNumber,
+          pgName: student.pgName,
+          residentialAddress: student.residentialAddress,
+        },
+        new_residence_type: residenceType,
+        new_details: payload,
+        effective_date: todayFormatted,
+        updated_by: updaterName,
+        updated_timestamp: new Date().toISOString(),
+      };
+      setHistoryList(prev => [mockHist, ...prev]);
+    }
+
+    setIsSaving(false);
+    setIsEditing(false);
+    setSaveSuccess(`Accommodation details for ${student.name} (${student.registerNumber}) updated to ${residenceType}.`);
+  };
+
+  if (!student) {
+    return (
+      <>
+        <TopBar title="Accommodation Details" subtitle="Update student residence information" back={back} />
+        <div className="page-content">
+          <div className="empty-state">
+            <Users size={32} />
+            <strong>{students.length === 0 ? "No students enrolled yet" : "No student selected"}</strong>
+            <span>{students.length === 0 ? "Add or bulk-import students first to manage accommodation details." : "Select a student above to view or update accommodation details."}</span>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <TopBar title="Accommodation Details" subtitle="Update student residence information" back={back} />
+      <div className="page-content">
+        {/* Searchable Student Selector */}
+        <section className="student-selector-panel" ref={searchContainerRef}>
+          <div className="field">
+            <span>Select Student</span>
+            <div
+              className={`searchable-student-trigger ${isSearchOpen ? "open" : ""} ${isEditing ? "disabled" : ""}`}
+              onClick={() => {
+                if (!isEditing) {
+                  setIsSearchOpen(prev => !prev);
+                }
+              }}
+              tabIndex={0}
+              role="button"
+              aria-expanded={isSearchOpen}
+              aria-label="Select Student"
+            >
+              <div className="trigger-student-info">
+                <strong>{student.name}</strong>
+                <span className="trigger-reg">({student.registerNumber})</span>
+                <span className="trigger-dept">— {student.department}</span>
+              </div>
+              <ChevronRight
+                size={16}
+                className={`trigger-arrow ${isSearchOpen ? "rotated" : ""}`}
+              />
+            </div>
+
+            {isSearchOpen && (
+              <div className="searchable-student-dropdown">
+                <div className="searchable-input-wrapper">
+                  <Search size={15} className="search-icon" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={searchQuery}
+                    onChange={e => setSearchQuery(e.target.value)}
+                    placeholder="Search by student name or register number..."
+                    className="searchable-search-input"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      className="search-clear-btn"
+                      onClick={() => setSearchQuery("")}
+                      aria-label="Clear search"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+
+                <div className="searchable-results-list">
+                  {isSearching && (
+                    <div className="search-loading">
+                      <span>Searching PostgreSQL database...</span>
+                    </div>
+                  )}
+
+                  {!isSearching && displayedResults.length === 0 && (
+                    <div className="search-no-results">
+                      <span>No matching student found.</span>
+                    </div>
+                  )}
+
+                  {displayedResults.map(s => {
+                    const isSelected = s.registerNumber === selectedReg;
+                    return (
+                      <div
+                        key={s.registerNumber}
+                        className={`searchable-item ${isSelected ? "selected" : ""}`}
+                        onClick={() => handleSelectStudent(s)}
+                      >
+                        <div className="searchable-item-primary">
+                          <span className="searchable-name">{s.name}</span>
+                          <span className="searchable-reg">{s.registerNumber}</span>
+                        </div>
+                        <div className="searchable-item-dept">{s.department}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {saveSuccess && (
+          <div className="accommodation-toast success">
+            <Check size={18} />
+            <span>{saveSuccess}</span>
+            <button type="button" onClick={() => setSaveSuccess(null)} className="toast-dismiss">
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        {apiError && (
+          <div className="accommodation-toast error">
+            <AlertTriangle size={18} />
+            <span>{apiError}</span>
+            <button type="button" onClick={() => setApiError(null)} className="toast-dismiss">
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        {/* SECTION A: STUDENT DETAILS (READ-ONLY) */}
+        <section className="card accommodation-section-card">
+          <div className="card-header-row">
+            <div>
+              <span className="card-kicker">SECTION A</span>
+              <h2 className="card-heading">STUDENT DETAILS</h2>
+            </div>
+            <span className="read-only-pill">Read-only academic record</span>
+          </div>
+
+          <div className="read-only-grid">
+            <div className="data-item">
+              <span className="data-label">Student Name</span>
+              <strong className="data-value">{student.name}</strong>
+            </div>
+            <div className="data-item">
+              <span className="data-label">Register Number</span>
+              <strong className="data-value">{student.registerNumber}</strong>
+            </div>
+            <div className="data-item">
+              <span className="data-label">Phone Number</span>
+              <strong className="data-value">
+                {studentPhone || student?.phoneNumber || student?.contactNumber || "Not Available"}
+              </strong>
+            </div>
+            <div className="data-item">
+              <span className="data-label">Department</span>
+              <strong className="data-value">{student.department}</strong>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION B: RESIDENCE INFORMATION */}
+        <section className="card accommodation-section-card" style={{ marginTop: 16 }}>
+          <div className="card-header-row">
+            <div>
+              <span className="card-kicker">SECTION B</span>
+              <h2 className="card-heading">RESIDENCE INFORMATION</h2>
+            </div>
+            {!isEditing && (
+              <button
+                type="button"
+                className="edit-residence-btn"
+                onClick={handleStartEdit}
+                aria-label="Edit residence information"
+              >
+                <Pencil size={14} />
+                <span>Edit</span>
+              </button>
+            )}
+          </div>
+
+          {!isEditing ? (
+            /* READ-ONLY RESIDENCE VIEW */
+            <div className="residence-readonly-view">
+              <div className="current-residence-bar">
+                <span className="current-residence-label">Current Residence</span>
+                <Status tone={student.accommodationType === "Hosteller" ? "green" : student.accommodationType === "PG" ? "purple" : "blue"}>
+                  {student.accommodationType}
+                </Status>
+              </div>
+
+              <div className="residence-details-list">
+                {student.accommodationType === "Hosteller" && (
+                  <>
+                    <div className="residence-detail-row">
+                      <span>Hostel Name</span>
+                      <strong>{student.hostelName || "Bharathi Hostel"}</strong>
+                    </div>
+                    {student.hostelBlock && (
+                      <div className="residence-detail-row">
+                        <span>Hostel Block</span>
+                        <strong>{student.hostelBlock}</strong>
+                      </div>
+                    )}
+                    <div className="residence-detail-row">
+                      <span>Room Number</span>
+                      <strong>{student.roomNumber || "B-204"}</strong>
+                    </div>
+                    {student.hostelAddress && (
+                      <div className="residence-detail-row multiline">
+                        <span>Hostel Address</span>
+                        <strong>{student.hostelAddress}</strong>
+                      </div>
+                    )}
+                    {student.accommodationNotes && (
+                      <div className="residence-detail-row multiline">
+                        <span>Comments / Notes</span>
+                        <strong>{student.accommodationNotes}</strong>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {student.accommodationType === "PG" && (
+                  <>
+                    <div className="residence-detail-row">
+                      <span>PG Name</span>
+                      <strong>{student.pgName || "Not specified"}</strong>
+                    </div>
+                    <div className="residence-detail-row multiline">
+                      <span>Complete PG Address</span>
+                      <strong>{student.pgAddress || "Not specified"}</strong>
+                    </div>
+                    <div className="residence-detail-row">
+                      <span>Contact Number</span>
+                      <strong>{student.pgContact || "Not specified"}</strong>
+                    </div>
+                    {student.distanceFromCampus && (
+                      <div className="residence-detail-row">
+                        <span>Distance from Campus</span>
+                        <strong>{student.distanceFromCampus}</strong>
+                      </div>
+                    )}
+                    {student.accommodationNotes && (
+                      <div className="residence-detail-row multiline">
+                        <span>Additional Notes</span>
+                        <strong>{student.accommodationNotes}</strong>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {student.accommodationType === "Day Scholar" && (
+                  <>
+                    <div className="residence-detail-row multiline">
+                      <span>Complete Residential Address</span>
+                      <strong>{student.residentialAddress || "Trichy City"}</strong>
+                    </div>
+                    <div className="residence-detail-row">
+                      <span>Contact Number</span>
+                      <strong>{student.contactNumber || "+91 98765 00000"}</strong>
+                    </div>
+                    <div className="residence-detail-row">
+                      <span>Transportation Type</span>
+                      <strong>{student.transportationType || student.transport || "College Bus"}</strong>
+                    </div>
+                    {(student.transportationType === "College Bus" || (!student.transportationType && student.transport === "College Bus")) && (
+                      <>
+                        <div className="residence-detail-row">
+                          <span>Bus Route Number</span>
+                          <strong>{student.routeNumber || "Route 12"}</strong>
+                        </div>
+                        <div className="residence-detail-row">
+                          <span>Boarding Point</span>
+                          <strong>{student.boardingPoint || "Central Bus Stand"}</strong>
+                        </div>
+                      </>
+                    )}
+                    {student.transportationType === "Own Vehicle" && (
+                      <>
+                        <div className="residence-detail-row">
+                          <span>Vehicle Type</span>
+                          <strong>{student.vehicleType || "Two-Wheeler"}</strong>
+                        </div>
+                      </>
+                    )}
+                    {student.transportationType === "Other" && (
+                      <div className="residence-detail-row">
+                        <span>Description of Travel Mode</span>
+                        <strong>{student.transportDescription || "Walking / Public transit"}</strong>
+                      </div>
+                    )}
+                    {student.accommodationNotes && (
+                      <div className="residence-detail-row multiline">
+                        <span>Additional Notes</span>
+                        <strong>{student.accommodationNotes}</strong>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {(student.residenceUpdatedAt || student.residenceUpdatedBy) && (
+                <div className="residence-meta-footer">
+                  <Clock3 size={13} />
+                  <span>
+                    Last updated {student.residenceUpdatedAt ? `on ${student.residenceUpdatedAt}` : ""} {student.residenceUpdatedBy ? `by ${student.residenceUpdatedBy}` : ""}
+                  </span>
+                </div>
+              )}
+            </div>
+          ) : (
+            /* RESIDENCE UPDATE FORM */
+            <div className="residence-edit-form">
+              <div className="edit-form-notice">
+                <span>Select new residence type and enter required details below.</span>
+              </div>
+
+              {/* Residence Type Selection */}
+              <div className="field">
+                <span className="field-title">Residence Type *</span>
+                <div className="residence-type-selector">
+                  {(["Hosteller", "PG", "Day Scholar"] as const).map(type => (
+                    <button
+                      key={type}
+                      type="button"
+                      className={`residence-type-option ${residenceType === type ? "selected" : ""}`}
+                      onClick={() => {
+                        setResidenceType(type);
+                        setErrors({});
+                      }}
+                    >
+                      <span className="residence-radio-indicator">
+                        {residenceType === type && <span className="residence-radio-dot" />}
+                      </span>
+                      <span className="residence-type-title">{type}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* CASE 1: HOSTELLER FIELDS */}
+              {residenceType === "Hosteller" && (
+                <div className="residence-fields-group">
+                  <label className="field">
+                    <span>Hostel Name *</span>
+                    <input
+                      type="text"
+                      value={hostelName}
+                      onChange={e => {
+                        setHostelName(e.target.value);
+                        if (e.target.value.trim()) setErrors(prev => ({ ...prev, hostelName: "" }));
+                      }}
+                      placeholder="e.g. Bharathi Hostel, Cauvery Hostel"
+                    />
+                    {errors.hostelName && <small className="field-error">{errors.hostelName}</small>}
+                  </label>
+
+                  <label className="field">
+                    <span>Hostel Block (Optional)</span>
+                    <input
+                      type="text"
+                      value={hostelBlock}
+                      onChange={e => setHostelBlock(e.target.value)}
+                      placeholder="e.g. Block A, East Wing"
+                    />
+                  </label>
+
+                  <label className="field">
+                    <span>Room Number *</span>
+                    <input
+                      type="text"
+                      value={roomNumber}
+                      onChange={e => {
+                        setRoomNumber(e.target.value);
+                        if (e.target.value.trim()) setErrors(prev => ({ ...prev, roomNumber: "" }));
+                      }}
+                      placeholder="e.g. B-204"
+                    />
+                    {errors.roomNumber && <small className="field-error">{errors.roomNumber}</small>}
+                  </label>
+
+                  <label className="field">
+                    <span>Hostel Address (Optional)</span>
+                    <textarea
+                      rows={2}
+                      value={hostelAddress}
+                      onChange={e => setHostelAddress(e.target.value)}
+                      placeholder="Enter hostel campus location or full address"
+                    />
+                  </label>
+
+                  <label className="field">
+                    <span>{tr("Comments / Reason", "கருத்துகள் / காரணம்")}</span>
+                    <VoiceCommentField
+                      fieldId="warden-hostel-notes"
+                      rows={2}
+                      value={hostelNotes}
+                      onChangeValue={setHostelNotes}
+                      placeholder={tr("Reason or remarks for hostel allocation or change...", "விடுதி ஒதுக்கீடு அல்லது மாற்றத்திற்கான கருத்து / காரணம்...")}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* CASE 2: PG FIELDS */}
+              {residenceType === "PG" && (
+                <div className="residence-fields-group">
+                  <label className="field">
+                    <span>PG Name *</span>
+                    <input
+                      type="text"
+                      value={pgName}
+                      onChange={e => {
+                        setPgName(e.target.value);
+                        if (e.target.value.trim()) setErrors(prev => ({ ...prev, pgName: "" }));
+                      }}
+                      placeholder="e.g. Sri Sai Deluxe PG for Men / Women"
+                    />
+                    {errors.pgName && <small className="field-error">{errors.pgName}</small>}
+                  </label>
+
+                  <label className="field">
+                    <span>Complete PG Address *</span>
+                    <textarea
+                      rows={3}
+                      value={pgAddress}
+                      onChange={e => {
+                        setPgAddress(e.target.value);
+                        if (e.target.value.trim()) setErrors(prev => ({ ...prev, pgAddress: "" }));
+                      }}
+                      placeholder="Enter full postal address, street, landmark, pincode..."
+                    />
+                    {errors.pgAddress && <small className="field-error">{errors.pgAddress}</small>}
+                  </label>
+
+                  <label className="field">
+                    <span>Contact Number *</span>
+                    <input
+                      type="tel"
+                      value={pgContact}
+                      onChange={e => {
+                        setPgContact(e.target.value);
+                        if (e.target.value.trim()) setErrors(prev => ({ ...prev, pgContact: "" }));
+                      }}
+                      placeholder="e.g. 9876543210 or +91 98765 43210"
+                    />
+                    {errors.pgContact && <small className="field-error">{errors.pgContact}</small>}
+                  </label>
+
+                  <label className="field">
+                    <span>Distance from Campus (Optional)</span>
+                    <input
+                      type="text"
+                      value={distanceFromCampus}
+                      onChange={e => setDistanceFromCampus(e.target.value)}
+                      placeholder="e.g. 1.2 km or 500 m"
+                    />
+                  </label>
+
+                  <label className="field">
+                    <span>{tr("Comments / Reason (Optional)", "கருத்துகள் / காரணம் (விருப்பம்)")}</span>
+                    <VoiceCommentField
+                      fieldId="warden-pg-notes"
+                      rows={2}
+                      value={pgNotes}
+                      onChangeValue={setPgNotes}
+                      placeholder={tr("Any relevant warden remarks or reason for change...", "விடுதி காப்பாளர் கருத்துகள் அல்லது மாற்றத்திற்கான காரணம்...")}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* CASE 3: DAY SCHOLAR FIELDS */}
+              {residenceType === "Day Scholar" && (
+                <div className="residence-fields-group">
+                  <label className="field">
+                    <span>Complete Residential Address *</span>
+                    <textarea
+                      rows={3}
+                      value={residentialAddress}
+                      onChange={e => {
+                        setResidentialAddress(e.target.value);
+                        if (e.target.value.trim()) setErrors(prev => ({ ...prev, residentialAddress: "" }));
+                      }}
+                      placeholder="Enter student's permanent or home address with pincode..."
+                    />
+                    {errors.residentialAddress && <small className="field-error">{errors.residentialAddress}</small>}
+                  </label>
+
+                  <label className="field">
+                    <span>Contact Number *</span>
+                    <input
+                      type="tel"
+                      value={contactNumber}
+                      onChange={e => {
+                        setContactNumber(e.target.value);
+                        if (e.target.value.trim()) setErrors(prev => ({ ...prev, contactNumber: "" }));
+                      }}
+                      placeholder="e.g. 9876543210 or +91 98765 43210"
+                    />
+                    {errors.contactNumber && <small className="field-error">{errors.contactNumber}</small>}
+                  </label>
+
+                  <label className="field">
+                    <span>Transportation Type *</span>
+                    <select
+                      value={transportationType}
+                      onChange={e => {
+                        setTransportationType(e.target.value as "College Bus" | "Own Vehicle" | "Other");
+                        setErrors(prev => ({
+                          ...prev,
+                          transportationType: "",
+                          routeNumber: "",
+                          boardingPoint: "",
+                          vehicleType: "",
+                          vehicleNumber: "",
+                          transportDescription: "",
+                        }));
+                      }}
+                    >
+                      <option value="College Bus">College Bus</option>
+                      <option value="Own Vehicle">Own Vehicle</option>
+                      <option value="Other">Other</option>
+                    </select>
+                    {errors.transportationType && <small className="field-error">{errors.transportationType}</small>}
+                  </label>
+
+                  {/* Conditional Transport Fields */}
+                  {transportationType === "College Bus" && (
+                    <>
+                      <label className="field">
+                        <span>Bus Route Number *</span>
+                        <input
+                          type="text"
+                          value={routeNumber}
+                          onChange={e => {
+                            setRouteNumber(e.target.value);
+                            if (e.target.value.trim()) setErrors(prev => ({ ...prev, routeNumber: "" }));
+                          }}
+                          placeholder="e.g. Route 14 or Bus #8"
+                        />
+                        {errors.routeNumber && <small className="field-error">{errors.routeNumber}</small>}
+                      </label>
+
+                      <label className="field">
+                        <span>Boarding Point *</span>
+                        <input
+                          type="text"
+                          value={boardingPoint}
+                          onChange={e => {
+                            setBoardingPoint(e.target.value);
+                            if (e.target.value.trim()) setErrors(prev => ({ ...prev, boardingPoint: "" }));
+                          }}
+                          placeholder="e.g. Trichy Junction or Thillai Nagar"
+                        />
+                        {errors.boardingPoint && <small className="field-error">{errors.boardingPoint}</small>}
+                      </label>
+                    </>
+                  )}
+
+                  {transportationType === "Own Vehicle" && (
+                    <>
+                      <label className="field">
+                        <span>Vehicle Type *</span>
+                        <input
+                          type="text"
+                          value={vehicleType}
+                          onChange={e => {
+                            setVehicleType(e.target.value);
+                            if (e.target.value.trim()) setErrors(prev => ({ ...prev, vehicleType: "" }));
+                          }}
+                          placeholder="e.g. Two-Wheeler (Motorcycle / Scooter) or Four-Wheeler"
+                        />
+                        {errors.vehicleType && <small className="field-error">{errors.vehicleType}</small>}
+                      </label>
+                    </>
+                  )}
+
+                  {transportationType === "Other" && (
+                    <label className="field">
+                      <span>Description of Travel Mode *</span>
+                      <input
+                        type="text"
+                        value={transportDescription}
+                        onChange={e => {
+                          setTransportDescription(e.target.value);
+                          if (e.target.value.trim()) setErrors(prev => ({ ...prev, transportDescription: "" }));
+                        }}
+                        placeholder="e.g. Walking, City Bus, Bicycle, Auto"
+                      />
+                      {errors.transportDescription && <small className="field-error">{errors.transportDescription}</small>}
+                    </label>
+                  )}
+
+                  <label className="field">
+                    <span>{tr("Comments / Reason (Optional)", "கருத்துகள் / காரணம் (விருப்பம்)")}</span>
+                    <VoiceCommentField
+                      fieldId="warden-dayscholar-notes"
+                      rows={2}
+                      value={dayScholarNotes}
+                      onChangeValue={setDayScholarNotes}
+                      placeholder={tr("Reason or notes for day scholar residence details...", "தினசரி மாணவர் இருப்பிட விவரங்களுக்கான கருத்து / காரணம்...")}
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* Form Action Buttons */}
+              <div className="residence-form-actions">
+                <Button variant="secondary" onClick={handleCancel} disabled={isSaving}>
+                  Cancel
+                </Button>
+                <Button variant="primary" onClick={handleSave} disabled={isSaving}>
+                  {isSaving ? "Saving..." : "Save Changes"}
+                </Button>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* ACCOMMODATION HISTORY (AUDIT TRAIL) */}
+        {historyList.length > 0 && (
+          <section className="card accommodation-section-card" style={{ marginTop: 16 }}>
+            <div className="card-header-row">
+              <div>
+                <span className="card-kicker">AUDIT TRAIL</span>
+                <h2 className="card-heading">ACCOMMODATION CHANGE HISTORY</h2>
+              </div>
+            </div>
+            <div className="history-timeline-list">
+              {historyList.map(item => (
+                <div key={item.id} className="history-timeline-item">
+                  <div className="history-item-top">
+                    <span className="history-transition">
+                      <span className="prev-type">{item.previous_residence_type || "Hosteller"}</span>
+                      <ChevronRight size={14} />
+                      <span className="new-type">{item.new_residence_type}</span>
+                    </span>
+                    <span className="history-date">{item.effective_date}</span>
+                  </div>
+                  <div className="history-item-meta">
+                    <span>Updated by {item.updated_by}</span>
+                  </div>
+                  {item.new_details && (
+                    <div className="history-item-details">
+                      {item.new_residence_type === "PG" && item.new_details.pg_name && (
+                        <div>PG: {item.new_details.pg_name} {item.new_details.pg_contact ? `(${item.new_details.pg_contact})` : ""}</div>
+                      )}
+                      {item.new_residence_type === "Hosteller" && item.new_details.hostel_name && (
+                        <div>Hostel: {item.new_details.hostel_name} - Room {item.new_details.room_number || "N/A"}</div>
+                      )}
+                      {item.new_residence_type === "Day Scholar" && (
+                        <div>Transport: {item.new_details.transportation_type || "Day Scholar"}</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </>
+  );
 }
 
 function Profile({ role, session, back, onLogout }: { role: Role; session: StoredSession | null; back: () => void; onLogout: () => void | Promise<void> }) {
@@ -15081,9 +15947,9 @@ function Profile({ role, session, back, onLogout }: { role: Role; session: Store
       </div>
       <section className="profile-card"><div className="profile-avatar large">{initials}</div><h1>{displayName}</h1><p>{translateRoleLabel(isTamil, role, meta.label)}</p><Status tone="green">{tr("Active session", "செயலில் உள்ள அமர்வு")}</Status></section>
       {session?.email && role !== "security" && role !== "supervisor" && <div className="profile-detail-row"><span>{tr("Mail ID", "மின்னஞ்சல்")}</span><strong>{session.email}</strong></div>}
-      {(role === "security" || role === "staff") && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
+      {(role === "security" || role === "warden" || role === "staff") && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
       {role === "supervisor" && <div className="profile-detail-row"><span>{tr("Phone Number", "தொலைபேசி எண்")}</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
-      {(role === "admin" || role === "cso" || role === "manager" || role === "access-supervisor") && <div className="profile-detail-row"><span>Phone Number</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
+      {(role === "students" || role === "welfare" || role === "admin" || role === "cso" || role === "manager" || role === "access-supervisor") && <div className="profile-detail-row"><span>Phone Number</span><strong>{session?.phoneNumber || meta.phoneNumber}</strong></div>}
       <Button variant="danger" onClick={triggerLogout} disabled={loggingOut} icon={<LogOut size={17} />}>{loggingOut ? tr("Logging out...", "வெளியேறுகிறது...") : tr("Log out", "வெளியேறு")}</Button>
     </div>
   </>;
@@ -15143,7 +16009,6 @@ export default function App() {
           if (meData && active) {
             const hydrated: StoredSession = {
               ...saved,
-              userId: typeof meData.id === "number" ? meData.id : saved.userId,
               fullName: meData.full_name || saved.fullName,
               email: meData.email || saved.email,
               phoneNumber: meData.phone || saved.phoneNumber,
@@ -15152,7 +16017,6 @@ export default function App() {
                 typeof meData.institution_id === "number"
                   ? institutionNameFromId(meData.institution_id)
                   : saved.institutionName,
-              workLocation: meData.work_location || meData.department || saved.workLocation,
             };
             await saveSession(hydrated);
             if (!active) return;
@@ -15178,7 +16042,6 @@ export default function App() {
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [biometricScores, setBiometricScores] = useState<Record<string, number> | null>(null);
   const [lowMatchCandidate, setLowMatchCandidate] = useState<LowMatchScanCandidate | null>(null);
-  const [lastScanLogId, setLastScanLogId] = useState<string | null>(null);
   const [liveLocations, setLiveLocations] = useState<CampusLocationItem[]>([]);
 
   useEffect(() => {
@@ -15299,28 +16162,25 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((item: any) => {
-            const actionName = item.action === "UPDATE_ACCOMMODATION" ? "Accommodation Updated" : item.action || "Student Details Updated";
-            return normalizeAuditLogItem({
-              id: item.id || `AUD-${Date.now()}`,
-              timestamp: item.timestamp || new Date().toISOString().replace("T", " ").slice(0, 19),
-              dateTime: item.dateTime || new Date().toISOString(),
-              editedBy: item.editedBy || item.actor || item.userName || "System",
-              editorRole: ((item.editorRole || item.actorRole) === "Admin" ? "Super admin" : (item.editorRole || item.actorRole)) || "Super admin",
-              action: actionName,
-              institution: item.institution ? normalizeInstitutionName(item.institution) : DEFAULT_INSTITUTION,
-              block: item.block,
-              actionDetails:
-                item.actionDetails ||
-                item.details ||
-                (item.target && item.summary
-                  ? `${item.target} — ${item.summary}`
-                  : item.summary || item.target || "Record modified"),
-              comments: formatAuditComment(item.comments, actionName),
-              changes: Array.isArray(item.changes) ? item.changes : undefined,
-              details: item.details && typeof item.details === "object" ? item.details : undefined,
-            });
-          });
+          return parsed.map((item: any) => ({
+            id: item.id || `AUD-${Date.now()}`,
+            timestamp: item.timestamp || new Date().toISOString().replace("T", " ").slice(0, 19),
+            dateTime: item.dateTime || new Date().toISOString(),
+            editedBy: item.editedBy || item.actor || item.userName || "System",
+            editorRole: ((item.editorRole || item.actorRole) === "Admin" ? "Super admin" : (item.editorRole || item.actorRole)) || (item.module === "Student Welfare" ? "Student Welfare" : "Super admin"),
+            action: item.action === "UPDATE_ACCOMMODATION" ? "Accommodation Updated" : item.action || "Student Details Updated",
+            institution: item.institution ? normalizeInstitutionName(item.institution) : DEFAULT_INSTITUTION,
+            block: item.block,
+            actionDetails:
+              item.actionDetails ||
+              item.details ||
+              (item.target && item.summary
+                ? `${item.target} — ${item.summary}`
+                : item.summary || item.target || "Record modified"),
+            comments: item.comments || "—",
+            changes: Array.isArray(item.changes) ? item.changes : undefined,
+            details: item.details && typeof item.details === "object" ? item.details : undefined,
+          }));
         }
       }
     } catch (e) {}
@@ -15328,9 +16188,8 @@ export default function App() {
   });
 
   const addAuditLog = (auditLog: AuditLogItem) => {
-    const normalized = normalizeAuditLogItem(auditLog);
     setAuditLogs(prev => {
-      const updated = [normalized, ...prev];
+      const updated = [auditLog, ...prev];
       try { localStorage.setItem("campus_secure_audit_logs", JSON.stringify(updated)); } catch (e) {}
       return updated;
     });
@@ -15372,6 +16231,7 @@ export default function App() {
 
   const resolveVisibilityRoleKey = (r: Role): VisibilityRoleKey => {
     if (r === "staff" || r === "access-supervisor") return "supervisor";
+    if (r === "students") return "welfare";
     if (r in DEFAULT_ROLE_FIELD_VISIBILITY) return r as VisibilityRoleKey;
     return "security";
   };
@@ -15497,7 +16357,11 @@ export default function App() {
     } else {
       studentMatches.unshift(savedStudent);
     }
-    addAuditLog(auditLog);
+    setAuditLogs(prev => {
+      const updated = [auditLog, ...prev];
+      try { localStorage.setItem("campus_secure_audit_logs", JSON.stringify(updated)); } catch (e) {}
+      return updated;
+    });
 
     return savedStudent;
   };
@@ -15537,7 +16401,11 @@ export default function App() {
     });
     const idx = studentMatches.findIndex(s => s.registerNumber.trim().toUpperCase() === targetRegUpper);
     if (idx !== -1) studentMatches[idx] = normalizedStudent;
-    addAuditLog(auditLog);
+    setAuditLogs(prev => {
+      const updated = [auditLog, ...prev];
+      try { localStorage.setItem("campus_secure_audit_logs", JSON.stringify(updated)); } catch (e) {}
+      return updated;
+    });
 
     try {
       let storedToken = "";
@@ -15576,9 +16444,6 @@ export default function App() {
         contact_number: normalizedStudent.contactNumber || normalizedStudent.phoneNumber || null,
         phone_number: normalizedStudent.phoneNumber || normalizedStudent.contactNumber || null,
         accommodation_notes: normalizedStudent.accommodationNotes || auditLog.comments || null,
-        ...(normalizedStudent.photo && normalizedStudent.photo.startsWith("data:")
-          ? { photo_url: normalizedStudent.photo }
-          : {}),
         updated_by: roleMeta[role]?.name || "Institute Manager",
       };
 
@@ -15635,12 +16500,7 @@ export default function App() {
     }
   };
 
-  const handleBulkImportStudents = async (
-    newStudents: StudentMatch[],
-    auditLog: AuditLogItem,
-    importMeta?: { fileName?: string; comments?: string },
-  ) => {
-    const importBatchId = `BULK-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const handleBulkImportStudents = async (newStudents: StudentMatch[], auditLog: AuditLogItem) => {
     let summary = {
       created_count: 0,
       updated_count: 0,
@@ -15698,10 +16558,7 @@ export default function App() {
         headers,
         body: JSON.stringify({
           upsert_existing: true,
-          updated_by: session?.fullName || roleMeta[role]?.name || "A. Balaji",
-          file_name: importMeta?.fileName || undefined,
-          comments: importMeta?.comments?.trim() || "NA",
-          import_batch_id: importBatchId,
+          updated_by: roleMeta[role]?.name || "A. Balaji",
           records: batchRecords,
         }),
       });
@@ -15766,7 +16623,11 @@ export default function App() {
       });
     }
 
-    addAuditLog(auditLog);
+    setAuditLogs(prev => {
+      const updated = [auditLog, ...prev];
+      try { localStorage.setItem("campus_secure_audit_logs", JSON.stringify(updated)); } catch (e) {}
+      return updated;
+    });
 
     return summary;
   };
@@ -15815,9 +16676,9 @@ export default function App() {
       institution: DEFAULT_INSTITUTION,
       block: "Campus Wide",
       actionDetails: changes.length > 0
-        ? `Updated ${changes.length} visibility field${changes.length === 1 ? "" : "s"}`
-        : "Updated visibility settings",
-      comments: formatAuditComment(comment),
+        ? `Updated log display visibility (${changes.length} field${changes.length > 1 ? "s" : ""})`
+        : "Saved student log field visibility configuration",
+      comments: (comment && comment.trim()) || "Updated Student Log & Scan Field Visibility settings.",
       changes,
     });
   };
@@ -15866,9 +16727,9 @@ export default function App() {
       institution: DEFAULT_INSTITUTION,
       block: "Campus Wide",
       actionDetails: changes.length > 0
-        ? `Updated ${changes.length} manager permission${changes.length === 1 ? "" : "s"}`
-        : "Updated manager permissions",
-      comments: formatAuditComment(comment),
+        ? `Updated Institute Manager permissions (${changes.length} field${changes.length > 1 ? "s" : ""})`
+        : "Saved edit access permissions for Institute Manager role",
+      comments: (comment && comment.trim()) || "Updated field editing permissions for Institute Manager portal.",
       changes,
     });
   };
@@ -16031,14 +16892,13 @@ export default function App() {
       notes?.trim() || "",
     ].filter(Boolean).join(" · ");
 
-    const actor = getActorDisplayIdentity(role, session);
     const newRecord: LogRecord = {
       initials: initials,
       name: personName,
       id: "Not available",
-      institution: actor.institution,
+      institution: role === "cso" ? getSessionInstitution(session) : DEFAULT_INSTITUTION,
       department: "Not available",
-      block: actor.block,
+      block: role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate",
       time: timeStr,
       dateTime: dateTimeStr,
       event: "Denied",
@@ -16048,9 +16908,9 @@ export default function App() {
       accessCategory: "Unauthorized",
       logId: logId,
       phoneNumber: phoneNumber,
-      guard: actor.fullName,
-      guardNumber: actor.guardCode,
-      guardNotes: combinedNotes || `Identity could not be verified at ${actor.block}.`,
+      guard: role === "warden" ? roleMeta.warden.name : role === "staff" ? roleMeta.staff.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
+      guardNumber: role === "warden" ? (roleMeta.warden.supervisorNumber || "WRD-B-0011") : role === "cso" ? (roleMeta.cso.supervisorNumber || "CSO-0001") : role === "supervisor" ? (roleMeta.supervisor.supervisorNumber || "SUP-B-0004") : "GRD-B-0017",
+      guardNotes: combinedNotes || (role === "warden" ? "Identity could not be verified by Warden at Bharathi Hostel." : "Identity could not be verified at the Main Gate."),
       entries: 1,
       decision: "Denied",
       photo: photo || proofPhoto || undefined,
@@ -16071,20 +16931,18 @@ export default function App() {
     const postPayload = {
       name: personName,
       phone_number: phoneNumber,
-      location_block: actor.block,
-      guard_name: actor.fullName,
-      notes: combinedNotes || `Identity could not be verified at ${actor.block}.`,
+      location_block: role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate",
+      guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
+      notes: combinedNotes || (role === "warden" ? "Identity could not be verified by Warden at Bharathi Hostel." : "Identity could not be verified at the Main Gate."),
       image_base64: photo || null,
       proof_photo: proofPhoto || null,
       voice_note: voiceNote || null,
       log_id: logId,
     };
 
-    const unauthHeaders: Record<string, string> = { "Content-Type": "application/json" };
-    if (session?.token) unauthHeaders["Authorization"] = `Bearer ${session.token}`;
     fetch(`${API_BASE_URL}/api/v1/access-logs/unauthorized`, {
       method: "POST",
-      headers: unauthHeaders,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(postPayload),
     }).catch(err => console.warn("Background log save to API failed:", err));
   };
@@ -16116,7 +16974,6 @@ export default function App() {
           const apiKeys = new Set(hydratedMapped.map(recordKey));
           const preservedLocal = prevLogs.filter(local => {
             if (apiKeys.has(recordKey(local))) return false;
-            if (role === "security" && !isOwnSecurityRecord(local, session)) return false;
             if (local.accessCategory === "Unauthorized" && !local.photo && !local.proofPhoto) return false;
             return true;
           });
@@ -16160,7 +17017,7 @@ export default function App() {
   const [stack, setStack] = useState<Screen[]>([]);
   const go = (next: Screen) => {
     if (next === screen) return;
-    const pushed = next === "alerts" || next === "profile" || next === "access-notifications";
+    const pushed = next === "alerts" || next === "profile" || next === "access-notifications" || next === "accommodation-details";
     setStack(current => next === "home" || next === "login" ? [] : pushed ? [...current, screen] : current);
     setScreen(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -16228,19 +17085,18 @@ export default function App() {
       .slice(0, 2)
       .toUpperCase() || (opts.authorized ? "ST" : "EV");
 
-    const actor = getActorDisplayIdentity(role, session);
     const newRecord: LogRecord = {
       initials,
       name: opts.name,
       id: opts.identifier || "Not available",
-      institution: normalizeInstitutionName(opts.institute || actor.institution),
+      institution: normalizeInstitutionName(opts.institute || DEFAULT_INSTITUTION),
       department: opts.department || "Not available",
       year: opts.student?.year ? `Year ${opts.student.year}` : undefined,
       batch: opts.student?.batch,
       residence: opts.student?.accommodationType === "Hosteller" ? "Hosteller" : opts.student?.accommodationType ? "Day scholar" : undefined,
       hostel: opts.student?.hostelName,
       room: opts.student?.roomNumber,
-      block: actor.block,
+      block: role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate",
       time: timeStr,
       dateTime: dateTimeStr,
       event: opts.authorized ? "Entry" : "Denied",
@@ -16249,8 +17105,8 @@ export default function App() {
       category: opts.authorized ? "Internal · Campus" : "Unauthorised visitor",
       accessCategory: opts.authorized ? "Authorized" : "Unauthorized",
       logId: recordId,
-      guard: actor.fullName,
-      guardNumber: actor.guardCode,
+      guard: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
+      guardNumber: role === "warden" ? (roleMeta.warden.supervisorNumber || "WRD-B-0011") : role === "cso" ? (roleMeta.cso.supervisorNumber || "CSO-0001") : role === "supervisor" ? (roleMeta.supervisor.supervisorNumber || "SUP-B-0004") : "GRD-B-0017",
       guardNotes: opts.notes,
       entries: 1,
       decision: opts.authorized ? "Authorised" : "Denied",
@@ -16270,7 +17126,6 @@ export default function App() {
   ) => {
     setCapturedPhoto(capturedImage);
     setBiometricScores(scores ?? null);
-    setLastScanLogId(backendLogId ?? null);
     const nextAttempt = scanAttempts + 1;
     setScanAttempts(nextAttempt);
 
@@ -16301,20 +17156,17 @@ export default function App() {
   const verifyRegister = async (registerNumber: string) => {
     const regTrimmed = registerNumber.trim().toUpperCase();
     const expectedIdentifier = lowMatchCandidate?.registerNumber?.trim().toUpperCase() || undefined;
-    if (role === "security" || role === "supervisor" || role === "cso") {
+    if (role === "security" || role === "warden" || role === "supervisor" || role === "cso") {
       try {
-        const actor = getActorDisplayIdentity(role, session);
-        const headers: Record<string, string> = { "Content-Type": "application/json" };
-        if (session?.token) headers["Authorization"] = `Bearer ${session.token}`;
         const resp = await fetch(`${API_BASE_URL}/api/v1/ai/verify-face`, {
           method: "POST",
-          headers,
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             register_number: regTrimmed,
             expected_identifier: expectedIdentifier,
             image_base64: capturedPhoto,
-            location_block: actor.block,
-            guard_name: actor.fullName,
+            location_block: role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
+            guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
           }),
         });
         if (resp.ok) {
@@ -16358,7 +17210,6 @@ export default function App() {
             go("identity");
             return true;
           }
-          if (data.log_id) setLastScanLogId(String(data.log_id));
           appendScanAccessLog({
             logId: data.log_id,
             name: "External Visitor",
@@ -16574,153 +17425,6 @@ export default function App() {
   };
   const todayPassCount = visitorPasses.filter(pass => pass.createdAt.slice(0, 10) === new Date().toISOString().slice(0, 10) && pass.supervisor === roleMeta["access-supervisor"].name).length;
 
-  const isAuthScreen = screen === "login" || screen === "forgot";
-  const isWebPortal = !isAuthScreen && isWebPortalRole(role);
-  const hasPortalReports =
-    !isAuthScreen &&
-    ["security", "supervisor", "cso", "manager", "admin"].includes(role);
-  const [webReports, setWebReports] = useState<SecurityReport[]>([]);
-  const [webAdminRequests, setWebAdminRequests] = useState<any[]>([]);
-  useEffect(() => {
-    if (!hasPortalReports || !session?.token) {
-      setWebReports([]);
-      setWebAdminRequests([]);
-      return;
-    }
-    let active = true;
-    fetchReports()
-      .then(data => {
-        if (active && Array.isArray(data)) {
-          setWebReports(data);
-        }
-      })
-      .catch(err => {
-        if (active && (err as { status?: number })?.status === 401) {
-          void forceReauthenticate();
-        }
-      });
-    if (role === "admin") {
-      fetch(`${API_BASE_URL}/api/v1/manager-requests/`)
-        .then(res => (res.ok ? res.json() : []))
-        .then(data => {
-          if (active && Array.isArray(data)) {
-            setWebAdminRequests(data);
-          }
-        })
-        .catch(() => {});
-    } else {
-      setWebAdminRequests([]);
-    }
-    return () => {
-      active = false;
-    };
-  }, [hasPortalReports, session?.token, role, screen, logs, reviews]);
-
-  const portalAlertReports = useMemo(() => {
-    const deduped = getDedupedPortalReports(webReports, role);
-    if (role === "security") {
-      return deduped.filter(r => isOwnSecurityReport(r, session));
-    }
-    if (role === "cso") {
-      const csoInst = getSessionInstitution(session);
-      return deduped.filter(r => {
-        const inst =
-          r.institution_name ||
-          (typeof r.institution_id === "number" ? institutionNameFromId(r.institution_id) : undefined);
-        return !inst || normalizeInstitutionName(inst) === csoInst;
-      });
-    }
-    return deduped;
-  }, [webReports, role, session]);
-
-  const portalAlertLogs = useMemo(() => {
-    if (role === "security") {
-      return logs.filter(row => isOwnSecurityRecord(row, session));
-    }
-    if (role === "cso") {
-      const csoInst = getSessionInstitution(session);
-      return logs.filter(row => normalizeInstitutionName(row.institution || DEFAULT_INSTITUTION) === csoInst);
-    }
-    return logs;
-  }, [logs, role, session]);
-
-  const linkedAccessLogIds = useMemo(
-    () =>
-      new Set(
-        webReports
-          .map(r => String(r.authorisation_details?.access_log_id || "").trim())
-          .filter(Boolean),
-      ),
-    [webReports],
-  );
-
-  const webNotifications = useMemo<WebAlertNotification[]>(() => {
-    if (role === "security") return [];
-    const reportItems: WebAlertNotification[] = portalAlertReports
-      .filter(r => !isClosedReportStatus(r.status))
-      .map(r => {
-        const misbehave = isMisbehaveReport(r);
-        return {
-          id: `rpt-${r.report_id}`,
-          kind: misbehave ? "misbehave" : "unauthorised",
-          title: r.person_name || "Incident Alert",
-          subtitle: misbehave
-            ? r.supervisor_comments || r.security_comments || "Misbehaviour report awaiting CSO review"
-            : r.supervisor_comments || r.security_comments || "Unauthorised entry reported for review",
-          location: r.location_block || "Main Gate",
-          time: formatUnauthorizedDateTime(backendTimestampToLocal(r.created_at).dateTime),
-          status: r.status,
-          tone: misbehave ? "amber" : "red",
-        };
-      });
-    const accessItems: WebAlertNotification[] = portalAlertLogs
-      .filter(row => row.accessCategory === "Unauthorized" && (!row.logId || !linkedAccessLogIds.has(String(row.logId))))
-      .slice(0, 12)
-      .map(row => {
-        const rev = reviewFor(reviews, row);
-        const pending = rev.status === "Pending Verification";
-        return {
-          id: `acc-${recordKey(row)}`,
-          kind: "unauthorised",
-          title: getUnauthorizedName(row, reviews),
-          subtitle: getUnauthorizedAction(reviews, row),
-          location: getUnauthorizedLocation(row, reviews),
-          time: getUnauthorizedDateTime(row, reviews),
-          status: pending ? "Pending Verification" : rev.status,
-          tone: pending ? "red" : reviewTone(rev.status),
-        };
-      });
-    return [...reportItems, ...accessItems].slice(0, 15);
-  }, [portalAlertReports, portalAlertLogs, linkedAccessLogIds, reviews, role]);
-
-  const portalAlertsCount = useMemo(() => {
-    const reportCount = portalAlertReports.length;
-    const alertRowCount = getDedupedAlertRows(portalAlertLogs, role).filter(
-      row => !row.logId || !linkedAccessLogIds.has(String(row.logId)),
-    ).length;
-    const requestCount = role === "admin" ? webAdminRequests.length : 0;
-    return reportCount + alertRowCount + requestCount;
-  }, [portalAlertReports, portalAlertLogs, linkedAccessLogIds, role, webAdminRequests]);
-
-  const csoPendingEntriesCount = useMemo(() => {
-    if (role !== "cso") return 0;
-    const csoInstitution = normalizeInstitutionName(getSessionInstitution(session));
-    const scopedReports = webReports.filter(r => {
-      const inst =
-        r.institution_name ||
-        (typeof r.institution_id === "number" ? institutionNameFromId(r.institution_id) : undefined);
-      return !inst || normalizeInstitutionName(inst) === csoInstitution;
-    });
-    const unauthLogs = logs.filter(
-      row =>
-        normalizeInstitutionName(row.institution || DEFAULT_INSTITUTION) === csoInstitution &&
-        (row.accessCategory === "Unauthorized" || isRowUnauthorized(row, reviewFor(reviews, row))),
-    );
-    return buildUnifiedIncidentRows(scopedReports, unauthLogs, reviews).filter(
-      item => normalizeCsoEntryStatus(item.statusLabel) === "Pending",
-    ).length;
-  }, [role, session, webReports, logs, reviews]);
-
   let content: ReactNode;
   if (screen === "login") content = <Login enter={enter} go={go} notice={loginNotice} />;
   else if (screen === "forgot") content = <ForgotPassword go={go} />;
@@ -16730,22 +17434,22 @@ export default function App() {
   else if (screen === "add-student" && role === "cso") content = <AccessDenied role={role} go={go} />;
   else if (screen === "login-logs" && role !== "admin" && role !== "cso") content = <AccessDenied role={role} go={go} />;
   else if (screen === "profile") content = <Profile role={role} session={session} back={back} onLogout={() => { void handleLogout(); }} />;
-  else if (screen === "alerts") content = <Alerts role={role} go={go} back={back} reviews={reviews} updateReview={updateReview} logs={logs} deleteLog={deleteLog} onAddAuditLog={addAuditLog} institutionName={role === "cso" ? getSessionInstitution(session) : undefined} session={session} />;
-  else if (role === "security" || role === "staff") {
-    if (screen === "home") content = <LevelOneHome role={role} go={go} session={session} alertCount={portalAlertsCount} />;
-    else if (screen === "scan") content = <LevelOneScan role={role} go={go} completeScan={completeScan} logs={logs} institutionName={session?.institutionName} session={session} />;
+  else if (screen === "alerts") content = <Alerts role={role} go={go} back={back} reviews={reviews} updateReview={updateReview} logs={logs} deleteLog={deleteLog} onAddAuditLog={addAuditLog} institutionName={role === "cso" ? getSessionInstitution(session) : undefined} />;
+  else if (role === "security" || role === "warden" || role === "staff") {
+    if (screen === "home") content = <LevelOneHome role={role} go={go} />;
+    else if (screen === "scan") content = <LevelOneScan role={role} go={go} completeScan={completeScan} logs={logs} />;
     else if (screen === "logs") content = <Logs role={role} reviews={reviews} logs={logs} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role={role} go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onSessionExpired={() => { void forceReauthenticate(); }} session={session} />;
-    else if (screen === "identity") content = <IdentityResult role={role} go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onSessionExpired={() => { void forceReauthenticate(); }} session={session} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role={role} go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onSessionExpired={() => { void forceReauthenticate(); }} />;
+    else if (screen === "identity") content = <IdentityResult role={role} go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onSessionExpired={() => { void forceReauthenticate(); }} />;
     else if (screen === "unauthorised") {
-      if (role === "security") {
+      if (role === "security" || role === "warden") {
         content = <UnauthorizedNotifiedScreen go={go} />;
       } else {
         content = <UnauthorizedForm role={role} go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
       }
     }
     else if (screen === "success") content = <Success role={role} go={go} />;
-    else content = <LevelOneHome role={role} go={go} session={session} alertCount={portalAlertsCount} />;
+    else content = <LevelOneHome role={role} go={go} />;
   } else if (role === "access-supervisor") {
     if (screen === "visitor-pass") content = <VisitorPassAction go={go} createPass={createVisitorPass} continueToBulk={details => { setBulkEventDetails(details); go("bulk-pass"); }} />;
     else if (screen === "pass-records") content = <VisitorPassRecords passes={visitorPasses} openPass={pass => openVisitorPass(pass, "pass-records")} filters={visitorPassFilters} setFilters={setVisitorPassFilters} />;
@@ -16754,57 +17458,75 @@ export default function App() {
     else if (screen === "access-notifications") content = <AccessNotifications passes={visitorPasses} unread={unreadPassNotifications} setUnread={setUnreadPassNotifications} openPass={pass => openVisitorPass(pass, "access-notifications")} back={back} />;
     else content = <AccessSupervisorHome go={go} todayCount={todayPassCount} />;
   } else if (role === "supervisor") {
-    if (screen === "scan") content = <LevelOneScan role="supervisor" go={go} completeScan={completeScan} logs={logs} session={session} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role="supervisor" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} session={session} />;
-    else if (screen === "identity") content = <IdentityResult role="supervisor" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onAddAuditLog={addAuditLog} session={session} />;
+    if (screen === "scan") content = <LevelOneScan role="supervisor" go={go} completeScan={completeScan} logs={logs} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role="supervisor" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
+    else if (screen === "identity") content = <IdentityResult role="supervisor" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="supervisor" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="supervisor" go={go} />;
-    else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={session?.fullName || roleMeta.supervisor.name} editorRole="Campus Supervisor" />;
+    else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.supervisor.name} editorRole="Campus Supervisor" />;
     else if (screen === "audit" || screen === "logs") content = <Audit go={go} reviews={reviews} logs={logs} />;
-    else content = <SupervisorHome go={go} reviews={reviews} logs={logs} session={session} alertCount={portalAlertsCount} />;
+    else content = <SupervisorHome go={go} reviews={reviews} logs={logs} />;
   } else if (role === "cso") {
     const csoInst = getSessionInstitution(session);
     const csoActorName = session?.fullName || roleMeta.cso.name;
-    if (screen === "scan") content = <LevelOneScan role="cso" go={go} completeScan={completeScan} logs={logs} institutionName={csoInst} session={session} />;
-    else if (screen === "unrecognized") content = <UnrecognizedResult role="cso" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} lastScanLogId={lastScanLogId} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} session={session} />;
-    else if (screen === "identity") content = <IdentityResult role="cso" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onAddAuditLog={addAuditLog} session={session} />;
+    if (screen === "scan") content = <LevelOneScan role="cso" go={go} completeScan={completeScan} logs={logs} institutionName={csoInst} />;
+    else if (screen === "unrecognized") content = <UnrecognizedResult role="cso" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
+    else if (screen === "identity") content = <IdentityResult role="cso" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="cso" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
     else if (screen === "success") content = <Success role="cso" go={go} />;
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} csoPermissions={csoEditPermissions} />;
     else if (screen === "create-guard") content = <CreateGuard accountType="security" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} csoPermissions={csoEditPermissions} />;
     else if (screen === "create-supervisor") content = <CreateGuard accountType="supervisor" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} csoPermissions={csoEditPermissions} />;
-    else if (screen === "campus-entries") content = (
-      <CsoEntries
-        reviews={reviews}
-        logs={logs}
-        institutionName={csoInst}
-        liveLocations={liveLocations}
-        onReportUpdated={updated =>
-          setWebReports(prev => prev.map(item => (item.report_id === updated.report_id ? updated : item)))
-        }
-      />
-    );
+    else if (screen === "campus-entries") content = <CsoEntries reviews={reviews} logs={logs} institutionName={csoInst} liveLocations={liveLocations} />;
     else if (screen === "audit" || screen === "logs" || screen === "manager-students" || screen === "add-student") content = <AccessDenied role={role} go={go} />;
     else if (screen === "login-logs") content = <Worklog go={go} scope="cso" session={session} logs={logs} institutionName={csoInst} />;
     else content = <OversightHome role="cso" go={go} logs={logs} reviews={reviews} institutionName={csoInst} liveLocations={liveLocations} />;
+  } else if (role === "welfare") {
+    if (screen === "welfare-logs") content = <WelfareBlockLogs reviews={reviews} logs={logs} />;
+    else if (screen === "accommodation-details") content = (
+      <AccommodationDetails
+        go={go}
+        back={back}
+        role={role}
+        students={studentsList}
+        onUpdateStudent={(updatedStudent, changeMeta) => {
+          const { timestamp, dateTime } = nowLocalAuditTimestamps();
+          const auditLog: AuditLogItem = {
+            id: `AUD-ACC-${Date.now()}`,
+            timestamp,
+            dateTime,
+            editedBy: roleMeta["welfare"]?.name || "Dr. Kavitha Rao",
+            editorRole: "Student Welfare",
+            action: "Accommodation Updated",
+            institution: DEFAULT_INSTITUTION,
+            block: updatedStudent.hostelName || "Main Campus",
+            actionDetails:
+              changeMeta?.actionDetails ||
+              `Updated residence to ${updatedStudent.accommodationType} for ${updatedStudent.name} (${updatedStudent.registerNumber})`,
+            comments:
+              changeMeta?.comments ||
+              updatedStudent.accommodationNotes ||
+              `Updated ${updatedStudent.accommodationType} residence details.`,
+            changes: changeMeta?.changes,
+          };
+          handleUpdateStudent(updatedStudent, auditLog);
+        }}
+      />
+    );
+    else content = <WelfareHome go={go} logs={logs} />;
   } else if (role === "manager") {
-    const managerInst = getSessionInstitution(session);
-    const managerActorName = session?.fullName || roleMeta.manager.name;
-    if (screen === "manager-students") content = <ManagerStudentDirectory go={go} students={studentsList} onUpdateStudent={handleUpdateStudent} permissions={managerEditPermissions} editorName={managerActorName} editorRole="Institute Manager" onAddAuditLog={addAuditLog} institutionName={managerInst} />;
-    else if (screen === "add-student") content = <ManualAddStudent go={go} onAddStudent={handleAddStudent} editorName={managerActorName} editorRole="Institute Manager" institutionName={managerInst} />;
+    if (screen === "manager-students") content = <ManagerStudentDirectory go={go} students={studentsList} onUpdateStudent={handleUpdateStudent} permissions={managerEditPermissions} editorName={roleMeta.manager.name} editorRole="Institute Manager" onAddAuditLog={addAuditLog} />;
+    else if (screen === "add-student") content = <ManualAddStudent go={go} onAddStudent={handleAddStudent} editorName={roleMeta.manager.name} editorRole="Institute Manager" />;
     else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} scope="institution" fieldVisibility={effectiveFieldVisibility} logs={logs} />;
     else if (screen === "institution-users") content = <InstitutionUserDirectory go={go} />;
     else if (screen === "admin-audit-logs") content = <AuditLogsTable go={go} auditLogs={auditLogs} scope="institution" />;
     else content = <OversightHome role={role} go={go} logs={logs} reviews={reviews} />;
   } else if (role === "admin") {
-    const adminActorName = session?.fullName || roleMeta.admin.name;
-    if (screen === "users") content = <UserAdministration go={go} onAddAuditLog={addAuditLog} liveLocations={liveLocations} onSessionExpired={() => { void forceReauthenticate(); }} />;
-    else if (screen === "manager-students") content = <ManagerStudentDirectory go={go} students={studentsList} onUpdateStudent={handleUpdateStudent} permissions={DEFAULT_MANAGER_EDIT_PERMISSIONS} editorName={adminActorName} editorRole="Super admin" onAddAuditLog={addAuditLog} />;
-    else if (screen === "add-student") content = <ManualAddStudent go={go} onAddStudent={handleAddStudent} editorName={adminActorName} editorRole="Super admin" />;
+    if (screen === "users") content = <UserAdministration go={go} onAddAuditLog={addAuditLog} />;
     else if (screen === "admin-locations") content = <AdminLocationsDirectory go={(s: string) => go(s as Screen)} onLocationsChanged={setLiveLocations} onAddAuditLog={addAuditLog} />;
     else if (screen === "campus-entries") content = <CampusEntries go={go} reviews={reviews} fieldVisibility={effectiveFieldVisibility} logs={logs} liveLocations={liveLocations} />;
     else if (screen === "login-logs") content = <Worklog go={go} session={session} logs={logs} />;
-    else if (screen === "admin-bulk-students") content = <AdminBulkStudentImport go={go} onBulkImport={handleBulkImportStudents} auditLogs={auditLogs} students={studentsList} />;
+    else if (screen === "admin-bulk-students") content = <AdminBulkStudentImport go={go} onBulkImport={handleBulkImportStudents} />;
     else if (screen === "admin-audit-logs") content = <AuditLogsTable go={go} auditLogs={auditLogs} scope="admin" />;
     else if (screen === "admin-access-settings") content = <AdminAccessSettings go={go} fieldVisibility={adminLogFieldVisibility} onSaveFieldVisibility={handleSaveFieldVisibility} roleFieldVisibility={roleFieldVisibility} onSaveRoleFieldVisibility={handleSaveRoleFieldVisibility} permissions={managerEditPermissions} onSavePermissions={handleSaveManagerPermissions} csoPermissions={csoEditPermissions} onSaveCsoPermissions={handleSaveCsoPermissions} />;
     else if (screen === "admin-db-clearance") content = <AdminDbClearance go={(s: string) => go(s as Screen)} onAddAuditLog={addAuditLog} onDataCleared={scope => {
@@ -16850,10 +17572,93 @@ export default function App() {
     }} />;
     else content = <AdminHome go={go} logs={logs} reviews={reviews} liveLocations={liveLocations} />;
   } else {
-    content = <LevelOneHome role="security" go={go} session={session} alertCount={portalAlertsCount} />;
+    if (screen === "logs") content = <Logs role="students" reviews={reviews} logs={logs} />;
+    else if (screen === "workload") content = <Worklog go={go} scope="student-affairs" session={session} logs={logs} />;
+    else content = <StudentAffairsHome go={go} logs={logs} />;
   }
 
-  const navScreens: Screen[] = ["home", "scan", "logs", "assignments", "audit", "users", "institution-users", "campus-entries", "login-logs", "visitor-pass", "pass-records", "manager-students", "admin-locations", "admin-audit-logs", "admin-access-settings", "admin-db-clearance", "admin-bulk-students", "admin-securities"];
+  const isAuthScreen = screen === "login" || screen === "forgot";
+  const isWebPortal = !isAuthScreen && isWebPortalRole(role);
+  const hasPortalReports =
+    screen !== "login" &&
+    screen !== "forgot" &&
+    ["security", "supervisor", "cso", "manager", "admin"].includes(role);
+  const [webReports, setWebReports] = useState<SecurityReport[]>([]);
+  const [webAdminRequests, setWebAdminRequests] = useState<any[]>([]);
+  useEffect(() => {
+    if (!hasPortalReports || !session?.token) {
+      setWebReports([]);
+      setWebAdminRequests([]);
+      return;
+    }
+    let active = true;
+    fetchReports()
+      .then(data => {
+        if (active && Array.isArray(data)) {
+          setWebReports(data);
+        }
+      })
+      .catch(() => {});
+    if (role === "admin") {
+      fetch(`${API_BASE_URL}/api/v1/manager-requests/`)
+        .then(res => (res.ok ? res.json() : []))
+        .then(data => {
+          if (active && Array.isArray(data)) {
+            setWebAdminRequests(data);
+          }
+        })
+        .catch(() => {});
+    } else {
+      setWebAdminRequests([]);
+    }
+    return () => {
+      active = false;
+    };
+  }, [hasPortalReports, session?.token, role, screen, logs, reviews]);
+
+  const webNotifications = useMemo<WebAlertNotification[]>(() => {
+    const reportItems: WebAlertNotification[] = webReports
+      .filter(r => r.status !== "ACTION TAKEN" && r.status !== "REVOKED")
+      .map(r => ({
+        id: `rpt-${r.report_id}`,
+        kind: r.classification === "UNAUTHORISED" ? "unauthorised" : "misbehave",
+        title: r.person_name || "Incident Alert",
+        subtitle:
+          r.classification === "UNAUTHORISED"
+            ? r.security_comments || "Unauthorised entry escalated for review"
+            : r.security_comments || "Misbehaviour report awaiting CSO review",
+        location: r.location_block || "Main Gate",
+        time: formatUnauthorizedDateTime(backendTimestampToLocal(r.created_at).dateTime),
+        status: r.status,
+        tone: r.classification === "UNAUTHORISED" ? "red" : "amber",
+      }));
+    const accessItems: WebAlertNotification[] = logs
+      .filter(row => row.accessCategory === "Unauthorized")
+      .slice(0, 12)
+      .map(row => {
+        const rev = reviewFor(reviews, row);
+        const pending = rev.status === "Pending Verification";
+        return {
+          id: `acc-${recordKey(row)}`,
+          kind: "unauthorised",
+          title: getUnauthorizedName(row, reviews),
+          subtitle: getUnauthorizedAction(reviews, row),
+          location: getUnauthorizedLocation(row, reviews),
+          time: getUnauthorizedDateTime(row, reviews),
+          status: pending ? "Pending Verification" : rev.status,
+          tone: pending ? "red" : reviewTone(rev.status),
+        };
+      });
+    return [...reportItems, ...accessItems].slice(0, 15);
+  }, [webReports, logs, reviews]);
+
+  const portalAlertsCount = useMemo(() => {
+    const reportCount = getDedupedPortalReports(webReports, role).length;
+    const alertRowCount = getDedupedAlertRows(logs, role).length;
+    const requestCount = role === "admin" ? webAdminRequests.length : 0;
+    return reportCount + alertRowCount + requestCount;
+  }, [webReports, logs, role, webAdminRequests]);
+  const navScreens: Screen[] = ["home", "scan", "logs", "workload", "assignments", "audit", "users", "institution-users", "campus-entries", "login-logs", "visitor-pass", "pass-records", "welfare-logs", "manager-students", "admin-locations", "admin-audit-logs", "admin-access-settings", "admin-db-clearance", "admin-bulk-students", "admin-securities", "accommodation-details"];
   const showNav = !isWebPortal && screen !== "login" && (navScreens.includes(screen) || (role === "manager" && screen === "profile"));
   return (
     <LanguageProvider activeRole={isAuthScreen ? "" : role}>
@@ -16867,7 +17672,6 @@ export default function App() {
           session={session}
           onLogout={() => { void handleLogout(); }}
           alertCount={portalAlertsCount}
-          pendingEntriesCount={csoPendingEntriesCount}
           notifications={webNotifications}
         >
           {content}

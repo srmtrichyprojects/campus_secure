@@ -98,7 +98,7 @@ def record_maintenance(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _require_exact_roles(current_user, ("supervisor", "cso"))
+    _require_exact_roles(current_user, ("supervisor",))
     return report_service.record_maintenance(
         db,
         report_id,
@@ -124,19 +124,7 @@ def escalate_report(
         current_user,
         proof_photo=payload.proof_photo,
         voice_note=payload.voice_note,
-        questionnaire=payload.questionnaire.model_dump() if payload.questionnaire else None,
     )
-
-
-@router.post("/{report_id}/cso-notes", response_model=ReportOut)
-def save_cso_notes(
-    report_id: str,
-    payload: ReportCommentActionRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    _require_exact_roles(current_user, ("cso",))
-    return report_service.save_cso_notes(db, report_id, payload.comments, current_user)
 
 
 @router.post("/{report_id}/action", response_model=ReportOut)
@@ -146,25 +134,8 @@ def take_cso_action(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _require_exact_roles(current_user, ("cso",))
-    return report_service.take_cso_action(
-        db,
-        report_id,
-        payload.comments,
-        current_user,
-        cso_notes=payload.cso_notes,
-        close_case=bool(payload.close_case),
-    )
-
-
-@router.post("/{report_id}/close", response_model=ReportOut)
-def close_report(
-    report_id: str,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    _require_exact_roles(current_user, ("cso",))
-    return report_service.close_report(db, report_id, current_user)
+    _require_exact_roles(current_user, ("cso", "manager"))
+    return report_service.take_cso_action(db, report_id, payload.comments, current_user)
 
 
 @router.post("/{report_id}/revoke", response_model=ReportOut)
@@ -174,7 +145,7 @@ def revoke_report(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    _require_exact_roles(current_user, ("cso",))
+    _require_exact_roles(current_user, ("cso", "manager"))
     return report_service.revoke_report(db, report_id, payload.reason or "", current_user)
 
 

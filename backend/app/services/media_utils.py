@@ -1,6 +1,5 @@
 import base64
 import os
-import shutil
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
@@ -11,39 +10,6 @@ import numpy as np
 from app.core.config import settings
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
-
-
-def sync_student_photos_to_public() -> int:
-    """
-    Ensure enrolled student photos stored in LOCAL_STORAGE_DIR/student_photos
-    are also mirrored into public/faces/enrolled (and vice versa) so frontend
-    /faces/enrolled/<file> requests resolve consistently across checkouts.
-    """
-    if is_serverless_env():
-        return 0
-    copied = 0
-    try:
-        storage_dir = os.path.join(settings.LOCAL_STORAGE_DIR, "student_photos")
-        public_dir = os.path.abspath(os.path.join(_REPO_ROOT, "public", "faces", "enrolled"))
-        os.makedirs(storage_dir, exist_ok=True)
-        os.makedirs(public_dir, exist_ok=True)
-
-        for fname in os.listdir(storage_dir):
-            src = os.path.join(storage_dir, fname)
-            dst = os.path.join(public_dir, fname)
-            if os.path.isfile(src) and not fname.startswith(".") and not os.path.exists(dst):
-                shutil.copy2(src, dst)
-                copied += 1
-
-        for fname in os.listdir(public_dir):
-            src = os.path.join(public_dir, fname)
-            dst = os.path.join(storage_dir, fname)
-            if os.path.isfile(src) and not fname.startswith(".") and not os.path.exists(dst):
-                shutil.copy2(src, dst)
-                copied += 1
-    except OSError:
-        return copied
-    return copied
 
 
 def is_serverless_env() -> bool:

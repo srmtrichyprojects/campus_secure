@@ -1,58 +1,25 @@
 import sys
 import os
-import shutil
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../../backend")))
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
 
 from app.main import app
-from app.core.database import Base, get_db
+from app.core.database import SessionLocal
 from app.models.user_device import UserDeviceSession
 
 client = TestClient(app)
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _isolated_auth_db(tmp_path_factory):
-    root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
-    src_db = os.path.join(root_dir, "campus_secure_dev.db")
-    tmp_dir = tmp_path_factory.mktemp("auth_db")
-    test_db = os.path.join(str(tmp_dir), "test_auth.db")
-    if os.path.exists(src_db):
-        shutil.copy2(src_db, test_db)
-
-    engine = create_engine(
-        f"sqlite:///{test_db}",
-        connect_args={"check_same_thread": False},
-    )
-    TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    Base.metadata.create_all(bind=engine)
-
-    def override_get_db():
-        db = TestingSessionLocal()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = override_get_db
-    yield TestingSessionLocal
-    app.dependency_overrides.clear()
-    engine.dispose()
-
-
 @pytest.fixture(autouse=True)
-def clear_device_sessions(_isolated_auth_db):
-    TestingSessionLocal = _isolated_auth_db
-    with TestingSessionLocal() as db:
+def clear_device_sessions():
+    with SessionLocal() as db:
         db.query(UserDeviceSession).delete()
         db.commit()
     yield
-    with TestingSessionLocal() as db:
+    with SessionLocal() as db:
         db.query(UserDeviceSession).delete()
         db.commit()
 
@@ -121,9 +88,12 @@ def test_protected_route_without_token():
         ("1234567892", "cso"),
         ("1234567893", "manager"),
         ("1234567894", "admin"),
+        ("1234567895", "warden"),
         ("1234567896", "staff"),
         ("1234567897", "access-supervisor"),
         ("1234567807", "access-supervisor"),
+        ("1234567898", "students"),
+        ("1234567899", "welfare"),
     ],
 )
 def test_login_with_official_mobile_number(phone, expected_role):
@@ -140,15 +110,6 @@ def test_login_with_official_mobile_number(phone, expected_role):
         json={"device_id": "test-suite-dev"},
         headers={"Authorization": f"Bearer {data['access_token']}"},
     )
-
-
-@pytest.mark.parametrize("removed_identifier", ["1234567895", "1234567898", "1234567899", "warden", "welfare", "students"])
-def test_removed_roles_cannot_login(removed_identifier):
-    response = client.post(
-        "/api/v1/auth/login",
-        json={"username": removed_identifier, "password": "12345", "device_id": "test-suite-dev"},
-    )
-    assert response.status_code == 401
 
 
 def test_single_device_login_enforcement_and_logout_handoff():

@@ -64,13 +64,16 @@ def seed_database():
             db.refresh(inst_eec)
             print("[Seed] Created Institution: EEC")
 
-        # 2. Users (portal roles with password '12345')
+        # 2. Users (all 10 roles with password '12345')
         demo_users = [
             ("security", "G. Selvam", "security", "security@srmtrichy.edu.in", "9876543210"),
+            ("warden", "Dr. K. Raman", "warden", "warden@srmtrichy.edu.in", "9876543211"),
             ("staff", "Prof. S. Venkatesh", "staff", "venkatesh.s@srmtrichy.edu.in", "9876543212"),
             ("supervisor", "M. Rajesh", "supervisor", "supervisor@srmtrichy.edu.in", "9876543213"),
             ("access", "P. Anitha", "access-supervisor", "access.admin@srmtrichy.edu.in", "9876543214"),
             ("access-supervisor", "P. Anitha", "access-supervisor", "access.sup@srmtrichy.edu.in", "9876543215"),
+            ("students", "Dr. V. Meenakshi", "students", "studentaffairs@srmtrichy.edu.in", "9876543216"),
+            ("welfare", "Dr. R. Karthik", "welfare", "welfare@srmtrichy.edu.in", "9876543217"),
             ("admin", "A. Balaji", "admin", "admin@srmtrichy.edu.in", "9876543218"),
             ("cso", "Col. R. Sundaram", "cso", "cso@srmtrichy.edu.in", "9876543219"),
             ("manager", "Dr. M. Senthil", "manager", "manager@srmtrichy.edu.in", "9876543220"),
@@ -357,8 +360,8 @@ def seed_database():
                 "start_date": today_str,
                 "end_date": today_str,
                 "accessible_blocks": ["Main Gate", "Bharathi Hostel"],
-                "coordinator_name": "M. Rajesh",
-                "coordinator_phone": "9876543213",
+                "coordinator_name": "Dr. K. Raman",
+                "coordinator_phone": "9876543211",
                 "status": "Active",
                 "is_bulk": False,
                 "created_by": "P. Anitha",
@@ -470,7 +473,7 @@ def seed_database():
                 {"type": "Authorised", "actor": "G. Selvam", "actorNumber": "SG-101", "timestamp": (now_utc - timedelta(days=3)).strftime("%d-%m-%Y 08:30"), "action_taken": "Face match verified"}
             ], 3, 8, 30, None),
             ("ENT-2026-1011", "Student", "Mith", "22ECE0531", "+91 98765 12531", "Electronics & Communication", "Library Block", "V. Anbarasu", "ENTRY", "Face Recognition", "Authorized", "Revoked", [
-                {"type": "Revoked", "actor": "Col. R. Sundaram", "actorNumber": "CSO-001", "timestamp": (now_utc - timedelta(days=3)).strftime("%d-%m-%Y 15:40"), "reason": "Late entry pass cancelled following campus supervisor audit", "action_taken": "Late entry pass revoked"}
+                {"type": "Revoked", "actor": "Col. R. Sundaram", "actorNumber": "CSO-001", "timestamp": (now_utc - timedelta(days=3)).strftime("%d-%m-%Y 15:40"), "reason": "Late entry pass cancelled following hostel warden audit", "action_taken": "Late entry pass revoked"}
             ], 3, 14, 15, "/faces/mith_crop.jpg"),
             # 4 & 5 days ago
             ("ENT-2026-1012", "Student", "Thiru", "22CSE0789", "+91 98765 12789", "Computer Science & Engineering", "Main Gate", "G. Selvam", "ENTRY", "Face Recognition", "Authorized", "Verified", [
@@ -487,7 +490,7 @@ def seed_database():
                 {"type": "Unauthorised", "actor": "M. Rajesh", "actorNumber": "SUP-01", "timestamp": (now_utc - timedelta(days=1)).strftime("%d-%m-%Y 13:20"), "reason": "Escalated after invalid visitor reference", "action_taken": "Denied entry and escorted off campus", "location": "Main Gate", "contact_number": "+91 94421 66510", "address": "No. 8 Woraiyur, Trichy", "purpose": "Vendor delivery without prior approval"}
             ], 1, 13, 10, None),
             ("SEC-2026-0014", "Unauthorized", "Suresh Babu (Tailgating)", "UNREC-FACE", "+91 99442 11904", "N/A", "Bharathi Hostel", "K. Suresh", "ENTRY", "Face Recognition", "Unauthorized", "Unauthorised", [
-                {"type": "Unauthorised", "actor": "M. Rajesh", "actorNumber": "SUP-01", "timestamp": (now_utc - timedelta(days=3)).strftime("%d-%m-%Y 19:45"), "reason": "Attempted hostel entry behind resident batch", "action_taken": "Flagged & denied hostel access", "location": "Bharathi Hostel", "contact_number": "+91 99442 11904", "address": "Srirangam, Trichy", "purpose": "Friend visit without valid visitor pass"}
+                {"type": "Unauthorised", "actor": "M. Rajesh", "actorNumber": "SUP-01", "timestamp": (now_utc - timedelta(days=3)).strftime("%d-%m-%Y 19:45"), "reason": "Attempted hostel entry behind resident batch", "action_taken": "Flagged & denied hostel access", "location": "Bharathi Hostel", "contact_number": "+91 99442 11904", "address": "Srirangam, Trichy", "purpose": "Friend visit without warden pass"}
             ], 3, 19, 30, None),
         ]
         for r_id, p_type, name, ident, phone, dept, loc, g_name, ev, meth, stat, r_stat, acts, days_ago, hr, mn, snap in logs_data:
@@ -900,7 +903,7 @@ def seed_database():
                     new_residence_type="Day Scholar",
                     new_details={"bus_route": "Route M-14", "bus_boarding_point": "Trichy Central Junction"},
                     effective_date=(now_utc - timedelta(days=2)).strftime("%Y-%m-%d"),
-                    updated_by="Dr. M. Senthil",
+                    updated_by="Dr. R. Karthik",
                 ))
             db.commit()
             print("[Seed] Created sample accommodation history records")

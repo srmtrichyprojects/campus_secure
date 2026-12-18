@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 
 export type AppLanguage = "en" | "ta";
 
-export const BILINGUAL_PORTAL_ROLES = new Set<string>(["security", "supervisor"]);
+export const BILINGUAL_PORTAL_ROLES = new Set<string>(["security", "warden", "supervisor"]);
 const STORAGE_KEY = "campus_secure_portal_language";
 
 type LanguageContextValue = {
@@ -79,7 +79,7 @@ export function useLanguage() {
 
 export function translateNavLabel(isTamil: boolean, role: string, screen: string, fallback: string): string {
   if (!isTamil) return fallback;
-  if (role === "security") {
+  if (role === "security" || role === "warden") {
     switch (screen) {
       case "home":
         return "முகப்பு";
@@ -111,6 +111,8 @@ export function translateRoleLabel(isTamil: boolean, role: string, fallback: str
   switch (role) {
     case "security":
       return "பாதுகாப்புப் பணியாளர்";
+    case "warden":
+      return "விடுதி காப்பாளர்";
     case "supervisor":
       return "வளாக மேற்பார்வையாளர்";
     default:
@@ -136,17 +138,10 @@ export function translateStatusText(isTamil: boolean, status: string): string {
     case "Pending Review":
     case "PENDING REVIEW":
       return "மதிப்பாய்வு நிலுவையில்";
-    case "REPORTED":
-      return "புகார் பதிவு செய்யப்பட்டது";
-    case "UNDER INVESTIGATION":
-      return "விசாரணையில் உள்ளது";
-    case "INVESTIGATION COMPLETED":
     case "ESCALATED TO CSO":
-      return "விசாரணை முடிந்தது";
+      return "CSO-க்கு அனுப்பப்பட்டது";
     case "ACTION TAKEN":
       return "நடவடிக்கை எடுக்கப்பட்டது";
-    case "CLOSED":
-      return "மூடப்பட்டது";
     case "Revoked":
     case "REVOKED":
       return "ரத்து செய்யப்பட்டது";
@@ -218,6 +213,8 @@ export function translateDesignation(isTamil: boolean, designation: string): str
       return "பாதுகாப்பு";
     case "Campus Supervisor":
       return "வளாக மேற்பார்வையாளர்";
+    case "Hostel Warden":
+      return "விடுதி காப்பாளர்";
     default:
       return designation;
   }

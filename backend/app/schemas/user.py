@@ -10,7 +10,6 @@ class UserBase(BaseModel):
     role: str
     phone: Optional[str] = None
     department: Optional[str] = None
-    work_location: Optional[str] = None
     notes: Optional[str] = None
     is_active: bool = True
     institution_id: Optional[int] = None
@@ -25,7 +24,6 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     phone: Optional[str] = None
     department: Optional[str] = None
-    work_location: Optional[str] = None
     notes: Optional[str] = None
     role: Optional[str] = None
     is_active: Optional[bool] = None
