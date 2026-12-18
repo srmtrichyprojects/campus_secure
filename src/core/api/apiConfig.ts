@@ -1,4 +1,7 @@
-const envBase = ((import.meta as any).env?.VITE_API_BASE_URL || "").trim();
+const envBase = ((import.meta as any).env?.VITE_API_BASE_URL || "")
+  .trim()
+  .replace(/\/+$/, "")
+  .replace(/\/api\/v1$/i, "");
 const isLocalHost =
   typeof window !== "undefined" &&
   (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");

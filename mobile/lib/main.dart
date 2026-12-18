@@ -15,6 +15,7 @@ import 'screens/bulk_visitor_pass_screen.dart';
 import 'screens/supervisor_home_screen.dart';
 import 'screens/alerts_screen.dart';
 import 'screens/profile_screen.dart';
+import 'services/api_service.dart';
 import 'services/language_service.dart';
 import 'widgets/bottom_nav.dart';
 
@@ -69,8 +70,10 @@ class _MainNavigatorState extends State<MainNavigator> {
     });
   }
 
-  void _onLogout() {
+  Future<void> _onLogout() async {
+    await ApiService.logout();
     LanguageService.instance.setActiveRole('');
+    if (!mounted) return;
     setState(() {
       activeScreen = 'login';
       currentPerson = null;

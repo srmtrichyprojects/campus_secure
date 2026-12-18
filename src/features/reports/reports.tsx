@@ -204,10 +204,6 @@ export function resolveReportMediaSrc(src?: string | null): string {
   if (!src || !src.trim()) return "";
   const cleaned = src.trim();
   if (cleaned.startsWith("/media/")) {
-    const host = typeof window !== "undefined" ? window.location.hostname : "";
-    if (host === "localhost" || host === "127.0.0.1") {
-      return `http://127.0.0.1:8000${cleaned}`;
-    }
     return `${API_BASE_URL}${cleaned}`;
   }
   return cleaned;
@@ -934,19 +930,6 @@ export function ReportDetailModal({
   const isStaffRecord = isMisbehave && report.authorisation_details?.person_type === "Staff";
   const authDetails = report.authorisation_details || {};
 
-  const resolveReportMediaUrl = (raw?: string | null) => {
-    const src = (raw || "").trim();
-    if (!src) return "";
-    if (src.startsWith("data:") || src.startsWith("http://") || src.startsWith("https://")) return src;
-    if (src.startsWith("/media/")) {
-      const host = typeof window !== "undefined" ? window.location.hostname : "";
-      if (host === "localhost" || host === "127.0.0.1") {
-        return `http://127.0.0.1:8000${src}`;
-      }
-      return `${API_BASE_URL}${src}`;
-    }
-    return src;
-  };
   const resolvedReportVoiceNote = resolveReportMediaSrc(report.voice_note);
   const regKey = (report.register_number || "").trim().toUpperCase();
   const resolvedScanPhoto = resolveReportMediaSrc(

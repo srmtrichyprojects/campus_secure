@@ -48,24 +48,35 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (_isLoading) return;
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    if (username.isEmpty) {
+      setState(() => _errorMessage = 'Please enter a username or 10-digit mobile number.');
+      return;
+    }
+    if (password.isEmpty) {
+      setState(() => _errorMessage = 'Please enter your password.');
+      return;
+    }
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      final username = _usernameController.text.trim();
-      final password = _passwordController.text;
-      
       final res = await ApiService.login(username, password);
+      if (!mounted) return;
       widget.onLoginSuccess(
         res['role'] ?? selectedRole,
         res['username'] ?? username,
         res['full_name'] ?? 'Authorized User',
       );
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString().replaceAll('Exception: ', '');
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
       });
     } finally {
       if (mounted) {
@@ -74,6 +85,13 @@ class _LoginScreenState extends State<LoginScreen> {
         });
       }
     }
+  }
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _passwordController.dispose();
+    super.dispose();
   }
 
   @override
@@ -284,14 +302,17 @@ class _LoginScreenState extends State<LoginScreen> {
 
                       // Form Fields
                       const Text(
-                        'Username',
+                        'Username or Mobile Number',
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF45546B)),
                       ),
                       const SizedBox(height: 5),
                       TextField(
                         controller: _usernameController,
+                        textInputAction: TextInputAction.next,
                         style: const TextStyle(fontSize: 13),
                         decoration: InputDecoration(
+                          hintText: 'Role ID (e.g. security) or 10-digit mobile',
+                          hintStyle: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: Color(0xFFDBE2EB))),
                           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: Color(0xFF6D9AE8), width: 1.5)),
@@ -309,6 +330,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       TextField(
                         controller: _passwordController,
                         obscureText: _obscurePassword,
+                        textInputAction: TextInputAction.done,
+                        onSubmitted: (_) => _handleLogin(),
                         style: const TextStyle(fontSize: 13),
                         decoration: InputDecoration(
                           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),

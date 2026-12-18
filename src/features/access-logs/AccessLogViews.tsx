@@ -78,6 +78,7 @@ import {
   isClosedReportStatus,
   isInvestigationCompletedStatus,
   isMisbehaveReport,
+  resolveReportMediaSrc,
   type SecurityReport,
 } from "@/features/reports/reports";
 import { ProofPhotoPicker, VoiceCommentField, VoiceNoteRecorder } from "@/features/voice/voiceToText";
@@ -885,19 +886,7 @@ export function UnauthorizedEntryDetailModal({
     actionNote !== "Not Available"
       ? actionNote
       : row.guardNotes?.trim() || "";
-  const resolveMediaSrc = (raw?: string | null) => {
-    const src = (raw || "").trim();
-    if (!src) return "";
-    if (src.startsWith("data:") || src.startsWith("http://") || src.startsWith("https://")) return src;
-    if (src.startsWith("/media/")) {
-      const host = typeof window !== "undefined" ? window.location.hostname : "";
-      if (host === "localhost" || host === "127.0.0.1") {
-        return `http://127.0.0.1:8000${src}`;
-      }
-      return `${API_BASE_URL}${src}`;
-    }
-    return src;
-  };
+  const resolveMediaSrc = (raw?: string | null) => resolveReportMediaSrc(raw);
   const actionMedia = Array.isArray(row.reviewActions)
     ? [...row.reviewActions].reverse().find((a: any) => a?.proof_photo || a?.voice_note)
     : undefined;
