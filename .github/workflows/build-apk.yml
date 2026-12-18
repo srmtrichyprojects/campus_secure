@@ -91,6 +91,14 @@ jobs:
           channel: "stable"
           cache: true
 
+      - name: Accept Android SDK licenses and install SDK 36 / NDK
+        run: |
+          SDK_BIN="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDK_BIN" ]; then
+            yes | "$SDK_BIN" --licenses >/dev/null 2>&1 || true
+            "$SDK_BIN" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" || true
+          fi
+
       - name: Install Flutter dependencies
         working-directory: mobile
         run: flutter pub get
@@ -115,15 +123,17 @@ jobs:
 
   publish-release:
     needs: [build-android-apk, build-flutter-apk]
+    if: always() && (needs.build-android-apk.result == 'success' || needs.build-flutter-apk.result == 'success')
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - name: Download Capacitor APK
+        if: needs.build-android-apk.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: CampusSecure-APK
 
       - name: Download Flutter APK
+        if: needs.build-flutter-apk.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: CampusSecure-Flutter-APK
@@ -132,10 +142,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          APKS=()
+          [ -f CampusSecure.apk ] && APKS+=("CampusSecure.apk")
+          [ -f CampusSecure-Flutter.apk ] && APKS+=("CampusSecure-Flutter.apk")
+          if [ ${#APKS[@]} -eq 0 ]; then
+            echo "No APK artifacts found to publish."
+            exit 1
+          fi
           if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk CampusSecure.apk CampusSecure-Flutter.apk --clobber
+            gh release upload latest-apk "${APKS[@]}" --clobber
           else
-            gh release create latest-apk CampusSecure.apk CampusSecure-Flutter.apk \
+            gh release create latest-apk "${APKS[@]}" \
               --title "Campus Secure Android APK" \
-              --notes "Latest Android APK builds (CampusSecure-Flutter.apk and CampusSecure.apk) connected to https://campus-secure.vercel.app"
+              --notes "Latest Android APK builds connected to https://campus-secure.vercel.app"
           fi
