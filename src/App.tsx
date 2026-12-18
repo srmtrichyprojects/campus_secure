@@ -702,7 +702,7 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
           <span className="inst-badge">OFFICIAL INSTITUTION PORTAL</span>
           <h1 className="inst-title">SRM GROUP OF INSTITUTIONS</h1>
           <h2 className="inst-sub">TRICHY</h2>
-          <p className="app-subtitle">Campus Secure · Identity-Led Campus Access</p>
+          <p className="app-subtitle">Campus Secure</p>
         </div>
       </section>
       <section className="login-card">
