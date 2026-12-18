@@ -693,25 +693,27 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
   };
 
   return <main className="phone-page login-page">
-    <section className="login-brand">
-      <div className="login-college-emblem">
-        <img src="/srm-logo.png" alt="SRM Institute of Science and Technology Emblem" />
-      </div>
-      <div className="login-inst-text">
-        <span className="inst-badge">OFFICIAL INSTITUTION PORTAL</span>
-        <h1 className="inst-title">SRM GROUP OF INSTITUTIONS</h1>
-        <h2 className="inst-sub">TRICHY</h2>
-        <p className="app-subtitle">Campus Secure · Identity-Led Campus Access</p>
-      </div>
-    </section>
-    <section className="login-card">
-      <span className="overline">OFFICIAL ACCESS</span><h2>Sign in</h2>
-      <label className="field"><span>Mobile Number</span><input type="tel" inputMode="numeric" maxLength={15} value={mobileNumber} onChange={event => setMobileNumber(event.target.value)} onKeyDown={e => { if (e.key === "Enter") void signIn(); }} placeholder="Enter 10-digit mobile number (e.g. 1234567890)" autoCapitalize="none" autoComplete="tel" /></label>
-      <label className="field"><span>Password</span><div className="password-input"><input type={showPassword ? "text" : "password"} value={password} onChange={event => setPassword(event.target.value)} onKeyDown={e => { if (e.key === "Enter") void signIn(); }} placeholder="Enter password" autoComplete="current-password" /><button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"}><Eye size={17} /></button></div></label>
-      <button className="text-action forgot-link" onClick={() => go("forgot")}>Forgot password?</button>
-      {error && <div className="login-error"><AlertTriangle size={14} />{error}</div>}
-      <Button onClick={() => void signIn()} disabled={submitting}>{submitting ? "Signing in..." : "Sign in securely"}<ChevronRight size={17} /></Button>
-    </section>
+    <div className="login-responsive-grid">
+      <section className="login-brand">
+        <div className="login-college-emblem">
+          <img src="/srm-logo.png" alt="SRM Institute of Science and Technology Emblem" />
+        </div>
+        <div className="login-inst-text">
+          <span className="inst-badge">OFFICIAL INSTITUTION PORTAL</span>
+          <h1 className="inst-title">SRM GROUP OF INSTITUTIONS</h1>
+          <h2 className="inst-sub">TRICHY</h2>
+          <p className="app-subtitle">Campus Secure · Identity-Led Campus Access</p>
+        </div>
+      </section>
+      <section className="login-card">
+        <span className="overline">OFFICIAL ACCESS</span><h2>Sign in</h2>
+        <label className="field"><span>Mobile Number</span><input type="tel" inputMode="numeric" maxLength={15} value={mobileNumber} onChange={event => setMobileNumber(event.target.value)} onKeyDown={e => { if (e.key === "Enter") void signIn(); }} placeholder="Enter 10-digit mobile number (e.g. 1234567890)" autoCapitalize="none" autoComplete="tel" /></label>
+        <label className="field"><span>Password</span><div className="password-input"><input type={showPassword ? "text" : "password"} value={password} onChange={event => setPassword(event.target.value)} onKeyDown={e => { if (e.key === "Enter") void signIn(); }} placeholder="Enter password" autoComplete="current-password" /><button type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? "Hide password" : "Show password"}><Eye size={17} /></button></div></label>
+        <button className="text-action forgot-link" onClick={() => go("forgot")}>Forgot password?</button>
+        {error && <div className="login-error"><AlertTriangle size={14} />{error}</div>}
+        <Button onClick={() => void signIn()} disabled={submitting}>{submitting ? "Signing in..." : "Sign in securely"}<ChevronRight size={17} /></Button>
+      </section>
+    </div>
   </main>;
 }
 
@@ -10420,24 +10422,26 @@ function ForgotPassword({ go }: { go: (screen: Screen) => void }) {
     setSent(true);
   };
   return <main className="phone-page login-page">
-    <section className="login-brand">
-      <div className="login-college-emblem">
-        <img src="/srm-logo.png" alt="SRM Institute of Science and Technology Emblem" />
-      </div>
-      <div className="login-inst-text">
-        <span className="inst-badge">PASSWORD RECOVERY</span>
-        <h1 className="inst-title">SRM GROUP OF INSTITUTIONS</h1>
-        <h2 className="inst-sub">TRICHY</h2>
-        <p className="app-subtitle">Campus Secure · Identity Verification</p>
-      </div>
-    </section>
-    <section className="login-card">
-      {sent ? <><span className="overline">REQUEST SENT</span><h2>Check with your admin</h2><div className="capture-note"><Check size={14} />A reset request for "{mobileNumber.trim()}" was sent to the Campus Secure administrator. You will be contacted on your registered mobile number.</div></> : <><span className="overline">ACCOUNT RECOVERY</span><h2>Forgot password</h2>
-      <label className="field"><span>Mobile Number</span><input type="tel" inputMode="numeric" maxLength={15} value={mobileNumber} onChange={event => setMobileNumber(event.target.value)} placeholder="Enter 10-digit mobile number" autoComplete="tel" /></label>
-      {error && <div className="login-error"><AlertTriangle size={14} />{error}</div>}
-      <Button onClick={submit}>Send reset request<ChevronRight size={17} /></Button></>}
-      <button className="text-action forgot-link" onClick={() => go("login")}>Back to sign in</button>
-    </section>
+    <div className="login-responsive-grid">
+      <section className="login-brand">
+        <div className="login-college-emblem">
+          <img src="/srm-logo.png" alt="SRM Institute of Science and Technology Emblem" />
+        </div>
+        <div className="login-inst-text">
+          <span className="inst-badge">PASSWORD RECOVERY</span>
+          <h1 className="inst-title">SRM GROUP OF INSTITUTIONS</h1>
+          <h2 className="inst-sub">TRICHY</h2>
+          <p className="app-subtitle">Campus Secure · Identity Verification</p>
+        </div>
+      </section>
+      <section className="login-card">
+        {sent ? <><span className="overline">REQUEST SENT</span><h2>Check with your admin</h2><div className="capture-note"><Check size={14} />A reset request for "{mobileNumber.trim()}" was sent to the Campus Secure administrator. You will be contacted on your registered mobile number.</div></> : <><span className="overline">ACCOUNT RECOVERY</span><h2>Forgot password</h2>
+        <label className="field"><span>Mobile Number</span><input type="tel" inputMode="numeric" maxLength={15} value={mobileNumber} onChange={event => setMobileNumber(event.target.value)} placeholder="Enter 10-digit mobile number" autoComplete="tel" /></label>
+        {error && <div className="login-error"><AlertTriangle size={14} />{error}</div>}
+        <Button onClick={submit}>Send reset request<ChevronRight size={17} /></Button></>}
+        <button className="text-action forgot-link" onClick={() => go("login")}>Back to sign in</button>
+      </section>
+    </div>
   </main>;
 }
 
@@ -17472,7 +17476,8 @@ export default function App() {
     else content = <StudentAffairsHome go={go} logs={logs} />;
   }
 
-  const isWebPortal = screen !== "login" && screen !== "forgot" && isWebPortalRole(role);
+  const isAuthScreen = screen === "login" || screen === "forgot";
+  const isWebPortal = !isAuthScreen && isWebPortalRole(role);
   const hasPortalReports =
     screen !== "login" &&
     screen !== "forgot" &&
@@ -17590,8 +17595,8 @@ export default function App() {
   const navScreens: Screen[] = ["home", "scan", "logs", "workload", "assignments", "audit", "users", "institution-users", "campus-entries", "login-logs", "visitor-pass", "pass-records", "welfare-logs", "manager-students", "admin-locations", "admin-audit-logs", "admin-access-settings", "admin-db-clearance", "admin-bulk-students", "admin-securities", "accommodation-details"];
   const showNav = !isWebPortal && screen !== "login" && (navScreens.includes(screen) || (role === "manager" && screen === "profile"));
   return (
-    <LanguageProvider activeRole={screen === "login" || screen === "forgot" ? "" : role}>
-      <div className={isWebPortal ? "app-shell web-portal-shell" : "app-shell"}>
+    <LanguageProvider activeRole={isAuthScreen ? "" : role}>
+      <div className={isWebPortal ? "app-shell web-portal-shell" : isAuthScreen ? "app-shell auth-portal-shell" : "app-shell"}>
         <Page
           role={role}
           active={screen}
