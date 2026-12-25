@@ -5,8 +5,7 @@ import { getInitialLocalSession, getOrCreateDeviceId, getStoredSession, saveSess
 import { getPhotoDeviationClass, getPhotoDeviationLabel, resolvePhotoDeviationCategory } from "./photoTheme";
 import { saveOrShareBlob } from "./mobileDownloads";
 import {
-  ensureCameraPermission,
-  markCameraPermissionGranted,
+  isStreamFrontFacing,
   openFrontCameraStream,
   openRearCameraStream,
   releaseMediaStream,
@@ -40,7 +39,7 @@ import {
   translateRoleLabel,
   translateStatusText,
 } from "./i18n";
-import { CAMPUS_LOCATION_OPTIONS, ProofPhotoPicker, VoiceCommentField, VoiceNoteRecorder } from "./voiceToText";
+import { CAMPUS_LOCATION_OPTIONS, LiveCameraCapture, ProofPhotoPicker, VoiceCommentField, VoiceNoteRecorder } from "./voiceToText";
 import {
   ActionReportModal,
   ReportAlertCard,
@@ -1122,6 +1121,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment");
+  const [streamIsFront, setStreamIsFront] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1129,8 +1129,8 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
   const cameraSessionIdRef = useRef(0);
   const isInitializingCameraRef = useRef(false);
   const autoTorchOnStartRef = useRef(true);
-  const useRearFlashCamera = role === "security" || role === "supervisor";
-  const mirrorPreview = !useRearFlashCamera || cameraFacing === "user";
+  const useRearFlashCamera = true;
+  const mirrorPreview = cameraFacing === "user" || streamIsFront;
 
   const stopCameraSession = (updateState = true) => {
     cameraSessionIdRef.current += 1;
@@ -1264,7 +1264,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
         if (useRearFlashCamera) {
           const stream =
             cameraFacing === "environment"
-              ? await openRearCameraStream(640, 800)
+              ? await openRearCameraStream(640, 800, false)
               : await openFrontCameraStream(640, 800);
           if (!mounted || sessionId !== cameraSessionIdRef.current) {
             void releaseMediaStream(stream);
@@ -1272,6 +1272,8 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
           }
 
           streamRef.current = stream;
+          const frontDetected = isStreamFrontFacing(stream);
+          setStreamIsFront(frontDetected);
           if (videoRef.current) {
             videoRef.current.srcObject = stream;
             await videoRef.current.play().catch(() => {});
@@ -1283,7 +1285,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
           }
 
           setCameraActive(true);
-          if (cameraFacing === "environment" && autoTorchOnStartRef.current) {
+          if (cameraFacing === "environment" && !frontDetected && autoTorchOnStartRef.current) {
             autoTorchOnStartRef.current = false;
             void setStreamTorchEnabled(stream, true).then((torchEnabled) => {
               if (!mounted || sessionId !== cameraSessionIdRef.current) {
@@ -1298,31 +1300,15 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
           return;
         }
 
-        const granted = await ensureCameraPermission();
-        if (!granted) {
-          throw new Error("Camera access permission was denied or device is unavailable.");
-        }
-        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error("Camera access is not supported on this phone.");
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: "user",
-            width: { ideal: 640 },
-            height: { ideal: 800 },
-          },
-          audio: false,
-        });
-        markCameraPermissionGranted();
-
+        const fallbackStream = await openRearCameraStream(640, 800, false);
         if (!mounted || sessionId !== cameraSessionIdRef.current) {
-          stream.getTracks().forEach((track) => track.stop());
+          void releaseMediaStream(fallbackStream);
           return;
         }
-
-        streamRef.current = stream;
+        streamRef.current = fallbackStream;
+        setStreamIsFront(isStreamFrontFacing(fallbackStream));
         if (videoRef.current) {
-          videoRef.current.srcObject = stream;
+          videoRef.current.srcObject = fallbackStream;
           videoRef.current.play().then(() => {
             if (mounted && sessionId === cameraSessionIdRef.current) setCameraActive(true);
           }).catch(() => {
@@ -1653,29 +1639,30 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
         <div className="camera-floating-controls">
           <button
             type="button"
-            className={`camera-control-btn ${torchOn && cameraFacing === "environment" ? "torch-on" : ""}`}
+            className={`camera-control-btn labeled ${torchOn && cameraFacing === "environment" && !streamIsFront ? "torch-on" : ""}`}
             onClick={() => {
               void handleToggleTorch();
             }}
-            disabled={scanning || cameraFacing !== "environment" || !cameraActive}
+            disabled={scanning || cameraFacing !== "environment" || streamIsFront || !cameraActive}
             aria-label={
               torchOn && cameraFacing === "environment"
                 ? tr("Turn off flashlight", "ஃப்ளாஷ்லைட்டை அணைக்கவும்")
                 : tr("Turn on flashlight", "ஃப்ளாஷ்லைட்டை இயக்கவும்")
             }
             title={
-              cameraFacing !== "environment"
+              cameraFacing !== "environment" || streamIsFront
                 ? tr("Flashlight is only available with rear camera", "பின்பக்க கேமராவில் மட்டுமே ஃப்ளாஷ்லைட் கிடைக்கும்")
                 : torchOn
                 ? tr("Flashlight ON", "ஃப்ளாஷ்லைட் இயக்கப்பட்டது")
                 : tr("Flashlight OFF", "ஃப்ளாஷ்லைட் அணைக்கப்பட்டது")
             }
           >
-            {torchOn && cameraFacing === "environment" ? <Flashlight size={18} /> : <FlashlightOff size={18} />}
+            {torchOn && cameraFacing === "environment" && !streamIsFront ? <Flashlight size={16} /> : <FlashlightOff size={16} />}
+            <span>{torchOn && cameraFacing === "environment" && !streamIsFront ? tr("Flash ON", "ஃப்ளாஷ் ON") : tr("Flash OFF", "ஃப்ளாஷ் OFF")}</span>
           </button>
           <button
             type="button"
-            className="camera-control-btn"
+            className="camera-control-btn labeled"
             onClick={handleSwitchCamera}
             disabled={scanning}
             aria-label={
@@ -1689,7 +1676,8 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
                 : tr("Switch to back camera", "பின்பக்க கேமராவிற்கு மாற்றவும்")
             }
           >
-            <SwitchCamera size={18} />
+            <SwitchCamera size={16} />
+            <span>{cameraFacing === "environment" ? tr("Front Cam", "முன் கேமரா") : tr("Back Cam", "பின் கேமரா")}</span>
           </button>
         </div>
       )}
@@ -2887,6 +2875,7 @@ function UnauthorizedForm({
   const [purposeOfVisit, setPurposeOfVisit] = useState("");
   const [notes, setNotes] = useState("");
   const [unauthVoiceNote, setUnauthVoiceNote] = useState<string | null>(null);
+  const [unauthProofPhoto, setUnauthProofPhoto] = useState<string | null>(null);
 
   const handleSubmit = () => {
     const trimmedPhone = phoneNumber.trim();
@@ -2908,6 +2897,7 @@ function UnauthorizedForm({
         fullName.trim() || undefined,
         purposeOfVisit.trim() || undefined,
         unauthVoiceNote || undefined,
+        unauthProofPhoto || undefined,
       );
     }
     setSubmitted(true);
@@ -2995,6 +2985,7 @@ function UnauthorizedForm({
             onChangeValue={setUnauthVoiceNote}
           />
         )}
+        <ProofPhotoPicker photo={unauthProofPhoto} onChangePhoto={setUnauthProofPhoto} />
       </div>
       <Button onClick={handleSubmit} icon={<ShieldAlert size={17} />}>{tr("Submit", "சமர்ப்பி")}</Button>
     </div>
@@ -3277,9 +3268,9 @@ async function downloadVisitorPassPdf(pass: VisitorPass) {
 }
 
 function VisitorPassForm({ createPass }: { createPass: (pass: VisitorPassDraft) => void }) {
-  const cameraInput = useRef<HTMLInputElement>(null);
   const uploadInput = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState("");
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [visitorName, setVisitorName] = useState("");
   const [phone, setPhone] = useState("");
   const [eventName, setEventName] = useState("");
@@ -3334,9 +3325,42 @@ function VisitorPassForm({ createPass }: { createPass: (pass: VisitorPassDraft) 
   return <div className="visitor-form">
     <section className="pass-form-section">
       <div className="form-section-title"><span>1</span><div><strong>Person Photo</strong></div></div>
-      <input className="hidden-file-input" ref={cameraInput} type="file" accept="image/*" capture="environment" onChange={choosePhoto} />
       <input className="hidden-file-input" ref={uploadInput} type="file" accept="image/*" onChange={choosePhoto} />
-      {photo ? <div className="photo-preview"><img src={photo} alt="Selected visitor" /><div><strong>Photo added</strong><span>Ready to save with this pass</span><div><button onClick={() => cameraInput.current?.click()}><RefreshCw size={14} />Retake</button><button onClick={() => uploadInput.current?.click()}><Upload size={14} />Replace</button></div></div></div> : <div className="photo-uploader"><div><ImagePlus size={29} /></div><strong>Add Photo</strong><span>Optional for visitor identification</span><div><button onClick={() => cameraInput.current?.click()}><Camera size={15} />Take photo</button><button onClick={() => uploadInput.current?.click()}><Upload size={15} />Upload</button></div></div>}
+      {photo ? (
+        <div className="photo-preview">
+          <img src={photo} alt="Selected visitor" />
+          <div>
+            <strong>Photo added</strong>
+            <span>Ready to save with this pass</span>
+            <div>
+              <button type="button" onClick={() => setCameraOpen(true)}><RefreshCw size={14} />Retake</button>
+              <button type="button" onClick={() => uploadInput.current?.click()}><Upload size={14} />Replace</button>
+            </div>
+          </div>
+        </div>
+      ) : !cameraOpen ? (
+        <div className="photo-uploader">
+          <div><ImagePlus size={29} /></div>
+          <strong>Add Photo</strong>
+          <span>Optional for visitor identification</span>
+          <div>
+            <button type="button" onClick={() => setCameraOpen(true)}><Camera size={15} />Take photo</button>
+            <button type="button" onClick={() => uploadInput.current?.click()}><Upload size={15} />Upload</button>
+          </div>
+        </div>
+      ) : null}
+      {cameraOpen && (
+        <div style={{ marginTop: 10 }}>
+          <LiveCameraCapture
+            captureLabel="Capture Visitor Photo"
+            onCancel={() => setCameraOpen(false)}
+            onCapture={(dataUrl) => {
+              setPhoto(dataUrl);
+              setCameraOpen(false);
+            }}
+          />
+        </div>
+      )}
     </section>
     <section className="pass-form-section">
       <div className="form-section-title"><span>2</span><div><strong>Visitor Details</strong></div></div>
@@ -4869,11 +4893,19 @@ function mergeWorklogWithDevices(
     seenKeys.add(key);
     const dcMatch = dcByName.get(guardName.toLowerCase());
     const scanTs = Date.parse((logItem.dateTime || "").replace(" ", "T"));
+    const guardIdUpper = (logItem.guardNumber || "").trim().toUpperCase();
+    const resolvedDesignation: WorklogDesignation = dcMatch?.role
+      ? ROLE_TO_DESIGNATION[dcMatch.role as Role] || "Security"
+      : guardIdUpper.startsWith("CSO")
+      ? "CSO"
+      : guardIdUpper.startsWith("SUP")
+      ? "Campus Supervisor"
+      : "Security";
     result.push({
       name: guardName,
       officerId: logItem.guardNumber || "SEC-LOG",
       email: `${guardName.toLowerCase().replace(/[^a-z0-9]+/g, ".")}@srmtrichy.edu.in`,
-      designation: "Security",
+      designation: resolvedDesignation,
       institution: normalizeInstitutionName(logItem.institution || DEFAULT_INSTITUTION),
       entry: Number.isNaN(scanTs) ? "08:00" : formatLoginClockTime(scanTs),
       exit: "—",
@@ -13586,7 +13618,7 @@ function Worklog({
 
   const accessibleEntries = combinedEntries.filter(item =>
     csoScope
-      ? ["CSO", "Campus Supervisor", "Security"].includes(item.designation) &&
+      ? ["Campus Supervisor", "Security"].includes(item.designation) &&
         normalizeInstitutionName(item.institution) === csoInstitution
       : securityOversightScope
       ? (isManagerInstitution(item.institution) || item.institution === "All institutions") && ["Campus Supervisor", "Hostel Warden", "Staff", "Security", "CSO"].includes(item.designation)
@@ -13673,7 +13705,6 @@ function Worklog({
                 <option>All designations</option>
                 {csoScope ? (
                   <>
-                    <option>CSO</option>
                     <option>Campus Supervisor</option>
                     <option>Security</option>
                   </>

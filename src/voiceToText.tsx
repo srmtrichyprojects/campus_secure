@@ -1,8 +1,14 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type MouseEvent } from "react";
-import { Camera, ImagePlus, Loader2, Mic, RotateCcw, Square, Trash2 } from "lucide-react";
+import { Camera, Flashlight, FlashlightOff, ImagePlus, Loader2, Mic, RotateCcw, Square, SwitchCamera, Trash2, X } from "lucide-react";
 import { API_BASE_URL } from "./apiConfig";
 import { getStoredSession } from "./authSession";
-import { ensureCameraPermission } from "./cameraPermissions";
+import {
+  isStreamFrontFacing,
+  openFrontCameraStream,
+  openRearCameraStream,
+  releaseMediaStream,
+  setStreamTorchEnabled,
+} from "./cameraPermissions";
 import { useLanguage } from "./i18n";
 
 export const CAMPUS_LOCATION_OPTIONS = [
@@ -1087,6 +1093,268 @@ export function VoiceNoteRecorder({
   );
 }
 
+export function LiveCameraCapture({
+  onCapture,
+  onCancel,
+  captureLabel,
+  idealWidth = 720,
+  idealHeight = 900,
+  maxHeight = 240,
+}: {
+  onCapture: (dataUrl: string) => void;
+  onCancel?: () => void;
+  captureLabel?: string;
+  idealWidth?: number;
+  idealHeight?: number;
+  maxHeight?: number;
+}) {
+  const { tr } = useLanguage();
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState("");
+  const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment");
+  const [torchOn, setTorchOn] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const sessionIdRef = useRef(0);
+  const autoTorchPendingRef = useRef(true);
+
+  const stopStream = (updateState = true) => {
+    sessionIdRef.current += 1;
+    const activeStream = streamRef.current;
+    streamRef.current = null;
+    if (updateState) {
+      setCameraActive(false);
+      setTorchOn(false);
+    }
+    void releaseMediaStream(activeStream, videoRef.current);
+  };
+
+  useEffect(() => {
+    let mounted = true;
+    const sessionId = ++sessionIdRef.current;
+    setCameraError("");
+    setCameraActive(false);
+    setTorchOn(false);
+
+    async function start() {
+      try {
+        const stream =
+          cameraFacing === "environment"
+            ? await openRearCameraStream(idealWidth, idealHeight, false)
+            : await openFrontCameraStream(idealWidth, idealHeight);
+
+        if (!mounted || sessionId !== sessionIdRef.current) {
+          void releaseMediaStream(stream);
+          return;
+        }
+
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+        if (!mounted || sessionId !== sessionIdRef.current) {
+          streamRef.current = null;
+          void releaseMediaStream(stream, videoRef.current);
+          return;
+        }
+
+        setCameraActive(true);
+        const frontStream = isStreamFrontFacing(stream);
+        if (cameraFacing === "environment" && !frontStream && autoTorchPendingRef.current) {
+          autoTorchPendingRef.current = false;
+          void setStreamTorchEnabled(stream, true).then(enabled => {
+            if (!mounted || sessionId !== sessionIdRef.current) {
+              if (enabled) void setStreamTorchEnabled(stream, false);
+              return;
+            }
+            setTorchOn(enabled);
+          });
+        } else {
+          setTorchOn(false);
+        }
+      } catch (err: any) {
+        if (mounted && sessionId === sessionIdRef.current) {
+          setCameraActive(false);
+          setTorchOn(false);
+          setCameraError(
+            err?.message ||
+              tr(
+                "Unable to open camera. You can upload a photo instead.",
+                "கேமராவைத் திறக்க முடியவில்லை. அதற்குப் பதிலாக படத்தைப் பதிவேற்றவும்.",
+              ),
+          );
+        }
+      }
+    }
+
+    void start();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        stopStream(true);
+      }
+    };
+    const handlePageHide = () => stopStream(false);
+    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("pagehide", handlePageHide);
+
+    return () => {
+      mounted = false;
+      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("pagehide", handlePageHide);
+      stopStream(false);
+    };
+  }, [cameraFacing, idealWidth, idealHeight]);
+
+  const handleToggleTorch = async () => {
+    if (!cameraActive || !streamRef.current || cameraFacing !== "environment") return;
+    const next = !torchOn;
+    const applied = await setStreamTorchEnabled(streamRef.current, next);
+    setTorchOn(applied ? next : false);
+  };
+
+  const handleSwitchCamera = () => {
+    autoTorchPendingRef.current = false;
+    stopStream(true);
+    setCameraError("");
+    setCameraFacing(prev => (prev === "environment" ? "user" : "environment"));
+  };
+
+  const snapPhoto = () => {
+    if (!videoRef.current || !cameraActive) return;
+    const vw = videoRef.current.videoWidth || idealWidth;
+    const vh = videoRef.current.videoHeight || idealHeight;
+    const canvas = document.createElement("canvas");
+    canvas.width = vw;
+    canvas.height = vh;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const mirror = cameraFacing === "user" || isStreamFrontFacing(streamRef.current);
+    if (mirror) {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+    stopStream(false);
+    onCapture(dataUrl);
+  };
+
+  const mirrorPreview = cameraFacing === "user" || isStreamFrontFacing(streamRef.current);
+
+  return (
+    <div className="live-capture-card">
+      <div className="live-capture-stage">
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className="live-capture-video"
+          style={{ maxHeight, transform: mirrorPreview ? "scaleX(-1)" : "none" }}
+        />
+        <div className="live-capture-overlay-top">
+          <span className="live-capture-badge">
+            {cameraFacing === "environment"
+              ? tr("Back Camera", "பின்பக்க கேமரா")
+              : tr("Front Camera", "முன்பக்க கேமரா")}
+          </span>
+          <div className="live-capture-controls">
+            <button
+              type="button"
+              className={`camera-control-btn compact ${torchOn && cameraFacing === "environment" ? "torch-on" : ""}`}
+              onClick={() => void handleToggleTorch()}
+              disabled={!cameraActive || cameraFacing !== "environment"}
+              title={
+                cameraFacing !== "environment"
+                  ? tr("Flashlight is only available on back camera", "பின்பக்க கேமராவில் மட்டுமே ஃப்ளாஷ் கிடைக்கும்")
+                  : torchOn
+                  ? tr("Turn off flashlight", "ஃப்ளாஷ்லைட்டை அணைக்கவும்")
+                  : tr("Turn on flashlight", "ஃப்ளாஷ்லைட்டை இயக்கவும்")
+              }
+              aria-label={torchOn ? tr("Turn off flashlight", "ஃப்ளாஷ்லைட்டை அணைக்கவும்") : tr("Turn on flashlight", "ஃப்ளாஷ்லைட்டை இயக்கவும்")}
+            >
+              {torchOn && cameraFacing === "environment" ? <Flashlight size={16} /> : <FlashlightOff size={16} />}
+            </button>
+            <button
+              type="button"
+              className="camera-control-btn compact"
+              onClick={handleSwitchCamera}
+              title={
+                cameraFacing === "environment"
+                  ? tr("Switch to front camera", "முன்பக்க கேமராவிற்கு மாற்றவும்")
+                  : tr("Switch to back camera", "பின்பக்க கேமராவிற்கு மாற்றவும்")
+              }
+              aria-label={
+                cameraFacing === "environment"
+                  ? tr("Switch to front camera", "முன்பக்க கேமராவிற்கு மாற்றவும்")
+                  : tr("Switch to back camera", "பின்பக்க கேமராவிற்கு மாற்றவும்")
+              }
+            >
+              <SwitchCamera size={16} />
+            </button>
+            {onCancel && (
+              <button
+                type="button"
+                className="camera-control-btn compact"
+                onClick={() => {
+                  stopStream(false);
+                  onCancel();
+                }}
+                title={tr("Close camera", "கேமரா மூடு")}
+                aria-label={tr("Close camera", "கேமரா மூடு")}
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
+        </div>
+        {!cameraActive && !cameraError && (
+          <div className="live-capture-status">{tr("Starting back camera…", "பின்பக்க கேமரா தொடங்கப்படுகிறது…")}</div>
+        )}
+      </div>
+
+      {cameraError && (
+        <small style={{ display: "block", color: "#dc2626", fontSize: 11, padding: "8px 10px", background: "#fef2f2" }}>
+          {cameraError}
+        </small>
+      )}
+
+      <div className="live-capture-toolbar">
+        <button
+          type="button"
+          className="live-capture-chip-btn"
+          onClick={() => void handleToggleTorch()}
+          disabled={!cameraActive || cameraFacing !== "environment"}
+        >
+          {torchOn && cameraFacing === "environment" ? <Flashlight size={14} /> : <FlashlightOff size={14} />}
+          <span>{torchOn && cameraFacing === "environment" ? tr("Flash ON", "ஃப்ளாஷ் ON") : tr("Flash OFF", "ஃப்ளாஷ் OFF")}</span>
+        </button>
+        <button
+          type="button"
+          className="live-capture-chip-btn"
+          onClick={handleSwitchCamera}
+        >
+          <SwitchCamera size={14} />
+          <span>{cameraFacing === "environment" ? tr("Use Front Camera", "முன்பக்க கேமரா") : tr("Use Back Camera", "பின்பக்க கேமரா")}</span>
+        </button>
+      </div>
+
+      <button
+        type="button"
+        className="btn btn-primary"
+        style={{ width: "100%", borderRadius: 0 }}
+        disabled={!cameraActive}
+        onClick={snapPhoto}
+      >
+        <Camera size={15} />
+        {captureLabel || tr("Capture Photo", "புகைப்படம் எடு")}
+      </button>
+    </div>
+  );
+}
+
 export function ProofPhotoPicker({
   photo,
   onChangePhoto,
@@ -1098,64 +1366,6 @@ export function ProofPhotoPicker({
 }) {
   const { tr } = useLanguage();
   const [cameraOpen, setCameraOpen] = useState(false);
-  const [cameraError, setCameraError] = useState("");
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(t => t.stop());
-      streamRef.current = null;
-    }
-    setCameraOpen(false);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(t => t.stop());
-        streamRef.current = null;
-      }
-    };
-  }, []);
-
-  const startCamera = async () => {
-    setCameraError("");
-    try {
-      await ensureCameraPermission();
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error(tr("Camera not supported on this device.", "இந்தச் சாதனத்தில் கேமரா ஆதரிக்கப்படவில்லை."));
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false,
-      });
-      streamRef.current = stream;
-      setCameraOpen(true);
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      }, 60);
-    } catch (err: any) {
-      setCameraError(err?.message || tr("Unable to open camera. You can upload a photo instead.", "கேமராவைத் திறக்க முடியவில்லை. அதற்குப் பதிலாக படத்தைப் பதிவேற்றவும்."));
-      setCameraOpen(false);
-    }
-  };
-
-  const snapPhoto = () => {
-    if (!videoRef.current) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = videoRef.current.videoWidth || 640;
-    canvas.height = videoRef.current.videoHeight || 480;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-      onChangePhoto(canvas.toDataURL("image/jpeg", 0.88));
-      stopCamera();
-    }
-  };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1164,7 +1374,7 @@ export function ProofPhotoPicker({
     reader.onload = evt => {
       if (typeof evt.target?.result === "string") {
         onChangePhoto(evt.target.result);
-        stopCamera();
+        setCameraOpen(false);
       }
     };
     reader.readAsDataURL(file);
@@ -1173,7 +1383,7 @@ export function ProofPhotoPicker({
   return (
     <div className="proof-photo-picker" style={{ textAlign: "left", marginTop: 8 }}>
       <span style={{ display: "block", fontSize: 12, fontWeight: 700, color: "#334155", marginBottom: 6 }}>
-        {label || tr("Proof Picture (Upload or Take Photo)", "ஆதாரப் படம் (பதிவேற்று அல்லது புகைப்படம் எடு)")}
+        {label || tr("Photo Attachment (Upload or Take Photo)", "புகைப்பட இணைப்பு (பதிவேற்று அல்லது புகைப்படம் எடு)")}
       </span>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <label className="btn btn-secondary" style={{ cursor: "pointer", flex: "1 1 130px", justifyContent: "center", fontSize: 12 }}>
@@ -1185,34 +1395,27 @@ export function ProofPhotoPicker({
           type="button"
           className="btn btn-secondary"
           style={{ flex: "1 1 130px", justifyContent: "center", fontSize: 12 }}
-          onClick={() => (cameraOpen ? stopCamera() : void startCamera())}
+          onClick={() => setCameraOpen(prev => !prev)}
         >
           <Camera size={15} />
           {cameraOpen ? tr("Close Camera", "கேமரா மூடு") : tr("Take Photo", "புகைப்படம் எடு")}
         </button>
       </div>
-      {cameraError && (
-        <small style={{ display: "block", color: "#dc2626", fontSize: 11, marginTop: 6 }}>{cameraError}</small>
-      )}
       {cameraOpen && (
-        <div style={{ marginTop: 8, borderRadius: 10, overflow: "hidden", border: "1px solid #cbd5e1", background: "#0f172a" }}>
-          <video ref={videoRef} autoPlay playsInline muted style={{ width: "100%", maxHeight: 190, objectFit: "cover", display: "block" }} />
-          <button
-            type="button"
-            className="btn btn-primary"
-            style={{ width: "100%", borderRadius: 0 }}
-            onClick={snapPhoto}
-          >
-            <Camera size={15} />
-            {tr("Capture Proof Photo", "ஆதாரப் படத்தை எடு")}
-          </button>
-        </div>
+        <LiveCameraCapture
+          captureLabel={tr("Capture Proof Photo", "ஆதாரப் படத்தை எடு")}
+          onCancel={() => setCameraOpen(false)}
+          onCapture={(dataUrl) => {
+            onChangePhoto(dataUrl);
+            setCameraOpen(false);
+          }}
+        />
       )}
       {photo && (
         <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 10, padding: 8, borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
           <img src={photo} alt="Proof preview" style={{ width: 52, height: 52, objectFit: "cover", borderRadius: 8, border: "2px solid #cbd5e1" }} />
           <div style={{ flex: 1, fontSize: 12, color: "#334155" }}>
-            <strong>{tr("Proof photo attached", "ஆதாரப் படம் இணைக்கப்பட்டது")}</strong>
+            <strong>{tr("Photo attached", "புகைப்படம் இணைக்கப்பட்டது")}</strong>
           </div>
           <button type="button" className="text-action" onClick={() => onChangePhoto(null)}>
             {tr("Remove", "நீக்கு")}

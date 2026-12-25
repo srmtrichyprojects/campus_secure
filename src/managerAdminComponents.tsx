@@ -3,7 +3,7 @@ import * as XLSX from "xlsx";
 import { API_BASE_URL } from "./apiConfig";
 import { getStoredSession } from "./authSession";
 import { saveOrShareBlob } from "./mobileDownloads";
-import { ensureCameraPermission } from "./cameraPermissions";
+import { LiveCameraCapture } from "./voiceToText";
 import { getPhotoDeviationClass } from "./photoTheme";
 import { nowLocalAuditTimestamps } from "./timeUtils";
 import {
@@ -333,10 +333,6 @@ export function ManualAddStudent({
   // Photo state
   const [photoSource, setPhotoSource] = useState<"file" | "camera">("file");
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
-  const [cameraActive, setCameraActive] = useState(false);
-  const [cameraError, setCameraError] = useState("");
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
 
   // Training & feedback
   const [training, setTraining] = useState(false);
@@ -345,65 +341,6 @@ export function ManualAddStudent({
   const [createdStudent, setCreatedStudent] = useState<StudentMatch | null>(null);
 
   const classCode = computeClassCode(department, year, section, registerNumber);
-
-  // Initialize camera when camera tab is selected
-  useEffect(() => {
-    if (photoSource === "camera") {
-      startCamera();
-    } else {
-      stopCamera();
-    }
-    return () => {
-      stopCamera();
-    };
-  }, [photoSource]);
-
-  const startCamera = async () => {
-    setCameraError("");
-    try {
-      await ensureCameraPermission();
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(t => t.stop());
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.play().catch(() => {});
-      }
-      setCameraActive(true);
-    } catch (e: any) {
-      setCameraError("Camera access unavailable. You can choose a photo from your gallery.");
-      setCameraActive(false);
-    }
-  };
-
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(t => t.stop());
-      streamRef.current = null;
-    }
-    setCameraActive(false);
-  };
-
-  const capturePhotoFromCamera = () => {
-    if (!videoRef.current) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = videoRef.current.videoWidth || 480;
-    canvas.height = videoRef.current.videoHeight || 480;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      ctx.translate(canvas.width, 0);
-      ctx.scale(-1, 1);
-      ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
-      setPhotoUrl(dataUrl);
-      setEnrollmentError(null);
-      stopCamera();
-    }
-  };
 
   const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -935,36 +872,22 @@ export function ManualAddStudent({
                     <button
                       type="button"
                       className="btn secondary"
-                      onClick={() => {
-                        setPhotoUrl(null);
-                        startCamera();
-                      }}
+                      onClick={() => setPhotoUrl(null)}
                     >
                       <RefreshCw size={14} /> Retake Photo
                     </button>
                   </div>
                 ) : (
-                  <div>
-                    <div className="camera-snap-box">
-                      {cameraError ? (
-                        <p style={{ color: "#ef4444", padding: "12px", textAlign: "center", fontSize: "12px" }}>
-                          {cameraError}
-                        </p>
-                      ) : (
-                        <video ref={videoRef} autoPlay playsInline muted className="camera-snap-video" />
-                      )}
-                    </div>
-                    {cameraActive && (
-                      <button
-                        type="button"
-                        className="btn primary"
-                        style={{ width: "100%" }}
-                        onClick={capturePhotoFromCamera}
-                      >
-                        <Camera size={16} /> Snap Photo Now
-                      </button>
-                    )}
-                  </div>
+                  <LiveCameraCapture
+                    captureLabel="Snap Photo Now"
+                    idealWidth={640}
+                    idealHeight={640}
+                    maxHeight={260}
+                    onCapture={(dataUrl) => {
+                      setPhotoUrl(dataUrl);
+                      setEnrollmentError(null);
+                    }}
+                  />
                 )}
               </div>
             )}

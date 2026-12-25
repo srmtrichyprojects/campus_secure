@@ -196,13 +196,20 @@ export async function setStreamTorchEnabled(
   }
 }
 
+export function isStreamFrontFacing(stream: MediaStream | null | undefined): boolean {
+  if (!stream) return false;
+  const videoTrack = stream.getVideoTracks()[0];
+  return isTrackFrontFacing(videoTrack);
+}
+
 /**
- * Strictly opens a rear-facing ("environment") camera stream for Security/Supervisor scans.
- * Never falls back silently to the front/selfie camera if a rear camera is unavailable.
+ * Opens a rear-facing ("environment") camera stream first (auto-detecting physical rear lenses).
+ * When strictRear is false, falls back to any available camera only if the device has no rear camera (e.g., laptops).
  */
 export async function openRearCameraStream(
   idealWidth = 640,
   idealHeight = 800,
+  strictRear = true,
 ): Promise<MediaStream> {
   if (pendingStreamRelease) {
     await pendingStreamRelease;
@@ -221,7 +228,7 @@ export async function openRearCameraStream(
     const videoTrack = stream.getVideoTracks()[0];
     if (!videoTrack || isTrackFrontFacing(videoTrack)) {
       void releaseMediaStream(stream);
-      throw new Error("Back camera is unavailable on this device. Rear camera is required for face scanning.");
+      throw new Error("Back camera is unavailable on this device.");
     }
     markCameraPermissionGranted();
     return stream;
@@ -272,6 +279,34 @@ export async function openRearCameraStream(
       } catch (enumErr) {
         if (isPermissionDeniedError(enumErr)) {
           throw new Error("Camera access permission was denied. Please allow camera access and try again.");
+        }
+      }
+
+      if (!strictRear) {
+        try {
+          const fallbackStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: "environment",
+              width: { ideal: idealWidth },
+              height: { ideal: idealHeight },
+            },
+            audio: false,
+          });
+          markCameraPermissionGranted();
+          return fallbackStream;
+        } catch (idealErr) {
+          if (isPermissionDeniedError(idealErr)) {
+            throw new Error("Camera access permission was denied. Please allow camera access and try again.");
+          }
+          try {
+            const anyStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            markCameraPermissionGranted();
+            return anyStream;
+          } catch (anyErr) {
+            if (isPermissionDeniedError(anyErr)) {
+              throw new Error("Camera access permission was denied. Please allow camera access and try again.");
+            }
+          }
         }
       }
 

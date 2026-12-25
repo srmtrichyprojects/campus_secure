@@ -9055,3 +9055,494 @@ html[lang="ta"] .top-bar.college-brand-bar .inst-lockup {
     font-size: 14.5px;
   }
 }
+
+/* ============================================================================
+   LIVE CAMERA CAPTURE CONTROLS (BACK CAMERA, AUTO-TORCH, SWITCH & FLASH TOGGLE)
+   ============================================================================ */
+
+.camera-control-btn.labeled {
+  width: auto;
+  min-width: 40px;
+  height: 36px;
+  padding: 0 11px;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.camera-control-btn.compact {
+  width: 34px;
+  height: 34px;
+}
+
+.live-capture-card {
+  margin-top: 8px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  background: #0f172a;
+}
+
+.live-capture-stage {
+  position: relative;
+  width: 100%;
+  min-height: 180px;
+  background: #091729;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.live-capture-video {
+  width: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.live-capture-overlay-top {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  z-index: 4;
+}
+
+.live-capture-badge {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(9, 23, 41, 0.72);
+  color: #e2e8f0;
+  font-size: 10.5px;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+}
+
+.live-capture-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-capture-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(9, 23, 41, 0.55);
+  z-index: 2;
+}
+
+.live-capture-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #111c32;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.live-capture-chip-btn {
+  flex: 1 1 120px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.live-capture-chip-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ============================================================================
+   MOBILE & TABLET RESPONSIVENESS FOR ALL WEB PORTALS & PAGES
+   ============================================================================ */
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.web-portal-shell .web-main,
+.web-portal-shell .web-content,
+.web-portal-shell .web-content-inner,
+.web-portal-shell .cso-web-page,
+.web-portal-shell .cso-overview-shell,
+.web-portal-shell .cso-overview-card,
+.web-portal-shell .admin-dashboard-top-wrap,
+.web-portal-shell .cso-entries-table-stack,
+.web-portal-shell .cso-overview-drilldown-card,
+.web-portal-shell .cso-web-filter-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.web-portal-shell .cso-entries-table-stack,
+.web-portal-shell .cso-overview-drilldown-card {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (max-width: 1023px) {
+  .web-sidebar {
+    width: min(272px, 84vw);
+    flex: none;
+  }
+
+  .web-topbar {
+    height: auto;
+    min-height: 62px;
+    padding: 10px 16px;
+  }
+
+  .web-content {
+    padding: 16px 14px 28px;
+  }
+
+  .admin-dashboard-filter-bar {
+    padding: 12px 14px;
+  }
+}
+
+@media (max-width: 720px) {
+  .web-topbar {
+    height: auto;
+    min-height: 58px;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .web-topbar-left {
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .web-topbar-heading h1 {
+    font-size: 15px;
+  }
+
+  .web-topbar-heading span {
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .web-content {
+    padding: 12px 10px 24px;
+  }
+
+  .web-portal-shell .camera-view {
+    min-height: 340px;
+  }
+
+  .web-portal-shell .cso-web-filter-card .filter-fields,
+  .web-portal-shell .cso-worklog-filter-grid,
+  .web-portal-shell .cso-worklog-filter-grid.cso-worklog-no-inst,
+  .web-portal-shell .cso-entries-filter-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .web-portal-shell .cso-filter-reset-cell,
+  .web-portal-shell .cso-filter-reset-cell .btn,
+  .web-portal-shell .cso-filter-reset-cell button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .web-portal-shell .cso-web-page {
+    gap: 12px;
+  }
+
+  .web-portal-shell .admin-dashboard-filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .web-portal-shell .admin-dashboard-filter-field {
+    max-width: none;
+    min-width: 0;
+    width: 100%;
+    flex: none;
+  }
+
+  .web-portal-shell .admin-dashboard-filter-date-group {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-self: stretch;
+  }
+
+  .web-portal-shell .admin-dashboard-filter-date-group .cso-cal-btn-wrap,
+  .web-portal-shell .admin-dashboard-filter-date-group .cso-cal-combo {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .web-portal-shell .cso-cal-text-input {
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: 1;
+  }
+
+  .web-portal-shell .admin-dashboard-filter-reset {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .cso-overview-scan-bar.cso-dashboard-top-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .cso-dashboard-filter-group {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .cso-dashboard-filter-group .cso-cal-btn-wrap,
+  .cso-dashboard-filter-group .cso-cal-combo {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cso-dashboard-top-bar .cso-overview-scan-btn {
+    margin-left: 0;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .cso-overview-card {
+    padding: 14px 12px;
+  }
+
+  .cso-trend-controls {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .cso-trend-controls > select.cso-trend-select {
+    grid-column: 1 / -1;
+    width: 100% !important;
+  }
+
+  .cso-trend-controls .cso-cal-btn-wrap,
+  .cso-trend-controls .cso-cal-combo {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .cso-trend-legend {
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    font-size: 11.5px;
+  }
+
+  .cso-drilldown-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .cso-drilldown-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cso-drilldown-location-filter {
+    width: 100%;
+  }
+
+  .cso-drilldown-location-filter select {
+    max-width: none;
+    width: 100%;
+    flex: 1;
+  }
+
+  .cso-entries-top-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .cso-entries-actions-right {
+    width: 100%;
+    flex: none;
+    justify-content: flex-start;
+  }
+
+  .cso-category-tabs {
+    gap: 6px;
+  }
+
+  .cso-category-tab {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+  }
+
+  .cso-kpi-grid.four,
+  .cso-kpi-grid.three,
+  .cso-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px;
+  }
+
+  .cso-kpi-card {
+    padding: 12px 14px;
+  }
+
+  .cso-kpi-card strong {
+    font-size: 21px;
+  }
+
+  .db-simple-card {
+    padding: 14px 12px;
+  }
+
+  .db-simple-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .db-simple-tile {
+    padding: 14px;
+  }
+
+  .db-simple-footer .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .cso-reassign-toolbar {
+    padding: 12px;
+  }
+
+  .cso-reassign-toolbar-actions {
+    width: 100%;
+  }
+
+  .cso-reassign-toolbar-actions .btn,
+  .cso-reassign-toolbar-actions button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .web-portal-shell .bulk-import-card,
+  .web-portal-shell .bulk-upload-card {
+    padding: 14px;
+  }
+
+  .web-portal-shell .bulk-review-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .web-portal-shell .bulk-review-stats div:nth-child(2) {
+    border-right: 0;
+  }
+
+  .web-portal-shell .bulk-review-stats div:nth-child(1),
+  .web-portal-shell .bulk-review-stats div:nth-child(2) {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .web-portal-shell .permission-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .web-portal-shell .dialog-backdrop,
+  .web-portal-shell .audit-modal-overlay {
+    padding: 10px;
+    align-items: flex-end;
+  }
+
+  .web-portal-shell .confirm-dialog,
+  .web-portal-shell .confirm-dialog.cso-detail-modal,
+  .web-portal-shell .audit-modal-content,
+  .web-portal-shell .audit-modal-content.manager-edit-student-modal,
+  .web-portal-shell .record-popup-modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: 90dvh;
+    padding: 16px 14px;
+    border-radius: 18px 18px 14px 14px;
+    overflow-y: auto;
+  }
+
+  .web-portal-shell .dialog-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .web-portal-shell .dialog-actions > button,
+  .web-portal-shell .dialog-actions > .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .record-popup-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .web-portal-shell .action-bar,
+  .admin-locations-form-actions {
+    flex-wrap: wrap;
+    justify-content: stretch;
+  }
+
+  .web-portal-shell .action-bar > button,
+  .admin-locations-form-actions > button {
+    flex: 1 1 130px;
+    justify-content: center;
+  }
+
+  .camera-floating-controls {
+    right: 10px;
+    left: 10px;
+    bottom: 10px;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 420px) {
+  .cso-kpi-grid.four,
+  .cso-kpi-grid.three,
+  .cso-kpi-grid,
+  .web-portal-shell .admin-dashboard-filter-date-group,
+  .cso-dashboard-filter-group {
+    grid-template-columns: 1fr !important;
+  }
+
+  .web-portal-shell .camera-view {
+    min-height: 300px;
+  }
+}
