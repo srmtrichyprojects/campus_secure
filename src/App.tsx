@@ -2639,33 +2639,6 @@ function UnrecognizedResult({
           <>
             <div className="report-fields-stack" style={{ textAlign: "left", marginBottom: 4 }}>
               <label className="field">
-                <span>{tr("Person Name", "நபரின் பெயர்")}</span>
-                <VoiceCommentField
-                  fieldId="unrecognized-person-name"
-                  as="input"
-                  value={restrictName}
-                  onChangeValue={val => {
-                    setRestrictName(val);
-                    if (restrictError) setRestrictError("");
-                  }}
-                  placeholder={tr("Enter person name", "நபரின் பெயரை உள்ளிடவும்")}
-                />
-              </label>
-              <label className="field">
-                <span>{tr("Mobile Number", "கைபேசி எண்")}</span>
-                <VoiceCommentField
-                  fieldId="unrecognized-restrict-mobile"
-                  as="input"
-                  inputType="tel"
-                  value={restrictMobile}
-                  onChangeValue={val => {
-                    setRestrictMobile(val);
-                    if (restrictError) setRestrictError("");
-                  }}
-                  placeholder={tr("e.g. +91 98765 43210", "எ.கா. +91 98765 43210")}
-                />
-              </label>
-              <label className="field">
                 <span>{tr("Voice / Text Comment", "குரல் / உரை கருத்து")}</span>
                 <VoiceCommentField
                   fieldId="unrecognized-voice-comment"
@@ -2705,8 +2678,8 @@ function UnrecognizedResult({
                 "Are you sure you want to mark this person as Unauthorized and notify the CSO?",
                 "இந்த நபரை அனுமதியற்றவர் எனப் பதிவு செய்து CSO-க்குத் தெரிவிக்க விரும்புகிறீர்களா?",
               )}
-              summaryTitle={restrictName.trim() || tr("External Visitor", "வெளி பார்வையாளர்")}
-              summaryDetail={`${restrictMobile.trim() || tr("No phone provided", "கைபேசி எண் இல்லை")} · Main Gate`}
+              summaryTitle={tr("External Visitor", "வெளி பார்வையாளர்")}
+              summaryDetail="Main Gate"
               confirmLabel={tr("Confirm", "உறுதி செய்")}
               busy={isRecording}
               onCancel={() => setPendingConfirmUnauthorized(false)}

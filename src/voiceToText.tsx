@@ -1321,26 +1321,6 @@ export function LiveCameraCapture({
         </small>
       )}
 
-      <div className="live-capture-toolbar">
-        <button
-          type="button"
-          className="live-capture-chip-btn"
-          onClick={() => void handleToggleTorch()}
-          disabled={!cameraActive || cameraFacing !== "environment"}
-        >
-          {torchOn && cameraFacing === "environment" ? <Flashlight size={14} /> : <FlashlightOff size={14} />}
-          <span>{torchOn && cameraFacing === "environment" ? tr("Flash ON", "ஃப்ளாஷ் ON") : tr("Flash OFF", "ஃப்ளாஷ் OFF")}</span>
-        </button>
-        <button
-          type="button"
-          className="live-capture-chip-btn"
-          onClick={handleSwitchCamera}
-        >
-          <SwitchCamera size={14} />
-          <span>{cameraFacing === "environment" ? tr("Use Front Camera", "முன்பக்க கேமரா") : tr("Use Back Camera", "பின்பக்க கேமரா")}</span>
-        </button>
-      </div>
-
       <button
         type="button"
         className="btn btn-primary"
