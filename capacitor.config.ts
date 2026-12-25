@@ -5,8 +5,10 @@ const config: CapacitorConfig = {
   appName: 'Campus Secure',
   webDir: 'dist',
   server: {
+    url: 'https://campus-secure.vercel.app',
     androidScheme: 'https',
-    cleartext: true,
+    cleartext: false,
+    allowNavigation: ['campus-secure.vercel.app', '*.vercel.app'],
   },
 };
 
