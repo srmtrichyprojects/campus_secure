@@ -9,6 +9,7 @@ export interface StoredSession {
   fullName: string;
   institutionId?: number | null;
   institutionName?: string;
+  workLocation?: string;
   token?: string;
   refreshToken?: string;
   deviceId?: string;

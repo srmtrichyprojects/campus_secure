@@ -298,7 +298,7 @@ export function computeClassCode(dept: string, yr: string, sec: string, reg?: st
 export function ManualAddStudent({
   go,
   onAddStudent,
-  editorName = "Priya Raman",
+  editorName = "Dr. M. Senthil",
   editorRole = "Institute Manager",
 }: {
   go: (screen: Screen) => void;
@@ -963,7 +963,7 @@ export function ManagerStudentDirectory({
   students,
   onUpdateStudent,
   permissions,
-  editorName = "Priya Raman",
+  editorName = "Dr. M. Senthil",
   editorRole = "Institute Manager",
   onAddAuditLog,
   allowAddStudent,

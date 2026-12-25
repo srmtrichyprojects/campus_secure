@@ -53,20 +53,20 @@ type WebNavItem = {
 const WEB_ROLE_META: Record<WebPortalRole, { label: string; name: string; initials: string; scope: string }> = {
   cso: {
     label: "Chief Security Officer",
-    name: "Rohan Mehta",
-    initials: "RM",
+    name: "Col. R. Sundaram",
+    initials: "RS",
     scope: DEFAULT_INSTITUTION,
   },
   manager: {
     label: "Institute Manager",
-    name: "Priya Raman",
-    initials: "PR",
+    name: "Dr. M. Senthil",
+    initials: "MS",
     scope: DEFAULT_INSTITUTION,
   },
   admin: {
     label: "Super admin",
-    name: "Avery Williams",
-    initials: "AW",
+    name: "A. Balaji",
+    initials: "AB",
     scope: "All campus institutions",
   },
 };

@@ -343,16 +343,16 @@ function buildAuthoritativeStudentMatch(
 }
 
 const roleMeta: Record<Role, { label: string; name: string; initials: string; scope: string; guardNumber?: string; supervisorNumber?: string; phoneNumber?: string }> = {
-  security: { label: "Security", name: "Arun Kumar", initials: "AK", scope: `Main Gate · ${DEFAULT_INSTITUTION}`, guardNumber: "GRD-B-0017", phoneNumber: "1234567890" },
-  warden: { label: "Warden", name: "Lakshmi Iyer", initials: "LI", scope: `Bharathi Hostel · ${DEFAULT_INSTITUTION}`, guardNumber: "WRD-B-0011", phoneNumber: "1234567895" },
-  staff: { label: "Staff", name: "Vijay Nair", initials: "VN", scope: `Block A · ${DEFAULT_INSTITUTION}`, phoneNumber: "1234567896" },
-  supervisor: { label: "Campus Supervisor", name: "Meera Nair", initials: "MN", scope: DEFAULT_INSTITUTION, supervisorNumber: "SUP-B-0004", phoneNumber: "1234567891" },
-  "access-supervisor": { label: "Access Supervisor", name: "Arun Sharma", initials: "AS", scope: `Main Gate · ${DEFAULT_INSTITUTION}`, supervisorNumber: "ACS-B-0012", phoneNumber: "1234567897" },
-  students: { label: "Student Affairs", name: "Daniel Thomas", initials: "DT", scope: `${DEFAULT_INSTITUTION} · Students`, phoneNumber: "1234567898" },
-  welfare: { label: "Student Welfare", name: "Dr. Kavitha Rao", initials: "KR", scope: `${DEFAULT_INSTITUTION} · Blockwise student logs`, phoneNumber: "1234567899" },
-  admin: { label: "Super admin", name: "Avery Williams", initials: "AW", scope: "All 12 Institutions", phoneNumber: "1234567894" },
-  cso: { label: "Chief Security Officer", name: "Rohan Mehta", initials: "RM", scope: DEFAULT_INSTITUTION, supervisorNumber: "CSO-0001", phoneNumber: "1234567892" },
-  manager: { label: "Institute Manager", name: "Priya Raman", initials: "PR", scope: DEFAULT_INSTITUTION, phoneNumber: "1234567893" },
+  security: { label: "Security", name: "G. Selvam", initials: "GS", scope: `Main Gate · ${DEFAULT_INSTITUTION}`, guardNumber: "SG-101", phoneNumber: "1234567890" },
+  warden: { label: "Warden", name: "Dr. K. Raman", initials: "KR", scope: `Bharathi Hostel · ${DEFAULT_INSTITUTION}`, guardNumber: "WRD-B-0011", phoneNumber: "1234567895" },
+  staff: { label: "Staff", name: "Prof. S. Venkatesh", initials: "SV", scope: `Block A · ${DEFAULT_INSTITUTION}`, phoneNumber: "1234567896" },
+  supervisor: { label: "Campus Supervisor", name: "M. Rajesh", initials: "MR", scope: DEFAULT_INSTITUTION, supervisorNumber: "SUP-B-0004", phoneNumber: "1234567891" },
+  "access-supervisor": { label: "Access Supervisor", name: "P. Anitha", initials: "PA", scope: `Main Gate · ${DEFAULT_INSTITUTION}`, supervisorNumber: "ACS-B-0012", phoneNumber: "1234567897" },
+  students: { label: "Student Affairs", name: "Dr. V. Meenakshi", initials: "VM", scope: `${DEFAULT_INSTITUTION} · Students`, phoneNumber: "1234567898" },
+  welfare: { label: "Student Welfare", name: "Dr. R. Karthik", initials: "RK", scope: `${DEFAULT_INSTITUTION} · Blockwise student logs`, phoneNumber: "1234567899" },
+  admin: { label: "Super admin", name: "A. Balaji", initials: "AB", scope: "All 12 Institutions", phoneNumber: "1234567894" },
+  cso: { label: "Chief Security Officer", name: "Col. R. Sundaram", initials: "RS", scope: DEFAULT_INSTITUTION, supervisorNumber: "CSO-0001", phoneNumber: "1234567892" },
+  manager: { label: "Institute Manager", name: "Dr. M. Senthil", initials: "MS", scope: DEFAULT_INSTITUTION, phoneNumber: "1234567893" },
 };
 
 const roleIcons: Record<Role, ReactNode> = {
@@ -478,19 +478,29 @@ function TopBar({ title, subtitle, back, action, collegeBrand = true }: { title:
   </header>;
 }
 
-function ProfileHead({ role, go }: { role: Role; go: (screen: Screen) => void }) {
+function ProfileHead({ role, go, session }: { role: Role; go: (screen: Screen) => void; session?: StoredSession | null }) {
   const { tr } = useLanguage();
   const meta = roleMeta[role];
+  const displayName = session?.fullName?.trim() || meta.name;
+  const initials =
+    displayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(w => w[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase() || meta.initials;
+  const inst = session?.institutionName ? normalizeInstitutionName(session.institutionName) : DEFAULT_INSTITUTION;
   const scopeText = role === "security"
-    ? tr(meta.scope, "முதன்மை வாயில் · நிறுவனம் B")
+    ? tr(`Main Gate · ${inst}`, `முதன்மை வாயில் · ${inst}`)
     : role === "warden"
-    ? tr(meta.scope, "பாரதி விடுதி · நிறுவனம் B")
+    ? tr(`Bharathi Hostel · ${inst}`, `பாரதி விடுதி · ${inst}`)
     : role === "supervisor"
-    ? tr(meta.scope, "நிறுவனம் B வளாகம்")
+    ? tr(inst, inst)
     : meta.scope;
   return <section className="profile-head">
-    <button className="profile-avatar" onClick={() => go("profile")}>{meta.initials}</button>
-    <div><h1>{meta.name}</h1><p><MapPin size={12} />{scopeText}</p></div>
+    <button className="profile-avatar" onClick={() => go("profile")}>{initials}</button>
+    <div><h1>{displayName}</h1><p><MapPin size={12} />{scopeText}</p></div>
     {role !== "welfare" && <button className="notification-btn" onClick={() => go("alerts")} aria-label={tr("Alerts", "எச்சரிக்கைகள்")}><Bell size={19} /><i /></button>}
   </section>;
 }
@@ -735,7 +745,7 @@ function Login({ enter, go, notice }: { enter: (role: Role, session?: StoredSess
   </main>;
 }
 
-function LevelOneHome({ role, go }: { role: "security" | "warden" | "staff"; go: (screen: Screen) => void }) {
+function LevelOneHome({ role, go, session }: { role: "security" | "warden" | "staff"; go: (screen: Screen) => void; session?: StoredSession | null }) {
   const { tr } = useLanguage();
   const isSecurity = role === "security";
   const isWarden = role === "warden";
@@ -749,7 +759,7 @@ function LevelOneHome({ role, go }: { role: "security" | "warden" | "staff"; go:
   const actionCopy = tr("Capture face and verify campus identity", "முகத்தைப் பதிவு செய்து வளாக அடையாளத்தைச் சரிபார்க்கவும்");
   return <>
     <TopBar title="Campus Secure" subtitle={portalTitle} action={<Status tone="green">{tr("On duty", "பணியில்")}</Status>} />
-    <div className="page-content"><ProfileHead role={role} go={go} />
+    <div className="page-content"><ProfileHead role={role} go={go} session={session} />
       <div className="section-heading"><div><h2>{heading}</h2></div></div>
       <div className="guard-actions">
         <button className="scan-action single-scan" onClick={() => go("scan")}><span><ScanFace size={29} /></span><div><strong>{actionTitle}</strong>{actionCopy && <small>{actionCopy}</small>}</div><ChevronRight size={18} /></button>
@@ -1211,7 +1221,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
                 logId: item.record_identifier,
                 phoneNumber: item.phone_number,
                 guard: item.guard_name || (role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam"),
-                guardNumber: role === "cso" ? (roleMeta.cso.supervisorNumber || "CSO-0001") : role === "supervisor" ? (roleMeta.supervisor.supervisorNumber || "SUP-B-0004") : "GRD-B-0017",
+                guardNumber: role === "cso" ? (roleMeta.cso.supervisorNumber || "CSO-0001") : role === "supervisor" ? (roleMeta.supervisor.supervisorNumber || "SUP-B-0004") : "SG-101",
                 guardNotes: item.flag_reason || "Face scan unrecognized at security gate.",
                 entries: 1,
                 decision: "Denied",
@@ -1234,18 +1244,19 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
     return () => { active = false; };
   }, [role]);
 
+  const activeInst = normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION);
   const location = role === "warden"
-    ? tr("Bharathi Hostel · SRM Institute of Science and Technology", "பாரதி விடுதி · SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம்")
+    ? tr(`Bharathi Hostel · ${activeInst}`, `பாரதி விடுதி · ${activeInst}`)
     : role === "staff"
-    ? "Block A · SRM Institute of Science and Technology"
+    ? `Block A · ${activeInst}`
     : role === "cso"
     ? tr(
-        `${normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION)} · Central Security Office`,
-        `${normalizeInstitutionName(institutionName || DEFAULT_INSTITUTION)} · தலைமை பாதுகாப்பு அலுவலகம்`,
+        `${activeInst} · Central Security Office`,
+        `${activeInst} · தலைமை பாதுகாப்பு அலுவலகம்`,
       )
     : role === "supervisor"
-    ? tr("Main Campus · SRM Institute of Science and Technology", "முதன்மை வளாகம் · SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம்")
-    : tr("Main Gate · SRM Institute of Science and Technology", "முதன்மை வாயில் · SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம்");
+    ? tr(`Main Campus · ${activeInst}`, `முதன்மை வளாகம் · ${activeInst}`)
+    : tr(`Main Gate · ${activeInst}`, `முதன்மை வாயில் · ${activeInst}`);
 
   useEffect(() => {
     let mounted = true;
@@ -1395,7 +1406,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
                 body: JSON.stringify({
                   image_base64: capturedDataUrl,
                   location_block: role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
-                  guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? (roleMeta.supervisor.name || "Meera Nair") : "G. Selvam",
+                  guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? (roleMeta.supervisor.name || "M. Rajesh") : "G. Selvam",
                 }),
               });
               if (resp.ok) {
@@ -1511,7 +1522,7 @@ function LevelOneScan({ go, completeScan, role, logs, institutionName }: { go: (
               body: JSON.stringify({
                 image_base64: dataUrl,
                 location_block: role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
-                guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? (roleMeta.supervisor.name || "Meera Nair") : "G. Selvam",
+                guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? (roleMeta.supervisor.name || "M. Rajesh") : "G. Selvam",
               }),
             });
             if (resp.ok) {
@@ -2965,13 +2976,17 @@ function UnauthorizedForm({
   </>;
 }
 
-function Success({ go, role }: { go: (screen: Screen) => void; role: "security" | "warden" | "staff" | "supervisor" | "cso" }) {
+function Success({ go, role, session }: { go: (screen: Screen) => void; role: "security" | "warden" | "staff" | "supervisor" | "cso"; session?: StoredSession | null }) {
   const { tr } = useLanguage();
-  const location = role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "supervisor" ? "Main Campus" : "Main Gate";
+  const location = role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate";
+  const now = new Date();
+  const recordedTime = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true });
+  const confirmedBy = session?.fullName?.trim() || roleMeta[role].name;
+  const refCode = `ENT-${now.getFullYear()}-${String(now.getHours()).padStart(2, "0")}${String(now.getMinutes()).padStart(2, "0")}`;
   return <div className="success-page">
     <div className="success-symbol"><Check size={39} /></div><Status tone="green">{tr("ENTRY RECORDED", "நுழைவு பதிவு செய்யப்பட்டது")}</Status>
     <h1>{tr(`Person entered ${location}`, `${location} வழியாக நபர் நுழைந்தார்`)}</h1><p>{tr("The identity, access decision, officer confirmation, and time have been added to the audit log.", "அடையாளம், அனுமதி முடிவு, அதிகாரி உறுதிப்படுத்தல் மற்றும் நேரம் தணிக்கைப் பதிவில் சேர்க்கப்பட்டன.")}</p>
-    <section className="success-receipt"><div><span>{tr("Recorded at", "பதிவு நேரம்")}</span><strong>{tr("10:42 AM · Today", "10:42 AM · இன்று")}</strong></div><div><span>{tr("Location", "இடம்")}</span><strong>{location}</strong></div><div><span>{tr("Confirmed by", "உறுதி செய்தவர்")}</span><strong>{roleMeta[role].name}</strong></div><div><span>{tr("Log reference", "பதிவு எண்")}</span><strong>ENT-•••-4082</strong></div></section>
+    <section className="success-receipt"><div><span>{tr("Recorded at", "பதிவு நேரம்")}</span><strong>{`${recordedTime} · ${tr("Today", "இன்று")}`}</strong></div><div><span>{tr("Location", "இடம்")}</span><strong>{location}</strong></div><div><span>{tr("Confirmed by", "உறுதி செய்தவர்")}</span><strong>{confirmedBy}</strong></div><div><span>{tr("Log reference", "பதிவு எண்")}</span><strong>{refCode}</strong></div></section>
     <Button onClick={() => go("scan")} icon={<ScanFace size={17} />}>{tr("Scan next person", "அடுத்த நபரை ஸ்கேன் செய்")}</Button><Button variant="secondary" onClick={() => go("home")}>{tr("Return to dashboard", "முகப்புக்குத் திரும்பு")}</Button>
   </div>;
 }
@@ -4815,17 +4830,32 @@ function mergeWorklogWithDevices(
   for (const dc of deviceCounts) {
     const roleKey = (dc.role || "security") as Role;
     const meta = roleMeta[roleKey];
-    const parsedLogin = parseBackendUtcDate(dc.first_login_at || dc.last_login_at || undefined);
     const parsedLastLogin = parseBackendUtcDate(dc.last_login_at || dc.first_login_at || undefined);
     const entryDateIso = parsedLastLogin ? getLocalIsoDate(parsedLastLogin) : todayIso;
     const key = `${dc.full_name.trim().toLowerCase()}|${entryDateIso}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
 
-    const loginTs = parsedLogin ? parsedLogin.getTime() : nowMs;
+    // Measure duration from the current session's login timestamp (last_login_at),
+    // never from first_login_at days ago, so multi-day accounts don't accumulate 200h+.
+    const loginTs = parsedLastLogin ? parsedLastLogin.getTime() : nowMs;
     const parsedLogout = dc.is_active === false ? parseBackendUtcDate(dc.logged_out_at || undefined) : null;
-    const endTs = parsedLogout ? Math.max(loginTs, parsedLogout.getTime()) : nowMs;
-    const durationMinutes = Math.max(1, Math.floor((endTs - loginTs) / 60000));
+    const endTs = parsedLogout
+      ? Math.max(loginTs, parsedLogout.getTime())
+      : entryDateIso === todayIso
+      ? Math.max(loginTs, nowMs)
+      : Math.min(
+          Math.max(loginTs, nowMs),
+          new Date(
+            parsedLastLogin ? parsedLastLogin.getFullYear() : new Date(nowMs).getFullYear(),
+            parsedLastLogin ? parsedLastLogin.getMonth() : new Date(nowMs).getMonth(),
+            parsedLastLogin ? parsedLastLogin.getDate() : new Date(nowMs).getDate(),
+            23,
+            59,
+            59,
+          ).getTime(),
+        );
+    const durationMinutes = Math.max(1, Math.min(24 * 60, Math.floor((endTs - loginTs) / 60000)));
     result.push({
       name: dc.full_name,
       officerId: meta?.guardNumber || meta?.supervisorNumber || `${dc.role.slice(0, 3).toUpperCase()}-${dc.user_id}`,
@@ -5245,10 +5275,12 @@ function SupervisorHome({
   go,
   reviews = {},
   logs,
+  session,
 }: {
   go: (screen: Screen) => void;
   reviews?: Record<string, ReviewRecord>;
   logs?: LogRecord[];
+  session?: StoredSession | null;
 }) {
   const { tr } = useLanguage();
   const [misbehaviourCount, setMisbehaviourCount] = useState<number>(0);
@@ -5299,7 +5331,7 @@ function SupervisorHome({
 
   return <>
     <TopBar title="Campus Secure" subtitle={tr("Campus Supervisor Portal", "வளாக மேற்பார்வையாளர் தளம்")} action={<Status tone="green">{tr("Live", "நேரலை")}</Status>} />
-    <div className="page-content"><ProfileHead role="supervisor" go={go} />
+    <div className="page-content"><ProfileHead role="supervisor" go={go} session={session} />
       <section className="supervisor-hero"><div><span>{tr("CAMPUS STATUS", "வளாக நிலை")}</span><strong>{activeGuardCount} / {assignedGuards.length}</strong><p>{tr("Assigned Security", "ஒதுக்கப்பட்ட பாதுகாப்பு")}</p></div><ShieldCheck size={55} /></section>
       <div className="dashboard-stats three">
         <div><span className="stat-icon blue-bg"><UserCog size={18} /></span><strong>{activeGuardCount}</strong><small>{tr("Security on duty", "பணியில் உள்ள காவலர்கள்")}</small></div>
@@ -5327,7 +5359,7 @@ function SupervisorHome({
 function Assignments({
   go,
   onAddAuditLog,
-  editorName = "Meera Nair",
+  editorName = "M. Rajesh",
   editorRole = "Campus Supervisor",
   institutionName,
   liveLocations = [],
@@ -5784,7 +5816,7 @@ function Assignments({
     {!isCsoScope && (
       <TopBar
         title={tr("Security assignments", "பாதுகாப்பு ஒதுக்கீடுகள்")}
-        subtitle={tr("SRM Institute of Science and Technology · 5 blocks", "SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம் · 5 தொகுதிகள்")}
+        subtitle={tr(`${DEFAULT_INSTITUTION} · 5 blocks`, `${DEFAULT_INSTITUTION} · 5 தொகுதிகள்`)}
         back={() => go("home")}
       />
     )}
@@ -6248,7 +6280,7 @@ const EMPTY_SUPERVISOR_DRAFT: SupervisorDirectoryItem = {
 function CreateGuard({
   go,
   onAddAuditLog,
-  editorName = "Rohan Mehta",
+  editorName = "Col. R. Sundaram",
   editorRole = "CSO",
   accountType = "security",
   backScreen = "home",
@@ -9156,7 +9188,7 @@ function Audit({
     <>
       <TopBar
         title={tr("Campus records", "வளாகப் பதிவுகள்")}
-        subtitle={scope === "cso" ? `${DEFAULT_INSTITUTION} · CSO scope` : tr("SRM Institute of Science and Technology · Campus Supervisor scope", "SRM அறிவியல் மற்றும் தொழில்நுட்ப நிறுவனம் · வளாக மேற்பார்வையாளர் வரம்பு")}
+        subtitle={scope === "cso" ? `${DEFAULT_INSTITUTION} · CSO scope` : tr(`${DEFAULT_INSTITUTION} · Campus Supervisor scope`, `${DEFAULT_INSTITUTION} · வளாக மேற்பார்வையாளர் வரம்பு`)}
         back={() => go("home")}
       />
       <div className="page-content">
@@ -9494,7 +9526,7 @@ function Alerts({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           reply_message: trimmed,
-          admin_name: "Avery Williams",
+          admin_name: "A. Balaji",
           admin_username: "admin",
         }),
       });
@@ -9715,7 +9747,7 @@ function Alerts({
               <div className="card-kicker" style={{ color: "#16a34a" }}><CheckCircle2 size={15} />REPLY TO MANAGER (SENT)</div>
               <div style={{ marginTop: "8px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                  <strong style={{ fontSize: "13px", color: "#166534" }}>{selectedRequest.admin_name || "Avery Williams"} (Super admin)</strong>
+                  <strong style={{ fontSize: "13px", color: "#166534" }}>{selectedRequest.admin_name || "A. Balaji"} (Super admin)</strong>
                   <small style={{ color: "#15803d", fontWeight: "600" }}>{selectedRequest.replied_at ? selectedRequest.replied_at.replace("T", " ").slice(0, 19) : ""}</small>
                 </div>
                 <p style={{ margin: "4px 0 0 0", fontSize: "14px", lineHeight: "1.6", color: "#14532d", whiteSpace: "pre-wrap" }}>
@@ -9758,7 +9790,7 @@ function Alerts({
                         setReplyMessage(e.target.value);
                         if (replyError) setReplyError(null);
                       }}
-                      placeholder="Type your official reply to Manager Priya Raman (maximum 500 characters)..."
+                      placeholder="Type your official reply to the Institute Manager (maximum 500 characters)..."
                       required
                     />
                   </label>
@@ -9853,7 +9885,7 @@ function Alerts({
               <div className="card-kicker" style={{ color: "#16a34a" }}><CheckCircle2 size={15} />ADMIN REPLY</div>
               <div style={{ marginTop: "8px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                  <strong style={{ fontSize: "13px", color: "#166534" }}>{selectedRequest.admin_name || "Avery Williams"} (Super admin)</strong>
+                  <strong style={{ fontSize: "13px", color: "#166534" }}>{selectedRequest.admin_name || "A. Balaji"} (Super admin)</strong>
                   <small style={{ color: "#15803d", fontWeight: "600" }}>{selectedRequest.replied_at ? selectedRequest.replied_at.replace("T", " ").slice(0, 19) : ""}</small>
                 </div>
                 <p style={{ margin: "6px 0 10px 0", fontSize: "14px", lineHeight: "1.6", color: "#14532d", whiteSpace: "pre-wrap" }}>
@@ -10338,7 +10370,7 @@ function Alerts({
                       Admin Reply: "{req.reply_message && req.reply_message.length > 80 ? req.reply_message.slice(0, 80) + "..." : req.reply_message}"
                     </p>
                     <p style={{ margin: "0 0 6px 0", fontSize: "12px", color: "#64748b" }}>
-                      Replied by {req.admin_name || "Avery Williams"} (Super admin)
+                      Replied by {req.admin_name || "A. Balaji"} (Super admin)
                     </p>
                   </>
                 ) : (
@@ -12113,7 +12145,7 @@ function ManagerOverviewDashboard({
               <div className="empty-state">
                 <FileClock size={24} />
                 <strong>No misbehaviour reports</strong>
-                <span>Reported incidents for SRM Institute of Science and Technology will appear here.</span>
+                <span>Reported incidents for {DEFAULT_INSTITUTION} will appear here.</span>
               </div>
             )}
           </section>
@@ -12502,7 +12534,7 @@ function StudentAffairsHome({ go, logs = [] }: { go: (screen: Screen) => void; l
   return <>
     <TopBar title="Campus Secure" subtitle="Student Affairs Portal" action={<Status tone="green">SRMIST</Status>} />
     <div className="page-content"><ProfileHead role="students" go={go} />
-      <section className="department-hero"><div><span>ACTIVE STUDENTS</span><strong>{studentCount}</strong><p>SRM Institute of Science and Technology records</p></div><div className="round-icon"><Users size={27} /></div></section>
+      <section className="department-hero"><div><span>ACTIVE STUDENTS</span><strong>{studentCount}</strong><p>{DEFAULT_INSTITUTION} records</p></div><div className="round-icon"><Users size={27} /></div></section>
       <div className="dashboard-stats three"><div><strong>{monthCount}</strong><small>Added this month</small></div><div><strong>{entriesToday}</strong><small>Entries today</small></div><div><strong>0</strong><small>Records updated</small></div></div>
       <div className="section-heading compact"><div><h2>Quick actions</h2></div></div>
       <div className="admin-list">
@@ -13042,7 +13074,7 @@ function UserAdministration({
         id: `AUD-USR-${Date.now()}`,
         timestamp,
         dateTime,
-        editedBy: "Avery Williams",
+        editedBy: "A. Balaji",
         editorRole: "Super admin",
         action: statusOnlyChanged ? "User Status Changed" : "User Details Updated",
         institution: updatedUser.institution,
@@ -13122,7 +13154,7 @@ function UserAdministration({
         id: `AUD-UC-${Date.now()}`,
         timestamp,
         dateTime,
-        editedBy: "Avery Williams",
+        editedBy: "A. Balaji",
         editorRole: "Super admin",
         action: "User Created",
         institution: createdInstitution,
@@ -13645,7 +13677,7 @@ function Worklog({
       {!isWebWorklog && (
         <TopBar
           title={studentAffairsScope ? "Officer workload" : securityOversightScope ? "Worklog" : "User worklog"}
-          subtitle={studentAffairsScope ? "Campus Supervisors & security" : securityOversightScope ? "SRM Institute of Science and Technology · Security personnel" : "Entries & timing"}
+          subtitle={studentAffairsScope ? "Campus Supervisors & security" : securityOversightScope ? `${DEFAULT_INSTITUTION} · Security personnel` : "Entries & timing"}
           back={() => go("home")}
         />
       )}
@@ -14681,7 +14713,7 @@ function AssignSupervisor({
         id: `AUD-SUP-${Date.now()}`,
         timestamp,
         dateTime,
-        editedBy: "Avery Williams",
+        editedBy: "A. Balaji",
         editorRole: "Super admin",
         action: "Security Assignment Updated",
         institution,
@@ -14763,7 +14795,7 @@ function WelfareBlockLogs({ reviews, logs = [] }: { reviews: Record<string, Revi
     );
   });
   return <>
-    <TopBar title="Student logs" subtitle="SRM Institute of Science and Technology · Students only" />
+    <TopBar title="Student logs" subtitle={`${DEFAULT_INSTITUTION} · Students only`} />
     <div className="page-content"><div className="search-input"><Search size={17} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search student, register no. or department" />{query && <button onClick={() => setQuery("")}>Clear</button>}</div>
       <section className="filter-panel admin-filters"><div className="filter-fields"><Field label="Location"><select value={block} onChange={event => setBlock(event.target.value)}><option value="All Locations">All Locations</option>{welfareBlocks.map(item => <option key={item} value={item}>{item}</option>)}</select></Field><Field label="Category"><select value={category} onChange={event => setCategory(event.target.value)}><option>All Categories</option><option>Authorized</option><option>Unauthorized</option></select></Field></div></section>
       <div className="date-filter admin-date"><label><CalendarDays size={15} /><span>From</span><input type="datetime-local" value={fromDate} onChange={event => setFromDate(event.target.value)} /></label><span>to</span><label><Clock3 size={15} /><span>To</span><input type="datetime-local" value={toDate} onChange={event => setToDate(event.target.value)} /></label></div>
@@ -15121,7 +15153,7 @@ function AccommodationDetails({
     setIsSaving(true);
     setApiError(null);
 
-    const updaterName = roleMeta["welfare"]?.name || "Dr. Kavitha Rao";
+    const updaterName = roleMeta["welfare"]?.name || "Dr. R. Karthik";
     const todayFormatted = new Date().toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
     const nowStr = new Date().toLocaleString();
 
@@ -16913,7 +16945,7 @@ export default function App() {
       logId: logId,
       phoneNumber: phoneNumber,
       guard: role === "warden" ? roleMeta.warden.name : role === "staff" ? roleMeta.staff.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
-      guardNumber: role === "warden" ? (roleMeta.warden.supervisorNumber || "WRD-B-0011") : role === "cso" ? (roleMeta.cso.supervisorNumber || "CSO-0001") : role === "supervisor" ? (roleMeta.supervisor.supervisorNumber || "SUP-B-0004") : "GRD-B-0017",
+      guardNumber: role === "warden" ? (roleMeta.warden.supervisorNumber || "WRD-B-0011") : role === "cso" ? (roleMeta.cso.supervisorNumber || "CSO-0001") : role === "supervisor" ? (roleMeta.supervisor.supervisorNumber || "SUP-B-0004") : "SG-101",
       guardNotes: combinedNotes || (role === "warden" ? "Identity could not be verified by Warden at Bharathi Hostel." : "Identity could not be verified at the Main Gate."),
       entries: 1,
       decision: "Denied",
@@ -16935,8 +16967,26 @@ export default function App() {
     const postPayload = {
       name: personName,
       phone_number: phoneNumber,
-      location_block: role === "warden" ? "Bharathi Hostel" : role === "staff" ? "Block A" : role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : "Main Gate",
-      guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
+      location_block:
+        session?.workLocation ||
+        (role === "warden"
+          ? "Bharathi Hostel"
+          : role === "staff"
+          ? "Block A"
+          : role === "cso"
+          ? "Central Security Office"
+          : role === "supervisor"
+          ? "Main Campus"
+          : "Gate 1 Main Entrance"),
+      guard_name:
+        session?.fullName ||
+        (role === "warden"
+          ? roleMeta.warden.name
+          : role === "cso"
+          ? roleMeta.cso.name
+          : role === "supervisor"
+          ? roleMeta.supervisor.name
+          : "G. Selvam"),
       notes: combinedNotes || (role === "warden" ? "Identity could not be verified by Warden at Bharathi Hostel." : "Identity could not be verified at the Main Gate."),
       image_base64: photo || null,
       proof_photo: proofPhoto || null,
@@ -17110,7 +17160,7 @@ export default function App() {
       accessCategory: opts.authorized ? "Authorized" : "Unauthorized",
       logId: recordId,
       guard: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
-      guardNumber: role === "warden" ? (roleMeta.warden.supervisorNumber || "WRD-B-0011") : role === "cso" ? (roleMeta.cso.supervisorNumber || "CSO-0001") : role === "supervisor" ? (roleMeta.supervisor.supervisorNumber || "SUP-B-0004") : "GRD-B-0017",
+      guardNumber: role === "warden" ? (roleMeta.warden.supervisorNumber || "WRD-B-0011") : role === "cso" ? (roleMeta.cso.supervisorNumber || "CSO-0001") : role === "supervisor" ? (roleMeta.supervisor.supervisorNumber || "SUP-B-0004") : "SG-101",
       guardNotes: opts.notes,
       entries: 1,
       decision: opts.authorized ? "Authorised" : "Denied",
@@ -17169,8 +17219,24 @@ export default function App() {
             register_number: regTrimmed,
             expected_identifier: expectedIdentifier,
             image_base64: capturedPhoto,
-            location_block: role === "cso" ? "Central Security Office" : role === "supervisor" ? "Main Campus" : role === "warden" ? "Bharathi Hostel" : "Gate 1 Main Entrance",
-            guard_name: role === "warden" ? roleMeta.warden.name : role === "cso" ? roleMeta.cso.name : role === "supervisor" ? roleMeta.supervisor.name : "G. Selvam",
+            location_block:
+              session?.workLocation ||
+              (role === "cso"
+                ? "Central Security Office"
+                : role === "supervisor"
+                ? "Main Campus"
+                : role === "warden"
+                ? "Bharathi Hostel"
+                : "Gate 1 Main Entrance"),
+            guard_name:
+              session?.fullName ||
+              (role === "warden"
+                ? roleMeta.warden.name
+                : role === "cso"
+                ? roleMeta.cso.name
+                : role === "supervisor"
+                ? roleMeta.supervisor.name
+                : "G. Selvam"),
           }),
         });
         if (resp.ok) {
@@ -17440,7 +17506,7 @@ export default function App() {
   else if (screen === "profile") content = <Profile role={role} session={session} back={back} onLogout={() => { void handleLogout(); }} />;
   else if (screen === "alerts") content = <Alerts role={role} go={go} back={back} reviews={reviews} updateReview={updateReview} logs={logs} deleteLog={deleteLog} onAddAuditLog={addAuditLog} institutionName={role === "cso" ? getSessionInstitution(session) : undefined} />;
   else if (role === "security" || role === "warden" || role === "staff") {
-    if (screen === "home") content = <LevelOneHome role={role} go={go} />;
+    if (screen === "home") content = <LevelOneHome role={role} go={go} session={session} />;
     else if (screen === "scan") content = <LevelOneScan role={role} go={go} completeScan={completeScan} logs={logs} />;
     else if (screen === "logs") content = <Logs role={role} reviews={reviews} logs={logs} />;
     else if (screen === "unrecognized") content = <UnrecognizedResult role={role} go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onSessionExpired={() => { void forceReauthenticate(); }} />;
@@ -17452,8 +17518,8 @@ export default function App() {
         content = <UnauthorizedForm role={role} go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
       }
     }
-    else if (screen === "success") content = <Success role={role} go={go} />;
-    else content = <LevelOneHome role={role} go={go} />;
+    else if (screen === "success") content = <Success role={role} go={go} session={session} />;
+    else content = <LevelOneHome role={role} go={go} session={session} />;
   } else if (role === "access-supervisor") {
     if (screen === "visitor-pass") content = <VisitorPassAction go={go} createPass={createVisitorPass} continueToBulk={details => { setBulkEventDetails(details); go("bulk-pass"); }} />;
     else if (screen === "pass-records") content = <VisitorPassRecords passes={visitorPasses} openPass={pass => openVisitorPass(pass, "pass-records")} filters={visitorPassFilters} setFilters={setVisitorPassFilters} />;
@@ -17466,10 +17532,10 @@ export default function App() {
     else if (screen === "unrecognized") content = <UnrecognizedResult role="supervisor" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
     else if (screen === "identity") content = <IdentityResult role="supervisor" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="supervisor" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
-    else if (screen === "success") content = <Success role="supervisor" go={go} />;
+    else if (screen === "success") content = <Success role="supervisor" go={go} session={session} />;
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={roleMeta.supervisor.name} editorRole="Campus Supervisor" />;
     else if (screen === "audit" || screen === "logs") content = <Audit go={go} reviews={reviews} logs={logs} />;
-    else content = <SupervisorHome go={go} reviews={reviews} logs={logs} />;
+    else content = <SupervisorHome go={go} reviews={reviews} logs={logs} session={session} />;
   } else if (role === "cso") {
     const csoInst = getSessionInstitution(session);
     const csoActorName = session?.fullName || roleMeta.cso.name;
@@ -17477,7 +17543,7 @@ export default function App() {
     else if (screen === "unrecognized") content = <UnrecognizedResult role="cso" go={go} verifyRegister={verifyRegister} capturedPhoto={capturedPhoto} biometricScores={biometricScores} lowMatchCandidate={lowMatchCandidate} onRecordEvent={recordUnauthorizedEvent} onAddAuditLog={addAuditLog} />;
     else if (screen === "identity") content = <IdentityResult role="cso" go={go} identityCase={identityCase} verificationMethod={verificationMethod} student={matchedStudent} capturedPhoto={capturedPhoto} fieldVisibility={effectiveFieldVisibility} onAddAuditLog={addAuditLog} />;
     else if (screen === "unauthorised") content = <UnauthorizedForm role="cso" go={go} capturedPhoto={capturedPhoto} onRecordEvent={recordUnauthorizedEvent} />;
-    else if (screen === "success") content = <Success role="cso" go={go} />;
+    else if (screen === "success") content = <Success role="cso" go={go} session={session} />;
     else if (screen === "assignments") content = <Assignments go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} csoPermissions={csoEditPermissions} />;
     else if (screen === "create-guard") content = <CreateGuard accountType="security" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} csoPermissions={csoEditPermissions} />;
     else if (screen === "create-supervisor") content = <CreateGuard accountType="supervisor" backScreen="home" go={go} onAddAuditLog={addAuditLog} editorName={csoActorName} editorRole="CSO" institutionName={csoInst} liveLocations={liveLocations} csoPermissions={csoEditPermissions} />;
@@ -17499,7 +17565,7 @@ export default function App() {
             id: `AUD-ACC-${Date.now()}`,
             timestamp,
             dateTime,
-            editedBy: roleMeta["welfare"]?.name || "Dr. Kavitha Rao",
+            editedBy: roleMeta["welfare"]?.name || "Dr. R. Karthik",
             editorRole: "Student Welfare",
             action: "Accommodation Updated",
             institution: DEFAULT_INSTITUTION,
