@@ -21,36 +21,39 @@ class AppBottomNav extends StatelessWidget {
   final String role;
   final String activeScreen;
   final Function(String) onSelect;
+  final int alertCount;
 
   const AppBottomNav({
     Key? key,
     required this.role,
     required this.activeScreen,
     required this.onSelect,
+    this.alertCount = 0,
   }) : super(key: key);
 
   List<BottomNavItem> _getMenuItems() {
     switch (role) {
       case 'security':
+      case 'warden':
         return [
-          BottomNavItem(id: 'home', label: 'Home', icon: Icons.shield_outlined),
-          BottomNavItem(id: 'scan', label: 'Scan ID', icon: Icons.qr_code_scanner),
-          BottomNavItem(id: 'logs', label: 'Entry Logs', icon: Icons.access_time),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
+          BottomNavItem(id: 'home', label: 'Overview', icon: Icons.shield_outlined),
+          BottomNavItem(id: 'scan', label: 'Scan', icon: Icons.center_focus_strong_outlined),
+          BottomNavItem(id: 'alerts', label: 'Alerts', icon: Icons.notifications_none_rounded, badgeCount: alertCount),
         ];
       case 'staff':
         return [
-          BottomNavItem(id: 'home', label: 'Faculty', icon: Icons.badge_outlined),
-          BottomNavItem(id: 'scan', label: 'Verify', icon: Icons.qr_code_scanner),
-          BottomNavItem(id: 'logs', label: 'Activity', icon: Icons.history),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
+          BottomNavItem(id: 'home', label: 'Overview', icon: Icons.badge_outlined),
+          BottomNavItem(id: 'scan', label: 'Identify', icon: Icons.center_focus_strong_outlined),
+          BottomNavItem(id: 'logs', label: 'Entries', icon: Icons.history),
+          BottomNavItem(id: 'alerts', label: 'Alerts', icon: Icons.notifications_none_rounded, badgeCount: alertCount),
         ];
       case 'supervisor':
         return [
-          BottomNavItem(id: 'home', label: 'Overview', icon: Icons.analytics_outlined),
-          BottomNavItem(id: 'assignments', label: 'Guards', icon: Icons.people_outline),
-          BottomNavItem(id: 'audit', label: 'Audit', icon: Icons.verified_user_outlined),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
+          BottomNavItem(id: 'home', label: 'Overview', icon: Icons.shield_outlined),
+          BottomNavItem(id: 'assignments', label: 'Security', icon: Icons.manage_accounts_outlined),
+          BottomNavItem(id: 'scan', label: 'Scan', icon: Icons.center_focus_strong_outlined),
+          BottomNavItem(id: 'audit', label: 'Records', icon: Icons.history),
+          BottomNavItem(id: 'alerts', label: 'Alerts', icon: Icons.notifications_none_rounded, badgeCount: alertCount),
         ];
       case 'access':
       case 'access-supervisor':
@@ -60,31 +63,11 @@ class AppBottomNav extends StatelessWidget {
           BottomNavItem(id: 'access-notifications', label: 'Alerts', icon: Icons.notifications_none),
           BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
         ];
-      case 'admin':
-        return [
-          BottomNavItem(id: 'home', label: 'Admin', icon: Icons.shield_outlined),
-          BottomNavItem(id: 'users', label: 'Users', icon: Icons.manage_accounts_outlined),
-          BottomNavItem(id: 'campus-entries', label: 'Entries', icon: Icons.meeting_room_outlined),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
-        ];
-      case 'cso':
-        return [
-          BottomNavItem(id: 'home', label: 'Oversight', icon: Icons.security_outlined),
-          BottomNavItem(id: 'campus-entries', label: 'Entries', icon: Icons.meeting_room_outlined),
-          BottomNavItem(id: 'login-logs', label: 'Worklog', icon: Icons.event_note_outlined),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
-        ];
-      case 'manager':
-        return [
-          BottomNavItem(id: 'home', label: 'Campus', icon: Icons.domain),
-          BottomNavItem(id: 'institution-users', label: 'Directory', icon: Icons.people_outline),
-          BottomNavItem(id: 'campus-entries', label: 'Entries', icon: Icons.meeting_room_outlined),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
-        ];
       default:
         return [
-          BottomNavItem(id: 'home', label: 'Home', icon: Icons.home_outlined),
-          BottomNavItem(id: 'profile', label: 'Profile', icon: Icons.person_outline),
+          BottomNavItem(id: 'home', label: 'Overview', icon: Icons.shield_outlined),
+          BottomNavItem(id: 'scan', label: 'Scan', icon: Icons.center_focus_strong_outlined),
+          BottomNavItem(id: 'alerts', label: 'Alerts', icon: Icons.notifications_none_rounded, badgeCount: alertCount),
         ];
     }
   }
@@ -98,16 +81,22 @@ class AppBottomNav extends StatelessWidget {
 
         return Container(
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.97),
+            color: Colors.white.withOpacity(0.98),
             border: const Border(top: BorderSide(color: AppColors.line, width: 1)),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFF0F172A).withOpacity(0.06),
+                blurRadius: 20,
+                offset: const Offset(0, -6),
+              ),
+            ],
           ),
           child: SafeArea(
             top: false,
             child: Container(
-              height: 64,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              height: 70,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: items.map((item) {
                   final isActive = activeScreen == item.id;
                   final color = isActive ? AppColors.blue : const Color(0xFF8A97A8);
@@ -116,10 +105,40 @@ class AppBottomNav extends StatelessWidget {
                   return Expanded(
                     child: InkWell(
                       onTap: () => onSelect(item.id),
+                      borderRadius: BorderRadius.circular(10),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(item.icon, size: 22, color: color),
+                          Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Icon(item.icon, size: 21, color: color),
+                              if (item.id == 'alerts' && item.badgeCount > 0)
+                                Positioned(
+                                  top: -4,
+                                  right: -9,
+                                  child: Container(
+                                    constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFCB3340),
+                                      borderRadius: BorderRadius.circular(99),
+                                      border: Border.all(color: Colors.white, width: 1.5),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      item.badgeCount > 99 ? '99+' : '${item.badgeCount}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 8,
+                                        fontWeight: FontWeight.w800,
+                                        height: 1,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                           const SizedBox(height: 4),
                           Text(
                             label,

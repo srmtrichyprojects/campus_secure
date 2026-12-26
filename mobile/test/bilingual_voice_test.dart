@@ -110,15 +110,14 @@ void main() {
       ),
     );
 
-    expect(find.text('Security Guard Portal'), findsOneWidget);
+    expect(find.text('Security Portal'), findsOneWidget);
     expect(find.text('G. Selvam'), findsOneWidget);
     expect(find.byKey(const ValueKey('portal_language_switcher')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('lang_option_ta')));
     await tester.pumpAndSettle();
 
-    expect(find.text('பாதுகாப்பு காவலர் தளம்'), findsOneWidget);
-    expect(find.text('முகப்பு'), findsOneWidget);
+    expect(find.text('பாதுகாப்பு தளம்'), findsOneWidget);
     // DB / user-submitted name remains untranslated
     expect(find.text('G. Selvam'), findsOneWidget);
 
@@ -136,8 +135,8 @@ void main() {
       ),
     );
 
-    expect(find.text('வளாக மேற்பார்வையாளர்'), findsOneWidget);
-    expect(find.text('மேற்பார்வையாளர் M. Rajesh'), findsOneWidget);
+    expect(find.text('வளாக மேற்பார்வையாளர் தளம்'), findsOneWidget);
+    expect(find.text('M. Rajesh'), findsOneWidget);
   });
 
   testWidgets('UnauthorizedFormScreen includes VoiceCommentField and keeps Tamil gate labels',

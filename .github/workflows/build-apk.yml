@@ -108,6 +108,17 @@ jobs:
         working-directory: mobile
         run: flutter test
 
+      - name: Build Flutter Web Preview
+        working-directory: mobile
+        run: flutter build web --release --dart-define=API_BASE_URL=https://campus-secure.vercel.app/api/v1
+
+      - name: Upload Flutter Web Preview Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-web-preview
+          path: mobile/build/web
+          retention-days: 14
+
       - name: Build Flutter Android APK
         working-directory: mobile
         run: |

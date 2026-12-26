@@ -3,186 +3,83 @@ import '../config/theme.dart';
 import '../l10n/app_strings.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/status_badge.dart';
+import '../widgets/profile_head.dart';
 
 class LevelOneHomeScreen extends StatelessWidget {
   final String role;
   final String fullName;
+  final String? institutionName;
   final Function(String screen) onNavigate;
 
   const LevelOneHomeScreen({
     Key? key,
     required this.role,
     required this.fullName,
+    this.institutionName,
     required this.onNavigate,
   }) : super(key: key);
 
-  String _getRoleTitle() {
-    if (role == 'staff') return AppStrings.tr('Faculty & Staff Portal', 'ஆசிரியர் & பணியாளர் தளம்');
-    return AppStrings.tr('Security Guard Portal', 'பாதுகாப்பு காவலர் தளம்');
-  }
-
-  String _getHeroSubtitle() {
-    if (role == 'staff') {
-      return AppStrings.tr(
-        'Departmental Student Identification',
-        'துறை மாணவர் அடையாளம் காணல்',
-      );
-    }
-    return AppStrings.tr(
-      'Gate 1 Main Entrance • Active Shift',
-      'நுழைவாயில் 1 முதன்மை வாயில் • செயல்பாட்டு பணி',
-    );
+  String _portalTitle() {
+    if (role == 'warden') return AppStrings.tr('Warden Portal', 'விடுதி காப்பாளர் தளம்');
+    if (role == 'staff') return 'Staff Portal';
+    return AppStrings.tr('Security Portal', 'பாதுகாப்பு தளம்');
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.surface,
       appBar: TopBar(
-        title: AppStrings.tr(
-          'SRM GROUP OF INSTITUTION TRICHY',
-          'எஸ்.ஆர்.எம் கல்வி நிறுவனக் குழுமம், திருச்சி',
+        title: 'Campus Secure',
+        subtitle: _portalTitle(),
+        action: StatusBadge(
+          tone: StatusTone.green,
+          label: AppStrings.tr('On duty', 'பணியில்'),
         ),
-        subtitle: _getRoleTitle(),
       ),
       body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+        padding: const EdgeInsets.fromLTRB(18, 20, 18, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // User Header
-            Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF2D72E6), Color(0xFF153C72)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Center(
-                    child: Text(
-                      fullName.isNotEmpty ? fullName[0] : 'S',
-                      style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        fullName,
-                        style: const TextStyle(color: AppColors.text, fontSize: 16, fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          StatusBadge(
-                            tone: StatusTone.green,
-                            label: AppStrings.tr('ON DUTY', 'பணியில்'),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            role == 'security'
-                                ? AppStrings.tr('SG-101 • Gate 1', 'SG-101 • வாயில் 1')
-                                : AppStrings.tr('Verified Staff', 'சரிபார்க்கப்பட்ட பணியாளர்'),
-                            style: const TextStyle(color: AppColors.textMuted, fontSize: 11),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+            ProfileHead(
+              role: role,
+              fullName: fullName,
+              institutionName: institutionName,
+              onProfileTap: () => onNavigate('profile'),
+              onAlertsTap: () => onNavigate('alerts'),
             ),
-            const SizedBox(height: 18),
-
-            // Hero Card
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [AppColors.navy, Color(0xFF1F5DB3)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(18),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF153C72).withOpacity(0.18),
-                    blurRadius: 20,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    AppStrings.tr('ACCESS POINT MONITORING', 'நுழைவுப் புள்ளி கண்காணிப்பு'),
-                    style: const TextStyle(color: Color(0xFFBDD4F4), fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 1),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _getHeroSubtitle(),
-                    style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        AppStrings.tr('AI Face Recognition Active', 'செயற்கை நுண்ணறிவு முக அடையாளம் செயலில்'),
-                        style: const TextStyle(color: Color(0xFFC9DAF3), fontSize: 11),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          AppStrings.tr('Live Online', 'நேரலை இணைப்பு'),
-                          style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // Action Buttons
+            const SizedBox(height: 24),
             Text(
-              AppStrings.tr('Quick Verification Actions', 'விரைவு சரிபார்ப்பு செயல்கள்'),
-              style: const TextStyle(color: AppColors.text, fontSize: 14, fontWeight: FontWeight.w700),
+              AppStrings.tr('Verify a person', 'நபரைச் சரிபார்க்கவும்'),
+              style: const TextStyle(
+                color: AppColors.text,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+              ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 11),
 
-            // Primary Scan Button
+            // Single Primary Scan Card (exact match to React LevelOneHome)
             InkWell(
               onTap: () => onNavigate('scan'),
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(15),
               child: Container(
-                padding: const EdgeInsets.all(16),
+                constraints: const BoxConstraints(minHeight: 87),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
                     colors: [Color(0xFF2A6EE6), Color(0xFF174CA9)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(color: const Color(0xFF245FC6)),
                   boxShadow: [
                     BoxShadow(
-                      color: AppColors.blue.withOpacity(0.25),
-                      blurRadius: 18,
-                      offset: const Offset(0, 8),
+                      color: const Color(0xFF2563EB).withOpacity(0.18),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
                     ),
                   ],
                 ),
@@ -192,59 +89,10 @@ class LevelOneHomeScreen extends StatelessWidget {
                       width: 44,
                       height: 44,
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.15),
+                        color: Colors.white.withOpacity(0.14),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(Icons.qr_code_scanner, color: Colors.white, size: 24),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            AppStrings.tr('Scan Face or Register ID', 'முகம் அல்லது பதிவு எண் ஸ்கேன்'),
-                            style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w700),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            AppStrings.tr(
-                              'Verify student, faculty, or visitor entry',
-                              'மாணவர், ஆசிரியர் அல்லது பார்வையாளர் நுழைவைச் சரிபார்க்கவும்',
-                            ),
-                            style: const TextStyle(color: Color(0xFFCADCF8), fontSize: 11),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right, color: Colors.white),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            // Secondary: View Logs
-            InkWell(
-              onTap: () => onNavigate('logs'),
-              borderRadius: BorderRadius.circular(16),
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.blueLight,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.access_time, color: AppColors.blue, size: 20),
+                      child: const Icon(Icons.center_focus_strong_outlined, color: Colors.white, size: 26),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
@@ -252,98 +100,103 @@ class LevelOneHomeScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            AppStrings.tr('View Entry & Exit Logs', 'நுழைவு & வெளியேறும் பதிவுகளைப் பார்க்க'),
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text),
+                            AppStrings.tr('Scan person', 'நபரை ஸ்கேன் செய்'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
+                          const SizedBox(height: 3),
                           Text(
                             AppStrings.tr(
-                              'Check today’s campus activity history',
-                              'இன்றைய வளாக செயல்பாட்டு வரலாற்றைச் சரிபார்க்கவும்',
+                              'Capture face and verify campus identity',
+                              'முகத்தைப் பதிவு செய்து வளாக அடையாளத்தைச் சரிபார்க்கவும்',
                             ),
-                            style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                            style: const TextStyle(
+                              color: Color(0xFFCADCF8),
+                              fontSize: 10,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    const Icon(Icons.chevron_right, color: AppColors.textMuted),
+                    const Icon(Icons.chevron_right, color: Colors.white, size: 20),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: 10),
 
-            // Secondary: Log Unauthorized
-            InkWell(
-              onTap: () => onNavigate('unauthorised'),
-              borderRadius: BorderRadius.circular(16),
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFEAEC),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.warning_amber_rounded, color: AppColors.red, size: 20),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            AppStrings.tr('Log Unauthorized Entry', 'அனுமதியற்ற நுழைவைப் பதிவு செய்க'),
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text),
-                          ),
-                          Text(
-                            AppStrings.tr(
-                              'Report unverified attempt to campus supervisor',
-                              'சரிபார்க்கப்படாத முயற்சியை வளாக மேற்பார்வையாளருக்குப் புகாரளிக்கவும்',
-                            ),
-                            style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right, color: AppColors.textMuted),
-                  ],
-                ),
+            if (role == 'staff') ...[
+              const SizedBox(height: 22),
+              const Text(
+                'Assigned operations',
+                style: TextStyle(color: AppColors.text, fontSize: 14, fontWeight: FontWeight.w800),
               ),
-            ),
-            const SizedBox(height: 18),
+              const SizedBox(height: 11),
+              _secondaryAction(
+                icon: Icons.history,
+                iconBg: const Color(0xFFE9F2FF),
+                iconColor: AppColors.blue,
+                title: 'Entries log',
+                subtitle: 'View only records within your assigned scope',
+                onTap: () => onNavigate('logs'),
+              ),
+              const SizedBox(height: 8),
+              _secondaryAction(
+                icon: Icons.shield_outlined,
+                iconBg: const Color(0xFFFFF2D8),
+                iconColor: AppColors.amber,
+                title: 'Security alerts',
+                subtitle: 'Review and raise relevant alerts',
+                onTap: () => onNavigate('alerts'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 
-            // Live Connection Info (no fabricated static counts)
+  Widget _secondaryAction({
+    required IconData icon,
+    required Color iconBg,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(15),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 70),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: AppColors.line),
+        ),
+        child: Row(
+          children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.line),
-              ),
-              child: Row(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(color: iconBg, borderRadius: BorderRadius.circular(12)),
+              child: Icon(icon, color: iconColor, size: 21),
+            ),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.cloud_done_outlined, size: 18, color: AppColors.green),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      AppStrings.tr(
-                        'Connected live to Campus Secure backend. All scans sync immediately to web portals.',
-                        'நேரலை Campus Secure தளத்துடன் இணைக்கப்பட்டுள்ளது. அனைத்து ஸ்கேன்களும் உடனடியாக ஒத்திசைக்கப்படும்.',
-                      ),
-                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted, height: 1.35),
-                    ),
-                  ),
+                  Text(title, style: const TextStyle(color: AppColors.text, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(subtitle, style: const TextStyle(color: AppColors.textMuted, fontSize: 9)),
                 ],
               ),
             ),
+            const Icon(Icons.chevron_right, color: AppColors.textMuted, size: 18),
           ],
         ),
       ),

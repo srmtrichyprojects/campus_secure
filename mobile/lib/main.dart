@@ -239,22 +239,32 @@ class _MainNavigatorState extends State<MainNavigator> {
     return ListenableBuilder(
       listenable: LanguageService.instance,
       builder: (context, _) {
+        final content = _buildScreenContent();
         return Scaffold(
-          body: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 430),
-              child: _buildScreenContent(),
-            ),
-          ),
+          backgroundColor: activeScreen == 'login' ? const Color(0xFF0D2F60) : const Color(0xFFE8EDF4),
+          body: activeScreen == 'login'
+              ? content
+              : Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 430),
+                    child: content,
+                  ),
+                ),
           bottomNavigationBar: showNav
-              ? AppBottomNav(
-                  role: currentRole,
-                  activeScreen: activeScreen,
-                  onSelect: (screen) {
-                    setState(() {
-                      activeScreen = screen;
-                    });
-                  },
+              ? Center(
+                  heightFactor: 1.0,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 430),
+                    child: AppBottomNav(
+                      role: currentRole,
+                      activeScreen: activeScreen,
+                      onSelect: (screen) {
+                        setState(() {
+                          activeScreen = screen;
+                        });
+                      },
+                    ),
+                  ),
                 )
               : null,
         );
