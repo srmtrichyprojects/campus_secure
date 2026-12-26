@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../config/theme.dart';
 import '../l10n/app_strings.dart';
 import '../services/api_service.dart';
@@ -7,11 +10,13 @@ import '../widgets/app_button.dart';
 import '../widgets/voice_comment_field.dart';
 
 class UnauthorizedFormScreen extends StatefulWidget {
+  final String role;
   final VoidCallback onBack;
   final VoidCallback onSuccess;
 
   const UnauthorizedFormScreen({
     Key? key,
+    this.role = 'security',
     required this.onBack,
     required this.onSuccess,
   }) : super(key: key);
@@ -21,12 +26,16 @@ class UnauthorizedFormScreen extends StatefulWidget {
 }
 
 class _UnauthorizedFormScreenState extends State<UnauthorizedFormScreen> {
-  final _nameController = TextEditingController(text: 'Unknown Individual');
+  final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
-  final _reasonController = TextEditingController(text: 'Face scan unverified, unable to produce college ID card');
+  final _reasonController = TextEditingController();
   String selectedGate = 'Gate 1 Main Entrance';
   bool _isLoading = false;
   String? _errorMessage;
+  Uint8List? _proofBytes;
+  String? _proofFileName;
+
+  bool get _isSecurityL1 => widget.role == 'security';
 
   @override
   void dispose() {
@@ -52,26 +61,54 @@ class _UnauthorizedFormScreenState extends State<UnauthorizedFormScreen> {
     return indianRegex.hasMatch(cleaned) || intlRegex.hasMatch(cleaned) || genericRegex.hasMatch(cleaned);
   }
 
+  Future<void> _pickProofPhoto(ImageSource source) async {
+    try {
+      final picker = ImagePicker();
+      final XFile? photo = await picker.pickImage(
+        source: source,
+        preferredCameraDevice: CameraDevice.rear,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+      if (photo == null) return;
+      final bytes = await photo.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _proofBytes = bytes;
+        _proofFileName = photo.name;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = e.toString().replaceAll('Exception: ', '');
+        });
+      }
+    }
+  }
+
   Future<void> _submitUnauthorizedLog() async {
     final phone = _phoneController.text.trim();
-    if (phone.isEmpty) {
-      setState(() {
-        _errorMessage = AppStrings.tr(
-          'Phone Number is mandatory. Please enter a valid phone number.',
-          'தொலைபேசி எண் கட்டாயம். சரியான தொலைபேசி எண்ணை உள்ளிடவும்.',
-        );
-      });
-      return;
-    }
+    if (!_isSecurityL1) {
+      if (phone.isEmpty) {
+        setState(() {
+          _errorMessage = AppStrings.tr(
+            'Phone Number is mandatory. Please enter a valid phone number.',
+            'தொலைபேசி எண் கட்டாயம். சரியான தொலைபேசி எண்ணை உள்ளிடவும்.',
+          );
+        });
+        return;
+      }
 
-    if (!_validatePhoneNumber(phone)) {
-      setState(() {
-        _errorMessage = AppStrings.tr(
-          'Please enter a valid phone number (e.g. +91 9876543210 or 9876543210).',
-          'சரியான தொலைபேசி எண்ணை உள்ளிடவும் (எ.கா. +91 9876543210 அல்லது 9876543210).',
-        );
-      });
-      return;
+      if (!_validatePhoneNumber(phone)) {
+        setState(() {
+          _errorMessage = AppStrings.tr(
+            'Please enter a valid phone number (e.g. +91 9876543210 or 9876543210).',
+            'சரியான தொலைபேசி எண்ணை உள்ளிடவும் (எ.கா. +91 9876543210 அல்லது 9876543210).',
+          );
+        });
+        return;
+      }
     }
 
     setState(() {
@@ -80,20 +117,33 @@ class _UnauthorizedFormScreenState extends State<UnauthorizedFormScreen> {
     });
 
     try {
-      await ApiService.logAccessEvent({
+      final nameToSend = _isSecurityL1
+          ? 'Unknown Individual'
+          : (_nameController.text.trim().isNotEmpty ? _nameController.text.trim() : 'Unknown Individual');
+      final reasonText = _reasonController.text.trim();
+      final payload = <String, dynamic>{
         'person_type': 'Unauthorized',
-        'name': _nameController.text.trim(),
-        'identifier_value': phone,
-        'phone_number': phone,
+        'name': nameToSend,
         'location_block': selectedGate,
         'event_type': 'ENTRY',
         'verification_method': 'Manual Security Flag',
         'verification_status': 'Unauthorized',
         'review_status': 'Pending Verification',
-        'flag_reason': _reasonController.text.trim().isNotEmpty
-            ? 'Phone: $phone. ${_reasonController.text.trim()}'
-            : 'Phone: $phone. Unauthorized person detected at security gate',
-      });
+        'flag_reason': reasonText.isNotEmpty
+            ? (_isSecurityL1 ? reasonText : 'Phone: $phone. $reasonText')
+            : (_isSecurityL1
+                ? 'Unauthorized person detected at security gate'
+                : 'Phone: $phone. Unauthorized person detected at security gate'),
+      };
+      if (!_isSecurityL1 && phone.isNotEmpty) {
+        payload['identifier_value'] = phone;
+        payload['phone_number'] = phone;
+      }
+      if (_proofBytes != null) {
+        payload['proof_image_base64'] = base64Encode(_proofBytes!);
+      }
+
+      await ApiService.logAccessEvent(payload);
       widget.onSuccess();
     } catch (e) {
       setState(() {
@@ -149,40 +199,42 @@ class _UnauthorizedFormScreenState extends State<UnauthorizedFormScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    AppStrings.tr('Full Name', 'முழுப் பெயர்'),
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF45546B)),
-                  ),
-                  const SizedBox(height: 5),
-                  TextField(
-                    controller: _nameController,
-                    style: const TextStyle(fontSize: 12),
-                    decoration: InputDecoration(
-                      hintText: AppStrings.tr('Enter name if available', 'பெயர் தெரிந்தால் உள்ளிடவும்'),
-                      hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: AppColors.line)),
+                  if (!_isSecurityL1) ...[
+                    Text(
+                      AppStrings.tr('Full Name', 'முழுப் பெயர்'),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF45546B)),
                     ),
-                  ),
-                  const SizedBox(height: 12),
+                    const SizedBox(height: 5),
+                    TextField(
+                      controller: _nameController,
+                      style: const TextStyle(fontSize: 12),
+                      decoration: InputDecoration(
+                        hintText: AppStrings.tr('Enter name if available', 'பெயர் தெரிந்தால் உள்ளிடவும்'),
+                        hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: AppColors.line)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
 
-                  Text(
-                    AppStrings.tr('Phone Number', 'தொலைபேசி எண்'),
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF45546B)),
-                  ),
-                  const SizedBox(height: 5),
-                  TextField(
-                    controller: _phoneController,
-                    keyboardType: TextInputType.phone,
-                    style: const TextStyle(fontSize: 12),
-                    decoration: InputDecoration(
-                      hintText: AppStrings.tr('Enter phone number', 'தொலைபேசி எண்ணை உள்ளிடவும்'),
-                      hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: AppColors.line)),
+                    Text(
+                      AppStrings.tr('Phone Number', 'தொலைபேசி எண்'),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF45546B)),
                     ),
-                  ),
-                  const SizedBox(height: 12),
+                    const SizedBox(height: 5),
+                    TextField(
+                      controller: _phoneController,
+                      keyboardType: TextInputType.phone,
+                      style: const TextStyle(fontSize: 12),
+                      decoration: InputDecoration(
+                        hintText: AppStrings.tr('Enter phone number', 'தொலைபேசி எண்ணை உள்ளிடவும்'),
+                        hintStyle: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: const BorderSide(color: AppColors.line)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
 
                   Text(
                     AppStrings.tr('Gate / Access Point', 'வாயில் / நுழைவுப் புள்ளி'),
@@ -205,6 +257,75 @@ class _UnauthorizedFormScreenState extends State<UnauthorizedFormScreen> {
                         .toList(),
                     onChanged: (val) => setState(() => selectedGate = val ?? selectedGate),
                   ),
+                  const SizedBox(height: 12),
+
+                  Text(
+                    AppStrings.tr('Proof Photo (Optional)', 'ஆதாரப் புகைப்படம் (விருப்பம்)'),
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF45546B)),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _pickProofPhoto(ImageSource.camera),
+                          icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                          label: Text(
+                            AppStrings.tr('Take Photo', 'புகைப்படம் எடு'),
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () => _pickProofPhoto(ImageSource.gallery),
+                          icon: const Icon(Icons.upload_outlined, size: 16),
+                          label: Text(
+                            AppStrings.tr('Upload', 'பதிவேற்று'),
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_proofBytes != null) ...[
+                    const SizedBox(height: 8),
+                    Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.memory(
+                            _proofBytes!,
+                            height: 120,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        Positioned(
+                          top: 4,
+                          right: 4,
+                          child: IconButton.filled(
+                            iconSize: 16,
+                            style: IconButton.styleFrom(backgroundColor: Colors.black54),
+                            onPressed: () => setState(() {
+                              _proofBytes = null;
+                              _proofFileName = null;
+                            }),
+                            icon: const Icon(Icons.close, color: Colors.white),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_proofFileName != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          _proofFileName!,
+                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                        ),
+                      ),
+                  ],
                   const SizedBox(height: 12),
 
                   Text(

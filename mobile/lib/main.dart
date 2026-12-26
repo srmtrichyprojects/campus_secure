@@ -120,16 +120,7 @@ class _MainNavigatorState extends State<MainNavigator> {
 
       case 'identity':
         return IdentityResultScreen(
-          person: currentPerson ?? {
-            'name': 'Kavitha R',
-            'register_number': '22MBBS041',
-            'department': 'MBBS',
-            'year_roman': 'III Year',
-            'batch': '2022 - 2027',
-            'residence_type': 'Hostel',
-            'hostel_name': 'Kaveri Hostel',
-            'room_number': '304',
-          },
+          person: currentPerson ?? const {},
           onConfirmEntry: () => setState(() => activeScreen = 'success'),
           onCancel: () => setState(() => activeScreen = 'home'),
         );
@@ -143,6 +134,7 @@ class _MainNavigatorState extends State<MainNavigator> {
 
       case 'unauthorised':
         return UnauthorizedFormScreen(
+          role: currentRole,
           onBack: () => setState(() => activeScreen = 'home'),
           onSuccess: () => setState(() => activeScreen = 'success'),
         );

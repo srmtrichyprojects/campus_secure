@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../config/theme.dart';
@@ -29,8 +30,134 @@ class ScanScreen extends StatefulWidget {
 class _ScanScreenState extends State<ScanScreen> {
   bool isScanning = false;
   String verificationMethod = 'face'; // 'face' or 'register'
-  final _registerController = TextEditingController(text: '22MBBS041');
+  final _registerController = TextEditingController();
   String? _errorMessage;
+
+  List<CameraDescription> _cameras = [];
+  CameraController? _cameraController;
+  int _selectedCameraIndex = 0;
+  bool _isCameraReady = false;
+  bool _cameraFailed = false;
+  bool _flashOn = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _initCamera();
+  }
+
+  @override
+  void dispose() {
+    _registerController.dispose();
+    _disposeCamera();
+    super.dispose();
+  }
+
+  Future<void> _disposeCamera() async {
+    final controller = _cameraController;
+    _cameraController = null;
+    if (controller != null) {
+      try {
+        await controller.setFlashMode(FlashMode.off);
+      } catch (_) {}
+      await controller.dispose();
+    }
+  }
+
+  Future<void> _initCamera({CameraLensDirection preferred = CameraLensDirection.back}) async {
+    try {
+      _cameras = await availableCameras();
+      if (_cameras.isEmpty) {
+        if (mounted) setState(() => _cameraFailed = true);
+        return;
+      }
+
+      int idx = _cameras.indexWhere((c) => c.lensDirection == preferred);
+      if (idx == -1) idx = 0;
+      _selectedCameraIndex = idx;
+
+      await _startController(_cameras[idx]);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _cameraFailed = true;
+          _isCameraReady = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _startController(CameraDescription camera) async {
+    await _disposeCamera();
+    if (mounted) {
+      setState(() {
+        _isCameraReady = false;
+        _cameraFailed = false;
+      });
+    }
+
+    final controller = CameraController(
+      camera,
+      ResolutionPreset.medium,
+      enableAudio: false,
+      imageFormatGroup: ImageFormatGroup.jpeg,
+    );
+
+    try {
+      await controller.initialize();
+      final isBack = camera.lensDirection == CameraLensDirection.back;
+      if (isBack && _flashOn) {
+        try {
+          await controller.setFlashMode(FlashMode.torch);
+        } catch (_) {
+          _flashOn = false;
+        }
+      } else {
+        try {
+          await controller.setFlashMode(FlashMode.off);
+        } catch (_) {}
+        if (!isBack) _flashOn = false;
+      }
+
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      setState(() {
+        _cameraController = controller;
+        _isCameraReady = true;
+      });
+    } catch (_) {
+      await controller.dispose();
+      if (mounted) {
+        setState(() {
+          _cameraFailed = true;
+          _isCameraReady = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _toggleFlash() async {
+    final controller = _cameraController;
+    if (controller == null || !_isCameraReady) return;
+    final next = !_flashOn;
+    try {
+      await controller.setFlashMode(next ? FlashMode.torch : FlashMode.off);
+      if (mounted) setState(() => _flashOn = next);
+    } catch (_) {
+      if (mounted) setState(() => _flashOn = false);
+    }
+  }
+
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2) return;
+    final nextIndex = (_selectedCameraIndex + 1) % _cameras.length;
+    _selectedCameraIndex = nextIndex;
+    final isBack = _cameras[nextIndex].lensDirection == CameraLensDirection.back;
+    _flashOn = isBack;
+    await _startController(_cameras[nextIndex]);
+  }
 
   Future<void> _triggerScan() async {
     setState(() {
@@ -41,6 +168,16 @@ class _ScanScreenState extends State<ScanScreen> {
     try {
       if (verificationMethod == 'register') {
         final regNo = _registerController.text.trim();
+        if (regNo.isEmpty) {
+          setState(() {
+            _errorMessage = AppStrings.tr(
+              'Please enter a register number.',
+              'பதிவு எண்ணை உள்ளிடவும்.',
+            );
+            isScanning = false;
+          });
+          return;
+        }
         final res = await ApiService.verifyFace(
           registerNumber: regNo,
           locationBlock: 'Gate 1 Main Entrance',
@@ -51,21 +188,22 @@ class _ScanScreenState extends State<ScanScreen> {
           widget.onUnrecognized();
         }
       } else {
-        // Open actual device camera with front camera preferred
-        final picker = ImagePicker();
-        final XFile? photo = await picker.pickImage(
-          source: ImageSource.camera,
-          preferredCameraDevice: CameraDevice.front,
-          maxWidth: 1024,
-          maxHeight: 1024,
-          imageQuality: 85,
-        );
+        XFile? photo;
+        if (_cameraController != null && _isCameraReady) {
+          photo = await _cameraController!.takePicture();
+        } else {
+          final picker = ImagePicker();
+          photo = await picker.pickImage(
+            source: ImageSource.camera,
+            preferredCameraDevice: CameraDevice.rear,
+            maxWidth: 1024,
+            maxHeight: 1024,
+            imageQuality: 85,
+          );
+        }
 
         if (photo == null) {
-          // User dismissed or closed the camera
-          setState(() {
-            isScanning = false;
-          });
+          if (mounted) setState(() => isScanning = false);
           return;
         }
 
@@ -84,20 +222,23 @@ class _ScanScreenState extends State<ScanScreen> {
         }
       }
     } catch (e) {
-      setState(() {
-        _errorMessage = e.toString().replaceAll('Exception: ', '');
-      });
-    } finally {
       if (mounted) {
         setState(() {
-          isScanning = false;
+          _errorMessage = e.toString().replaceAll('Exception: ', '');
         });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => isScanning = false);
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final activeCamera = _cameras.isNotEmpty ? _cameras[_selectedCameraIndex] : null;
+    final isBackCamera = activeCamera?.lensDirection != CameraLensDirection.front;
+
     return Scaffold(
       appBar: TopBar(
         title: AppStrings.tr('IDENTITY VERIFICATION', 'அடையாளச் சரிபார்ப்பு'),
@@ -113,22 +254,39 @@ class _ScanScreenState extends State<ScanScreen> {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  // Subtle grid background
-                  Positioned.fill(
-                    child: Opacity(
-                      opacity: 0.1,
-                      child: CustomPaint(
-                        painter: _GridPainter(),
+                  if (verificationMethod == 'face' && _isCameraReady && _cameraController != null)
+                    Positioned.fill(
+                      child: FittedBox(
+                        fit: BoxFit.cover,
+                        child: SizedBox(
+                          width: _cameraController!.value.previewSize?.height ?? 1,
+                          height: _cameraController!.value.previewSize?.width ?? 1,
+                          child: CameraPreview(_cameraController!),
+                        ),
+                      ),
+                    )
+                  else
+                    Positioned.fill(
+                      child: Opacity(
+                        opacity: 0.1,
+                        child: CustomPaint(painter: _GridPainter()),
                       ),
                     ),
-                  ),
+
+                  // Subtle dark vignette for legibility
+                  if (verificationMethod == 'face' && _isCameraReady)
+                    Positioned.fill(
+                      child: Container(color: Colors.black.withOpacity(0.18)),
+                    ),
 
                   // Top Status Badge
                   Positioned(
-                    top: 16,
+                    top: 14,
                     child: StatusBadge(
                       tone: StatusTone.blue,
-                      label: AppStrings.tr('GATE 1 CAMERA FEED ACTIVE', 'வாயில் 1 கேமரா நேரலை செயலில்'),
+                      label: _cameraFailed
+                          ? AppStrings.tr('TAP SCAN TO OPEN CAMERA', 'கேமராவைத் திறக்க ஸ்கேன் செய்க')
+                          : AppStrings.tr('LIVE CAMERA SCANNER ACTIVE', 'நேரலை கேமரா ஸ்கேனர் செயலில்'),
                     ),
                   ),
 
@@ -139,13 +297,12 @@ class _ScanScreenState extends State<ScanScreen> {
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(100),
                       border: Border.all(
-                        color: const Color(0xFF58A1FF).withOpacity(0.4),
+                        color: const Color(0xFF58A1FF).withOpacity(0.55),
                         width: 1.5,
                       ),
                     ),
                     child: Stack(
                       children: [
-                        // 4 Blue Corner Accents
                         Positioned(
                           top: 0,
                           left: 0,
@@ -206,22 +363,52 @@ class _ScanScreenState extends State<ScanScreen> {
                             ),
                           ),
                         ),
-
-                        // Center Icon
-                        Center(
-                          child: Icon(
-                            Icons.face,
-                            size: 80,
-                            color: Colors.white.withOpacity(0.2),
+                        if (!_isCameraReady)
+                          Center(
+                            child: Icon(
+                              Icons.face,
+                              size: 80,
+                              color: Colors.white.withOpacity(0.22),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
 
+                  // Camera controls: Flash ON/OFF & Switch Front/Rear Camera
+                  if (verificationMethod == 'face' && _isCameraReady)
+                    Positioned(
+                      bottom: 58,
+                      left: 16,
+                      right: 16,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _cameraControlChip(
+                            icon: _flashOn ? Icons.flash_on : Icons.flash_off,
+                            label: _flashOn
+                                ? AppStrings.tr('Flash ON', 'ஃபிளாஷ் ON')
+                                : AppStrings.tr('Flash OFF', 'ஃபிளாஷ் OFF'),
+                            active: _flashOn,
+                            onTap: _toggleFlash,
+                          ),
+                          const SizedBox(width: 10),
+                          if (_cameras.length > 1)
+                            _cameraControlChip(
+                              icon: Icons.cameraswitch_outlined,
+                              label: isBackCamera
+                                  ? AppStrings.tr('Use Front Camera', 'முன் கேமரா')
+                                  : AppStrings.tr('Use Back Camera', 'பின் கேமரா'),
+                              active: false,
+                              onTap: _switchCamera,
+                            ),
+                        ],
+                      ),
+                    ),
+
                   // Bottom Guidance Message
                   Positioned(
-                    bottom: 24,
+                    bottom: 16,
                     child: Column(
                       children: [
                         Text(
@@ -254,7 +441,6 @@ class _ScanScreenState extends State<ScanScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Method Switcher Buttons
                 Row(
                   children: [
                     Expanded(
@@ -344,6 +530,39 @@ class _ScanScreenState extends State<ScanScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _cameraControlChip({
+    required IconData icon,
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? const Color(0xFF2D72E6) : Colors.black.withOpacity(0.55),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: active ? const Color(0xFF8CC0FF) : Colors.white.withOpacity(0.35),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 15, color: Colors.white),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -110,7 +110,17 @@ jobs:
 
       - name: Build Flutter Android APK
         working-directory: mobile
-        run: flutter build apk --release --dart-define=API_BASE_URL=https://campus-secure.vercel.app/api/v1
+        run: |
+          set -o pipefail
+          flutter build apk --release --verbose --dart-define=API_BASE_URL=https://campus-secure.vercel.app/api/v1 2>&1 | tee /tmp/flutter-build.log
+
+      - name: Upload Flutter build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flutter-build-log
+          path: /tmp/flutter-build.log
+          retention-days: 7
 
       - name: Prepare Flutter APK artifact
         run: cp mobile/build/app/outputs/flutter-apk/app-release.apk CampusSecure-Flutter.apk

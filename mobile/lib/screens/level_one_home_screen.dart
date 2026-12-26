@@ -320,9 +320,9 @@ class LevelOneHomeScreen extends StatelessWidget {
             ),
             const SizedBox(height: 18),
 
-            // Mini Stats
+            // Live Connection Info (no fabricated static counts)
             Container(
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(14),
@@ -330,45 +330,15 @@ class LevelOneHomeScreen extends StatelessWidget {
               ),
               child: Row(
                 children: [
+                  const Icon(Icons.cloud_done_outlined, size: 18, color: AppColors.green),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: Column(
-                      children: [
-                        const Text('148', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.text)),
-                        const SizedBox(height: 2),
-                        Text(
-                          AppStrings.tr('Today Entries', 'இன்றைய நுழைவுகள்'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(width: 1, height: 28, color: AppColors.line),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        const Text('12', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.blue)),
-                        const SizedBox(height: 2),
-                        Text(
-                          AppStrings.tr('Active Passes', 'செயலில் உள்ள அனுமதிகள்'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(width: 1, height: 28, color: AppColors.line),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        const Text('1', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.redText)),
-                        const SizedBox(height: 2),
-                        Text(
-                          AppStrings.tr('Alerts Flagged', 'குறியிடப்பட்ட எச்சரிக்கைகள்'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
-                        ),
-                      ],
+                    child: Text(
+                      AppStrings.tr(
+                        'Connected live to Campus Secure backend. All scans sync immediately to web portals.',
+                        'நேரலை Campus Secure தளத்துடன் இணைக்கப்பட்டுள்ளது. அனைத்து ஸ்கேன்களும் உடனடியாக ஒத்திசைக்கப்படும்.',
+                      ),
+                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted, height: 1.35),
                     ),
                   ),
                 ],

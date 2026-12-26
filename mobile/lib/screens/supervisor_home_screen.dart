@@ -74,11 +74,11 @@ class SupervisorHomeScreen extends StatelessWidget {
                     children: [
                       StatusBadge(
                         tone: StatusTone.green,
-                        label: AppStrings.tr('4 GUARDS ON DUTY', '4 காவலர்கள் பணியில்'),
+                        label: AppStrings.tr('SUPERVISOR ACTIVE', 'மேற்பார்வையாளர் பணியில்'),
                       ),
                       StatusBadge(
-                        tone: StatusTone.amber,
-                        label: AppStrings.tr('1 PENDING ALERT', '1 நிலுவை எச்சரிக்கை'),
+                        tone: StatusTone.blue,
+                        label: AppStrings.tr('LIVE SYNC', 'நேரலை ஒத்திசைவு'),
                       ),
                     ],
                   ),
